@@ -11,6 +11,8 @@ data class PlaceEntity(
     val latitude: Double,
     val longitude: Double,
     val radiusMeters: Double = 200.0,
+    /** Default organization/client for trips to or from this place. */
+    val organization: String = "",
 ) {
     fun displayAddress(): String = formattedAddress.ifBlank { name }
 }

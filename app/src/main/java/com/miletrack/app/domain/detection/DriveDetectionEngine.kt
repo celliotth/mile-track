@@ -19,6 +19,21 @@ data class CompletedDrive(
     val path: List<RoutePoint> = emptyList(),
 )
 
+/**
+ * Everything needed to resume an in-progress drive after Android kills and restarts the app.
+ * Pure data so it can be saved to disk by the tracking service.
+ */
+data class EngineSnapshot(
+    val phase: DetectionPhase,
+    val driveStart: GpsSample,
+    val lastMoving: GpsSample?,
+    val lastSample: GpsSample?,
+    val stopStartedAtMillis: Long?,
+    val totalMeters: Double,
+    val lastAccepted: GpsSample?,
+    val path: List<RoutePoint>,
+)
+
 enum class DetectionPhase {
     IDLE,
     DRIVING,
@@ -52,6 +67,7 @@ class DriveDetectionEngine(
     private var lastMovingSample: GpsSample? = null
     private var stopStartedAtMillis: Long? = null
     private var highSpeedStreak = 0
+    private var lastSample: GpsSample? = null
     private val path = ArrayList<RoutePoint>()
 
     /** Recent good-accuracy idle fixes, oldest first. */
@@ -67,6 +83,7 @@ class DriveDetectionEngine(
         lastMovingSample = null
         stopStartedAtMillis = null
         highSpeedStreak = 0
+        lastSample = null
         path.clear()
         preRoll.clear()
     }
@@ -80,6 +97,7 @@ class DriveDetectionEngine(
 
     fun onSample(sample: GpsSample): CompletedDrive? {
         updateHighSpeedStreak(sample)
+        if (phase != DetectionPhase.IDLE) lastSample = sample
         return when (phase) {
             DetectionPhase.IDLE -> {
                 if (shouldStartTrip(sample)) {
@@ -118,7 +136,57 @@ class DriveDetectionEngine(
     fun forceCompleteNow(sample: GpsSample): CompletedDrive? {
         if (phase == DetectionPhase.IDLE) return null
         record(sample)
+        // An explicit end (button, car Bluetooth disconnect) means the drive ended now, not when
+        // the car last slowed down.
+        stopStartedAtMillis = null
         return endDrive(sample)
+    }
+
+    /** Ends the active drive at its last known fix, e.g. when the car Bluetooth disconnects. */
+    fun forceCompleteAtLastFix(nowMillis: Long): CompletedDrive? {
+        if (phase == DetectionPhase.IDLE) return null
+        val last = lastSample ?: driveStartSample ?: return null
+        stopStartedAtMillis = null
+        return endDrive(last.copy(timestampMillis = maxOf(nowMillis, last.timestampMillis)))
+    }
+
+    /**
+     * Called periodically by the service. Android often delivers no GPS fixes at all while the
+     * phone sits still, so without this a parked car could keep a drive open until it moves again.
+     */
+    fun checkTimeout(nowMillis: Long): CompletedDrive? {
+        if (phase == DetectionPhase.IDLE) return null
+        val last = lastSample ?: driveStartSample ?: return null
+        val stoppedSince = stopStartedAtMillis ?: last.timestampMillis
+        if (nowMillis - stoppedSince < stopTimeoutMillis) return null
+        if (stopStartedAtMillis == null) stopStartedAtMillis = last.timestampMillis
+        return endDrive(last.copy(timestampMillis = nowMillis))
+    }
+
+    fun snapshot(): EngineSnapshot? {
+        if (phase == DetectionPhase.IDLE) return null
+        val start = driveStartSample ?: return null
+        return EngineSnapshot(
+            phase = phase,
+            driveStart = start,
+            lastMoving = lastMovingSample,
+            lastSample = lastSample,
+            stopStartedAtMillis = stopStartedAtMillis,
+            totalMeters = filter.totalMeters(),
+            lastAccepted = filter.lastAccepted(),
+            path = path.toList(),
+        )
+    }
+
+    fun restore(snapshot: EngineSnapshot) {
+        reset()
+        phase = snapshot.phase
+        driveStartSample = snapshot.driveStart
+        lastMovingSample = snapshot.lastMoving
+        lastSample = snapshot.lastSample
+        stopStartedAtMillis = snapshot.stopStartedAtMillis
+        filter.restore(snapshot.totalMeters, snapshot.lastAccepted)
+        path.addAll(snapshot.path)
     }
 
     fun discardActiveTrip() {
@@ -163,6 +231,7 @@ class DriveDetectionEngine(
         for (s in backfill) record(s)
         record(sample)
         driveStartSample = start
+        lastSample = sample
         lastMovingSample = sample
         stopStartedAtMillis = null
         preRoll.clear()
@@ -237,9 +306,12 @@ class DriveDetectionEngine(
             reset()
             return null
         }
+        // The drive ended when the car stopped, not when the stop timeout noticed it.
+        val endTime = (stopStartedAtMillis ?: endSample.timestampMillis)
+            .coerceAtLeast(start.timestampMillis)
         val drive = CompletedDrive(
             startTimeMillis = start.timestampMillis,
-            endTimeMillis = endSample.timestampMillis,
+            endTimeMillis = endTime,
             startLatitude = start.latitude,
             startLongitude = start.longitude,
             endLatitude = endSample.latitude,

@@ -131,4 +131,61 @@ class DriveDetectionEngineTest {
         engine.onSample(fix(25_000, 3, 7f))
         assertEquals(20_000L, engine.activeStartTimeMillis())
     }
+
+    @Test
+    fun endTimeIsWhenTheCarStoppedNotWhenTimeoutFired() {
+        val engine = DriveDetectionEngine(stopTimeoutMillis = 300_000L)
+        var t = 0L
+        for (i in 0..10) { engine.onSample(fix(t, i, 8f)); t += 5_000 }
+        val stoppedAt = t
+        engine.onSample(fix(t, 10, 0f)); t += 310_000
+        val completed = engine.onSample(fix(t, 10, 0f))
+        assertNotNull(completed)
+        assertEquals(stoppedAt, completed!!.endTimeMillis)
+    }
+
+    @Test
+    fun checkTimeoutEndsDriveWhenNoFixesArriveWhileParked() {
+        val engine = DriveDetectionEngine(stopTimeoutMillis = 300_000L)
+        var t = 0L
+        for (i in 0..10) { engine.onSample(fix(t, i, 8f)); t += 5_000 }
+        val lastFix = t - 5_000
+        assertNull(engine.checkTimeout(lastFix + 60_000))
+        val completed = engine.checkTimeout(lastFix + 301_000)
+        assertNotNull(completed)
+        assertEquals(lastFix, completed!!.endTimeMillis)
+        assertEquals(DetectionPhase.IDLE, engine.phase)
+    }
+
+    @Test
+    fun snapshotRestoreResumesDriveWithSameDistanceAndPath() {
+        val engine = DriveDetectionEngine(stopTimeoutMillis = 300_000L)
+        var t = 0L
+        for (i in 0..6) { engine.onSample(fix(t, i, 8f)); t += 5_000 }
+        val snap = engine.snapshot()!!
+
+        val revived = DriveDetectionEngine(stopTimeoutMillis = 300_000L)
+        revived.restore(snap)
+        assertEquals(DetectionPhase.DRIVING, revived.phase)
+        assertEquals(engine.activeDistanceMiles(), revived.activeDistanceMiles(), 1e-9)
+        assertEquals(engine.activePath(), revived.activePath())
+
+        for (i in 7..12) { revived.onSample(fix(t, i, 8f)); t += 5_000 }
+        revived.onSample(fix(t, 12, 0f)); t += 301_000
+        val completed = revived.onSample(fix(t, 12, 0f))
+        assertNotNull(completed)
+        assertEquals(0L, completed!!.startTimeMillis)
+        assert(completed.distanceMiles > 0.8) { "distance ${completed.distanceMiles}" } // ~12 × 111 m
+    }
+
+    @Test
+    fun forceCompleteAtLastFixEndsImmediately() {
+        val engine = DriveDetectionEngine(stopTimeoutMillis = 300_000L)
+        var t = 0L
+        for (i in 0..10) { engine.onSample(fix(t, i, 8f)); t += 5_000 }
+        val completed = engine.forceCompleteAtLastFix(t + 2_000)
+        assertNotNull(completed)
+        assertEquals(t + 2_000, completed!!.endTimeMillis)
+        assertNull(engine.snapshot())
+    }
 }

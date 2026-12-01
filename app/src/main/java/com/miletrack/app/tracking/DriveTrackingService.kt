@@ -2,8 +2,11 @@ package com.miletrack.app.tracking
 
 import android.Manifest
 import android.app.Service
+import android.bluetooth.BluetoothDevice
+import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
+import android.content.IntentFilter
 import android.content.pm.PackageManager
 import android.content.pm.ServiceInfo
 import android.hardware.Sensor
@@ -18,6 +21,7 @@ import android.os.Looper
 import androidx.core.app.ActivityCompat
 import androidx.core.app.ServiceCompat
 import androidx.core.content.ContextCompat
+import androidx.core.content.IntentCompat
 import com.google.android.gms.location.ActivityRecognition
 import com.google.android.gms.location.ActivityTransition
 import com.google.android.gms.location.ActivityTransitionRequest
@@ -33,7 +37,9 @@ import com.miletrack.app.domain.detection.CompletedDrive
 import com.miletrack.app.domain.detection.DetectionPhase
 import com.miletrack.app.domain.detection.DriveDetectionEngine
 import com.miletrack.app.domain.detection.GpsSample
+import com.miletrack.app.domain.model.DriveCategory
 import java.util.concurrent.atomic.AtomicBoolean
+import java.util.concurrent.atomic.AtomicInteger
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -48,7 +54,50 @@ class DriveTrackingService : Service() {
     private var updatesActive = false
     private var useMetric = false
     private var lastForegroundUpdateMillis = 0L
-  private var lastKnownSample: GpsSample? = null
+    private var lastKnownSample: GpsSample? = null
+    private lateinit var activeStore: ActiveDriveStore
+    private var lastSnapshotSaveMillis = 0L
+    private val savesInFlight = AtomicInteger(0)
+
+    /** Bluetooth MAC addresses of the user's car(s), from Settings. */
+    @Volatile
+    private var carAddresses: Set<String> = emptySet()
+
+    @Volatile
+    private var carConnected = false
+
+    private val bluetoothReceiver = object : BroadcastReceiver() {
+        override fun onReceive(context: Context, intent: Intent) {
+            val device = IntentCompat.getParcelableExtra(
+                intent,
+                BluetoothDevice.EXTRA_DEVICE,
+                BluetoothDevice::class.java,
+            ) ?: return
+            val address = runCatching { device.address }.getOrNull() ?: return
+            if (address !in carAddresses) return
+            when (intent.action) {
+                BluetoothDevice.ACTION_ACL_CONNECTED -> onCarConnected()
+                BluetoothDevice.ACTION_ACL_DISCONNECTED -> onCarDisconnected()
+            }
+        }
+    }
+
+    /** Once a minute: end drives whose car has been parked with no GPS fixes, and save progress. */
+    private val tick = object : Runnable {
+        override fun run() {
+            if (detectionEngine.phase != DetectionPhase.IDLE) {
+                val completed = detectionEngine.checkTimeout(System.currentTimeMillis())
+                if (completed != null) {
+                    scope.launch { detectionLog.append("Drive ended: parked with no GPS fixes") }
+                    onPhaseChanged()
+                    savePersisted(completed)
+                } else {
+                    persistActiveState(force = true)
+                }
+            }
+            mainHandler.postDelayed(this, TICK_MILLIS)
+        }
+    }
 
     private val mainHandler = Handler(Looper.getMainLooper())
     private var sensorManager: SensorManager? = null
@@ -110,8 +159,35 @@ class DriveTrackingService : Service() {
             maybeRefreshForegroundNotification(force = false)
         }
         if (completed != null) {
-            scope.launch { persistDrive(completed) }
+            savePersisted(completed)
+        } else {
+            persistActiveState(force = previousPhase != detectionEngine.phase)
         }
+    }
+
+    /** Saves a finished drive; the on-disk active-drive copy is kept until the DB write succeeds. */
+    private fun savePersisted(completed: CompletedDrive) {
+        savesInFlight.incrementAndGet()
+        scope.launch {
+            try {
+                persistDrive(completed)
+            } finally {
+                savesInFlight.decrementAndGet()
+                mainHandler.post { persistActiveState(force = true) }
+            }
+        }
+    }
+
+    private fun persistActiveState(force: Boolean) {
+        val snapshot = detectionEngine.snapshot()
+        if (snapshot == null) {
+            if (savesInFlight.get() == 0) activeStore.clear()
+            return
+        }
+        val now = System.currentTimeMillis()
+        if (!force && now - lastSnapshotSaveMillis < SNAPSHOT_INTERVAL_MILLIS) return
+        lastSnapshotSaveMillis = now
+        activeStore.save(snapshot)
     }
 
     override fun onCreate() {
@@ -120,12 +196,38 @@ class DriveTrackingService : Service() {
         fusedClient = LocationServices.getFusedLocationProviderClient(this)
         detectionEngine = DriveDetectionEngine()
         detectionLog = DetectionLogRepository(this)
+        activeStore = ActiveDriveStore(this)
         TrackingNotificationHelper.ensureChannels(this)
-        scope.launch {
-            val settings = (application as MileTrackApplication).settingsRepository.settings.first()
-            detectionEngine.stopTimeoutMillis = settings.stopTimeoutMinutes * 60_000L
-            useMetric = settings.useMetric
+        // If Android killed us mid-drive, pick the drive back up (or finish it if it's stale).
+        activeStore.load()?.let { snapshot ->
+            detectionEngine.restore(snapshot)
+            lastKnownSample = snapshot.lastSample
+            ActiveDriveMonitor.updateDistance(
+                detectionEngine.activeDistanceMiles(),
+                snapshot.driveStart.timestampMillis,
+            )
+            scope.launch {
+                detectionLog.append("Resumed drive in progress (${"%.2f".format(detectionEngine.activeDistanceMiles())} mi)")
+            }
         }
+        scope.launch {
+            (application as MileTrackApplication).settingsRepository.settings.collect { settings ->
+                detectionEngine.stopTimeoutMillis = settings.stopTimeoutMinutes * 60_000L
+                useMetric = settings.useMetric
+                carAddresses = settings.carBluetoothAddresses
+            }
+        }
+        mainHandler.postDelayed(tick, FIRST_TICK_MILLIS)
+        ContextCompat.registerReceiver(
+            this,
+            bluetoothReceiver,
+            IntentFilter().apply {
+                addAction(BluetoothDevice.ACTION_ACL_CONNECTED)
+                addAction(BluetoothDevice.ACTION_ACL_DISCONNECTED)
+            },
+            // ACL broadcasts are protected (only the system can send them), so exporting is safe.
+            ContextCompat.RECEIVER_EXPORTED,
+        )
         registerActivityTransitions()
         sensorManager = getSystemService(SensorManager::class.java)
         significantMotionSensor = sensorManager?.getDefaultSensor(Sensor.TYPE_SIGNIFICANT_MOTION)
@@ -153,6 +255,9 @@ class DriveTrackingService : Service() {
 
     override fun onDestroy() {
         mainHandler.removeCallbacks(probeEnded)
+        mainHandler.removeCallbacks(tick)
+        runCatching { unregisterReceiver(bluetoothReceiver) }
+        persistActiveState(force = true)
         if (motionArmed) {
             significantMotionSensor?.let { sensorManager?.cancelTriggerSensor(motionListener, it) }
             motionArmed = false
@@ -236,7 +341,8 @@ class DriveTrackingService : Service() {
         if (updatesActive) {
             fusedClient.removeLocationUpdates(locationCallback)
         }
-        val drivingLikely = vehicleHintKnown.get() && vehicleInVehicle.get() ||
+        val drivingLikely = carConnected ||
+            vehicleHintKnown.get() && vehicleInVehicle.get() ||
             detectionEngine.phase != DetectionPhase.IDLE ||
             System.currentTimeMillis() < probeUntilMillis
         val request = if (drivingLikely) {
@@ -291,6 +397,29 @@ class DriveTrackingService : Service() {
             .addOnSuccessListener { location -> location?.let { handleLocation(it) } }
     }
 
+    private fun onCarConnected() {
+        carConnected = true
+        scope.launch { detectionLog.append("Car Bluetooth connected → starting trip") }
+        refreshLocationUpdates()
+        requestFreshFix()
+    }
+
+    private fun onCarDisconnected() {
+        carConnected = false
+        val completed = detectionEngine.forceCompleteAtLastFix(System.currentTimeMillis())
+        scope.launch {
+            detectionLog.append(
+                if (completed != null) {
+                    "Car Bluetooth disconnected → trip ended (${"%.2f".format(completed.distanceMiles)} mi)"
+                } else {
+                    "Car Bluetooth disconnected"
+                },
+            )
+        }
+        onPhaseChanged()
+        if (completed != null) savePersisted(completed)
+    }
+
     private fun onPhaseChanged() {
         if (detectionEngine.phase == DetectionPhase.IDLE) {
             ActiveDriveMonitor.clear()
@@ -313,15 +442,15 @@ class DriveTrackingService : Service() {
             vehicleHintOrNull(),
         )
         val completed = detectionEngine.forceCompleteNow(sample)
-        scope.launch {
-            if (completed != null) {
-                detectionLog.append("Manual end drive (${"%.2f".format(completed.distanceMiles)} mi)")
-                persistDrive(completed)
-            } else {
-                detectionLog.append("Manual end drive: no trip to save")
-                detectionEngine.discardActiveTrip()
-                onPhaseChanged()
-            }
+        if (completed != null) {
+            scope.launch { detectionLog.append("Manual end drive (${"%.2f".format(completed.distanceMiles)} mi)") }
+            onPhaseChanged()
+            savePersisted(completed)
+        } else {
+            scope.launch { detectionLog.append("Manual end drive: no trip to save") }
+            detectionEngine.discardActiveTrip()
+            onPhaseChanged()
+            persistActiveState(force = true)
         }
     }
 
@@ -331,24 +460,32 @@ class DriveTrackingService : Service() {
         }
         detectionEngine.discardActiveTrip()
         onPhaseChanged()
+        persistActiveState(force = true)
     }
 
     private suspend fun persistDrive(completed: CompletedDrive) {
         val app = application as MileTrackApplication
         val settings = app.settingsRepository.settings.first()
         useMetric = settings.useMetric
-        val id = app.repository.saveCompletedDrive(completed)
-        TrackingNotificationHelper.showDriveComplete(
-            this,
-            id,
-            completed.distanceMiles,
-            settings.useMetric,
-        )
-        onPhaseChanged()
+        val saved = app.repository.saveCompletedDrive(completed)
+        if (saved.joinedPrevious) {
+            detectionLog.append("Joined onto previous trip after a short stop (now ${"%.2f".format(saved.distanceMiles)} mi)")
+        }
+        if (saved.joinedPrevious && saved.category != DriveCategory.UNCLASSIFIED) {
+            // Already classified; the updated trip doesn't need asking about again.
+            TrackingNotificationHelper.dismissDriveComplete(this, saved.id)
+        } else {
+            // Same drive id → replaces the earlier prompt with the combined distance.
+            TrackingNotificationHelper.showDriveComplete(this, saved.id, saved.distanceMiles, settings.useMetric)
+        }
+        mainHandler.post { onPhaseChanged() }
     }
 
-    private fun vehicleHintOrNull(): Boolean? =
-        if (vehicleHintKnown.get()) vehicleInVehicle.get() else null
+    private fun vehicleHintOrNull(): Boolean? = when {
+        carConnected -> true
+        vehicleHintKnown.get() -> vehicleInVehicle.get()
+        else -> null
+    }
 
     private fun setVehicleHint(inVehicle: Boolean) {
         vehicleInVehicle.set(inVehicle)
@@ -359,6 +496,9 @@ class DriveTrackingService : Service() {
     companion object {
         private const val EXTRA_IN_VEHICLE = "in_vehicle"
         private const val MOTION_PROBE_MILLIS = 3 * 60_000L
+        private const val TICK_MILLIS = 60_000L
+        private const val FIRST_TICK_MILLIS = 5_000L
+        private const val SNAPSHOT_INTERVAL_MILLIS = 15_000L
         private const val ACTION_END_ACTIVE_DRIVE = "com.miletrack.app.action.END_ACTIVE_DRIVE"
         private const val ACTION_DISCARD_ACTIVE_DRIVE = "com.miletrack.app.action.DISCARD_ACTIVE_DRIVE"
         private const val ACTION_REREGISTER_AR = "com.miletrack.app.action.REREGISTER_AR"

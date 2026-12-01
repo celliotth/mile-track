@@ -27,6 +27,7 @@ import com.miletrack.app.domain.health.FixActionKind
 import com.miletrack.app.domain.health.HealthCheckRow
 import com.miletrack.app.health.PermissionHealthFixer
 import com.miletrack.app.tracking.DriveTrackingService
+import com.miletrack.app.ui.navigation.DriveListFilterState
 import com.miletrack.app.ui.navigation.MileTrackNavHost
 import com.miletrack.app.ui.theme.MileTrackTheme
 import kotlinx.coroutines.flow.first
@@ -35,6 +36,7 @@ import kotlinx.coroutines.launch
 class MainActivity : ComponentActivity() {
     companion object {
         const val EXTRA_OPEN_BACKUP_PICKER = "open_backup_picker"
+        const val EXTRA_SHOW_UNCLASSIFIED = "show_unclassified"
     }
 
     private val app get() = application as MileTrackApplication
@@ -127,6 +129,13 @@ class MainActivity : ComponentActivity() {
         if (intent?.getBooleanExtra(EXTRA_OPEN_BACKUP_PICKER, false) == true) {
             launchBackupFolderPicker()
         }
+        handleShowUnclassified(intent)
+    }
+
+    private fun handleShowUnclassified(intent: Intent?) {
+        if (intent?.getBooleanExtra(EXTRA_SHOW_UNCLASSIFIED, false) == true) {
+            DriveListFilterState.pendingCategory = com.miletrack.app.domain.model.DriveCategory.UNCLASSIFIED
+        }
     }
 
     override fun onNewIntent(intent: Intent) {
@@ -134,6 +143,7 @@ class MainActivity : ComponentActivity() {
         if (intent.getBooleanExtra(EXTRA_OPEN_BACKUP_PICKER, false)) {
             launchBackupFolderPicker()
         }
+        handleShowUnclassified(intent)
     }
 
     override fun onResume() {

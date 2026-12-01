@@ -8,8 +8,8 @@ import com.miletrack.app.domain.backup.ReportNaming
 import com.miletrack.app.domain.backup.ReportVersioning
 import com.miletrack.app.domain.export.CsvDriveRow
 import com.miletrack.app.domain.export.CsvExporter
-import com.miletrack.app.domain.model.DriveCategory
-import com.miletrack.app.domain.model.MileageRates
+import com.miletrack.app.data.toCsvRow
+import com.miletrack.app.domain.reporting.OdometerYear
 import kotlinx.coroutines.flow.first
 import java.time.Year
 import java.time.YearMonth
@@ -32,19 +32,8 @@ class ReportExportService(
         val from = month.atDay(1).atStartOfDay(zone).toInstant().toEpochMilli()
         val to = month.plusMonths(1).atDay(1).atStartOfDay(zone).toInstant().toEpochMilli()
         val summary = repository.monthSummary(month)
-        val settings = userSettings.settings.first()
-        val drives = driveDao.getBetween(from, to).map {
-            CsvDriveRow(
-                it.startTimeMillis,
-                it.endTimeMillis,
-                it.startAddress,
-                it.endAddress,
-                it.distanceMiles,
-                it.category,
-                it.purposeNotes,
-            )
-        }
-        val export = CsvExporter(zone, settings.mileageRate, use24HourTime()).export(drives)
+        val rows = driveDao.getBetween(from, to).map { it.toCsvRow() }
+        val export = CsvExporter(zone, repository.rateResolver(), use24HourTime()).export(rows)
         return buildString {
             appendLine("Monthly summary,$month")
             appendLine("Drive count,${summary.driveCount}")
@@ -61,41 +50,25 @@ class ReportExportService(
     suspend fun buildYearlyReportBody(year: Year, zone: ZoneId = ZoneId.systemDefault()): String {
         val from = year.atDay(1).atStartOfDay(zone).toInstant().toEpochMilli()
         val to = year.plusYears(1).atDay(1).atStartOfDay(zone).toInstant().toEpochMilli()
-        val settings = userSettings.settings.first()
         val drives = driveDao.getBetween(from, to)
-        var personal = 0.0
-        var business = 0.0
-        var volunteer = 0.0
-        for (d in drives) {
-            when (d.category) {
-                DriveCategory.PERSONAL -> personal += d.distanceMiles
-                DriveCategory.BUSINESS -> business += d.distanceMiles
-                DriveCategory.VOLUNTEER -> volunteer += d.distanceMiles
-                DriveCategory.UNCLASSIFIED -> {}
-            }
-        }
-        val rows = drives.map {
-            CsvDriveRow(
-                it.startTimeMillis,
-                it.endTimeMillis,
-                it.startAddress,
-                it.endAddress,
-                it.distanceMiles,
-                it.category,
-                it.purposeNotes,
-            )
-        }
-        val export = CsvExporter(zone, settings.mileageRate, use24HourTime()).export(rows)
+        val export = CsvExporter(zone, repository.rateResolver(), use24HourTime())
+            .export(drives.map { it.toCsvRow() })
+        val odometer = OdometerYear.from(
+            repository.allOdometerReadings().map { it.timestampMillis to it.reading },
+            from,
+            to,
+        )
         return buildString {
             appendLine("Yearly summary,${year.value}")
             appendLine("Drive count,${drives.size}")
-            appendLine("Personal miles,${"%.2f".format(personal)}")
-            appendLine("Business miles,${"%.2f".format(business)}")
-            appendLine("Volunteer miles,${"%.2f".format(volunteer)}")
-            appendLine("Deduction est.,${"%.2f".format(business * settings.mileageRate)}")
-            appendLine(
-                "Volunteer deduction est.,${"%.2f".format(volunteer * MileageRates.CHARITABLE_PER_MILE)}",
-            )
+            appendLine("Personal miles,${"%.2f".format(export.totalPersonalMiles)}")
+            appendLine("Business miles,${"%.2f".format(export.totalBusinessMiles)}")
+            appendLine("Volunteer miles,${"%.2f".format(export.totalVolunteerMiles)}")
+            appendLine("Deduction est.,${"%.2f".format(export.businessDeductionEstimate)}")
+            appendLine("Volunteer deduction est.,${"%.2f".format(export.volunteerDeductionEstimate)}")
+            appendLine("Odometer start of year,${odometer.start?.let { "%.0f".format(it) } ?: "not logged"}")
+            appendLine("Odometer end of year,${odometer.end?.let { "%.0f".format(it) } ?: "not logged"}")
+            odometer.milesDriven?.let { appendLine("Total miles driven (odometer),${"%.0f".format(it)}") }
             appendLine()
             append(export.csv)
         }

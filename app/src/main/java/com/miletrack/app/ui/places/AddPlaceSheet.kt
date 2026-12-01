@@ -93,6 +93,7 @@ fun AddPlaceSheet(
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
 
     var name by remember { mutableStateOf(initialName) }
+    var organization by remember { mutableStateOf("") }
     var selection by remember { mutableStateOf(PlaceSearchSelectionState()) }
     var radiusPreset by remember { mutableStateOf(PlaceRadiusPreset.MEDIUM) }
     var radiusMeters by remember {
@@ -220,6 +221,14 @@ fun AddPlaceSheet(
                 modifier = Modifier
                     .fillMaxWidth()
                     .padding(top = 12.dp),
+            )
+            OutlinedTextField(
+                value = organization,
+                onValueChange = { organization = it },
+                label = { Text("Organization / client (optional)") },
+                supportingText = { Text("Trips to or from here get this automatically, e.g. Troop 123") },
+                singleLine = true,
+                modifier = Modifier.fillMaxWidth(),
             )
             OutlinedTextField(
                 value = selection.query,
@@ -410,6 +419,7 @@ fun AddPlaceSheet(
                                 latitude = lat,
                                 longitude = lng,
                                 radiusMeters = radiusMeters,
+                                organization = organization.trim(),
                             ),
                         )
                         onSaved()

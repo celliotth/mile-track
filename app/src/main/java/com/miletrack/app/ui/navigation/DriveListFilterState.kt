@@ -1,7 +1,11 @@
 package com.miletrack.app.ui.navigation
 
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import com.miletrack.app.domain.model.DriveCategory
 
 object DriveListFilterState {
-    var pendingCategory: DriveCategory? = null
+    /** Observable so a notification tap can switch the already-open trip list to a filter. */
+    var pendingCategory: DriveCategory? by mutableStateOf(null)
 }

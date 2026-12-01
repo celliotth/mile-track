@@ -1,6 +1,8 @@
 package com.miletrack.app.domain.backup
 
 import com.miletrack.app.data.local.DriveEntity
+import com.miletrack.app.data.local.DrivePointEntity
+import com.miletrack.app.data.local.OdometerReadingEntity
 import com.miletrack.app.data.local.PlaceEntity
 import com.miletrack.app.data.local.RuleEntity
 import com.miletrack.app.data.settings.UserSettings
@@ -29,6 +31,9 @@ data class MileTrackBackupFile(
     val places: List<PlaceEntity>,
     val rules: List<RuleEntity>,
     val settings: UserSettings,
+    /** GPS trails, keyed by the drive ids in [drives]. Optional so older backups still load. */
+    val routePoints: List<DrivePointEntity> = emptyList(),
+    val odometerReadings: List<OdometerReadingEntity> = emptyList(),
 )
 
 object BackupCodec {
@@ -51,6 +56,30 @@ object BackupCodec {
         root.put("places", JSONArray(backup.places.map { placeToJson(it) }))
         root.put("rules", JSONArray(backup.rules.map { ruleToJson(it) }))
         root.put("settings", settingsToJson(backup.settings))
+        if (backup.routePoints.isNotEmpty()) {
+            // Compact arrays [driveId, timestampMillis, lat, lng]: routes are the bulk of a backup.
+            root.put(
+                "routes",
+                JSONArray(
+                    backup.routePoints.map {
+                        JSONArray().put(it.driveId).put(it.timestampMillis).put(it.latitude).put(it.longitude)
+                    },
+                ),
+            )
+        }
+        if (backup.odometerReadings.isNotEmpty()) {
+            root.put(
+                "odometer",
+                JSONArray(
+                    backup.odometerReadings.map {
+                        JSONObject()
+                            .put("timestampMillis", it.timestampMillis)
+                            .put("reading", it.reading)
+                            .put("note", it.note)
+                    },
+                ),
+            )
+        }
         return root
     }
 
@@ -75,6 +104,27 @@ object BackupCodec {
             places = places,
             rules = rules,
             settings = jsonToSettings(root.getJSONObject("settings")),
+            routePoints = root.optJSONArray("routes")?.let { arr ->
+                List(arr.length()) { i ->
+                    val p = arr.getJSONArray(i)
+                    DrivePointEntity(
+                        driveId = p.getLong(0),
+                        timestampMillis = p.getLong(1),
+                        latitude = p.getDouble(2),
+                        longitude = p.getDouble(3),
+                    )
+                }
+            } ?: emptyList(),
+            odometerReadings = root.optJSONArray("odometer")?.let { arr ->
+                List(arr.length()) { i ->
+                    val o = arr.getJSONObject(i)
+                    OdometerReadingEntity(
+                        timestampMillis = o.getLong("timestampMillis"),
+                        reading = o.getDouble("reading"),
+                        note = o.optString("note", ""),
+                    )
+                }
+            } ?: emptyList(),
         )
     }
 
@@ -93,6 +143,7 @@ object BackupCodec {
         put("purposeNotes", d.purposeNotes)
         put("isManual", d.isManual)
         put("appliedRuleId", d.appliedRuleId ?: JSONObject.NULL)
+        put("organization", d.organization)
     }
 
     private fun jsonToDrive(o: JSONObject) = DriveEntity(
@@ -110,6 +161,7 @@ object BackupCodec {
         purposeNotes = o.optString("purposeNotes", ""),
         isManual = o.optBoolean("isManual", false),
         appliedRuleId = if (o.isNull("appliedRuleId")) null else o.getLong("appliedRuleId"),
+        organization = o.optString("organization", ""),
     )
 
     private fun placeToJson(p: PlaceEntity) = JSONObject().apply {
@@ -119,6 +171,7 @@ object BackupCodec {
         put("latitude", p.latitude)
         put("longitude", p.longitude)
         put("radiusMeters", p.radiusMeters)
+        put("organization", p.organization)
     }
 
     private fun jsonToPlace(o: JSONObject) = PlaceEntity(
@@ -128,6 +181,7 @@ object BackupCodec {
         latitude = o.getDouble("latitude"),
         longitude = o.getDouble("longitude"),
         radiusMeters = o.optDouble("radiusMeters", 200.0),
+        organization = o.optString("organization", ""),
     )
 
     private fun ruleToJson(r: RuleEntity) = JSONObject().apply {
@@ -159,6 +213,10 @@ object BackupCodec {
         put("workHoursEnd", s.workHoursEnd.toString())
         put("trackingEnabled", s.trackingEnabled)
         put("themeMode", s.themeMode.name)
+        put("useIrsRates", s.useIrsRates)
+        put("joinStopsMinutes", s.joinStopsMinutes)
+        put("weeklyReminderEnabled", s.weeklyReminderEnabled)
+        // Car Bluetooth addresses are per-phone hardware, so they are deliberately not backed up.
     }
 
     private fun jsonToSettings(o: JSONObject) = UserSettings(
@@ -172,5 +230,8 @@ object BackupCodec {
         themeMode = com.miletrack.app.ui.theme.ThemeMode.valueOf(
             o.optString("themeMode", com.miletrack.app.ui.theme.ThemeMode.SYSTEM.name),
         ),
+        useIrsRates = o.optBoolean("useIrsRates", true),
+        joinStopsMinutes = o.optInt("joinStopsMinutes", 10),
+        weeklyReminderEnabled = o.optBoolean("weeklyReminderEnabled", true),
     )
 }

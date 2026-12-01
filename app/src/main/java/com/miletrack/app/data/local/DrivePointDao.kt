@@ -9,6 +9,9 @@ interface DrivePointDao {
     @Query("SELECT * FROM drive_points WHERE driveId = :driveId ORDER BY timestampMillis ASC, id ASC")
     suspend fun getForDrive(driveId: Long): List<DrivePointEntity>
 
+    @Query("SELECT * FROM drive_points ORDER BY driveId ASC, timestampMillis ASC, id ASC")
+    suspend fun getAll(): List<DrivePointEntity>
+
     @Insert
     suspend fun insertAll(points: List<DrivePointEntity>)
 

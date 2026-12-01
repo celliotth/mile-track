@@ -20,4 +20,6 @@ data class DriveEntity(
     val purposeNotes: String = "",
     val isManual: Boolean = false,
     val appliedRuleId: Long? = null,
+    /** Charity, troop, or client this trip was for (IRS records want the organization named). */
+    val organization: String = "",
 )

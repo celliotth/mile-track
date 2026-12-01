@@ -78,7 +78,7 @@ fun DriveListScreen(
     var selectedForMerge by remember { mutableStateOf(setOf<Long>()) }
     var categoryFilter by remember { mutableStateOf<DriveCategory?>(null) }
 
-    LaunchedEffect(Unit) {
+    LaunchedEffect(DriveListFilterState.pendingCategory) {
         DriveListFilterState.pendingCategory?.let {
             categoryFilter = it
             DriveListFilterState.pendingCategory = null
@@ -314,6 +314,13 @@ private fun DriveRow(
                 )
                 Text(drive.startAddress, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.padding(top = 4.dp))
                 Text("→ ${drive.endAddress}", style = MaterialTheme.typography.bodyMedium)
+                if (drive.organization.isNotBlank()) {
+                    Text(
+                        drive.organization,
+                        style = MaterialTheme.typography.labelMedium,
+                        color = MaterialTheme.colorScheme.primary,
+                    )
+                }
                 if (!mergeSelectMode) {
                     Row(
                         modifier = Modifier.padding(top = 8.dp),

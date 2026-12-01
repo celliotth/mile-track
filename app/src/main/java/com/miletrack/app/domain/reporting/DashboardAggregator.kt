@@ -2,6 +2,7 @@ package com.miletrack.app.domain.reporting
 
 import com.miletrack.app.data.local.DriveEntity
 import com.miletrack.app.domain.model.DriveCategory
+import com.miletrack.app.domain.model.MileageRateResolver
 import com.miletrack.app.domain.model.MileageRates
 import java.time.Instant
 import java.time.LocalDate
@@ -64,9 +65,17 @@ object DashboardAggregator {
         previousDrives: List<DriveEntity>,
         mileageRate: Double,
         locale: Locale = Locale.getDefault(),
+    ): DashboardData = aggregate(period, drives, previousDrives, MileageRateResolver.fixed(mileageRate), locale)
+
+    fun aggregate(
+        period: ReportingPeriod,
+        drives: List<DriveEntity>,
+        previousDrives: List<DriveEntity>,
+        rates: MileageRateResolver,
+        locale: Locale = Locale.getDefault(),
     ): DashboardData {
-        val totals = totalsFor(drives, mileageRate)
-        val previousTotals = totalsFor(previousDrives, mileageRate)
+        val totals = totalsFor(drives, rates)
+        val previousTotals = totalsFor(previousDrives, rates)
         val comparison = PeriodComparison(
             current = totals,
             previous = previousTotals,
@@ -81,7 +90,8 @@ object DashboardAggregator {
         )
     }
 
-    private fun totalsFor(drives: List<DriveEntity>, mileageRate: Double): MileageTotals {
+    private fun totalsFor(drives: List<DriveEntity>, rates: MileageRateResolver): MileageTotals {
+        var businessDeduction = 0.0
         var personal = 0.0
         var business = 0.0
         var unclassified = 0.0
@@ -89,7 +99,10 @@ object DashboardAggregator {
         for (d in drives) {
             when (d.category) {
                 DriveCategory.PERSONAL -> personal += d.distanceMiles
-                DriveCategory.BUSINESS -> business += d.distanceMiles
+                DriveCategory.BUSINESS -> {
+                    business += d.distanceMiles
+                    businessDeduction += d.distanceMiles * rates.businessRate(d.startTimeMillis)
+                }
                 DriveCategory.VOLUNTEER -> volunteer += d.distanceMiles
                 DriveCategory.UNCLASSIFIED -> unclassified += d.distanceMiles
             }
@@ -101,7 +114,7 @@ object DashboardAggregator {
             personalMiles = personal,
             unclassifiedMiles = unclassified,
             driveCount = drives.size,
-            deductionEstimate = business * mileageRate,
+            deductionEstimate = businessDeduction,
             volunteerMiles = volunteer,
             volunteerDeductionEstimate = volunteer * MileageRates.CHARITABLE_PER_MILE,
         )

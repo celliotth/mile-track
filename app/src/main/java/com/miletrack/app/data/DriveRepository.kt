@@ -5,6 +5,12 @@ import com.miletrack.app.data.local.DriveDao
 import com.miletrack.app.data.local.DriveEntity
 import com.miletrack.app.data.local.DrivePointDao
 import com.miletrack.app.data.local.DrivePointEntity
+import com.miletrack.app.data.local.OdometerDao
+import com.miletrack.app.data.local.OdometerReadingEntity
+import com.miletrack.app.domain.backup.MileTrackBackupFile
+import com.miletrack.app.domain.detection.TripJoinPolicy
+import com.miletrack.app.domain.geocode.GeoDistance
+import com.miletrack.app.domain.model.MileageRateResolver
 import com.miletrack.app.data.local.PlaceDao
 import com.miletrack.app.data.local.PlaceEntity
 import com.miletrack.app.data.local.RuleDao
@@ -41,14 +47,22 @@ class DriveRepository(
     private val geocoder: AddressGeocoder,
     private val settingsRepository: UserSettingsRepository,
     private val drivePointDao: DrivePointDao,
+    private val odometerDao: OdometerDao,
     private val rulesEngine: RulesEngine = RulesEngine(),
     private val entitlements: EntitlementManager = EntitlementManager(),
 ) {
     val drives: Flow<List<DriveEntity>> = driveDao.observeAll()
     val places: Flow<List<PlaceEntity>> = placeDao.observeAll()
     val rules: Flow<List<RuleEntity>> = ruleDao.observeAll()
+    val odometerReadings: Flow<List<OdometerReadingEntity>> = odometerDao.observeAll()
 
-    suspend fun saveCompletedDrive(completed: CompletedDrive): Long {
+    /** Business $/mile for each trip date, per the user's "use IRS rates" setting. */
+    suspend fun rateResolver(): MileageRateResolver {
+        val settings = settingsRepository.settings.first()
+        return MileageRateResolver.from(settings.useIrsRates, settings.mileageRate)
+    }
+
+    suspend fun saveCompletedDrive(completed: CompletedDrive): SavedDrive {
         val startAddress = geocoder.resolve(completed.startLatitude, completed.startLongitude)
         val endAddress = geocoder.resolve(completed.endLatitude, completed.endLongitude)
         val settings = settingsRepository.settings.first()
@@ -81,6 +95,46 @@ class DriveRepository(
             category = rulesEngine.applyWorkHours(category, completed.startTimeMillis, workConfig)
                 ?: category
         }
+        val allPlaces = placeDao.getAll()
+        val organization = organizationNear(allPlaces, completed.endLatitude, completed.endLongitude)
+            ?: organizationNear(allPlaces, completed.startLatitude, completed.startLongitude)
+            ?: ""
+
+        // A short stop (gas, drive-thru) shouldn't split one trip into two.
+        val previous = driveDao.getLatestEndingBefore(completed.startTimeMillis + 2 * 60_000L)
+        val join = previous != null &&
+            !previous.isManual &&
+            TripJoinPolicy.shouldJoin(
+                previousEndMillis = previous.endTimeMillis,
+                previousEndLatitude = previous.endLatitude,
+                previousEndLongitude = previous.endLongitude,
+                nextStartMillis = completed.startTimeMillis,
+                nextStartLatitude = completed.startLatitude,
+                nextStartLongitude = completed.startLongitude,
+                maxStopMillis = settings.joinStopsMinutes * 60_000L,
+            )
+        if (join && previous != null) {
+            val keepPreviousCategory = previous.category != DriveCategory.UNCLASSIFIED
+            val joined = previous.copy(
+                endTimeMillis = maxOf(previous.endTimeMillis, completed.endTimeMillis),
+                endLatitude = completed.endLatitude,
+                endLongitude = completed.endLongitude,
+                endAddress = endAddress,
+                distanceMiles = previous.distanceMiles + completed.distanceMiles,
+                category = if (keepPreviousCategory) previous.category else category,
+                appliedRuleId = if (keepPreviousCategory) previous.appliedRuleId else ruleId,
+                organization = previous.organization.ifBlank { organization },
+            )
+            driveDao.update(joined)
+            savePath(previous.id, completed)
+            return SavedDrive(
+                id = joined.id,
+                distanceMiles = joined.distanceMiles,
+                category = joined.category,
+                joinedPrevious = true,
+            )
+        }
+
         val entity = DriveEntity(
             startTimeMillis = completed.startTimeMillis,
             endTimeMillis = completed.endTimeMillis,
@@ -93,28 +147,100 @@ class DriveRepository(
             distanceMiles = completed.distanceMiles,
             category = category,
             appliedRuleId = ruleId,
+            organization = organization,
         )
         val id = driveDao.insert(entity)
-        if (completed.path.size >= 2) {
-            drivePointDao.insertAll(
-                completed.path.map {
-                    DrivePointEntity(
-                        driveId = id,
-                        timestampMillis = it.timestampMillis,
-                        latitude = it.latitude,
-                        longitude = it.longitude,
-                    )
-                },
-            )
-        }
+        savePath(id, completed)
         maybeSuggestRules()
-        return id
+        return SavedDrive(id = id, distanceMiles = completed.distanceMiles, category = category, joinedPrevious = false)
+    }
+
+    private suspend fun savePath(driveId: Long, completed: CompletedDrive) {
+        if (completed.path.size < 2) return
+        drivePointDao.insertAll(
+            completed.path.map {
+                DrivePointEntity(
+                    driveId = driveId,
+                    timestampMillis = it.timestampMillis,
+                    latitude = it.latitude,
+                    longitude = it.longitude,
+                )
+            },
+        )
+    }
+
+    private fun organizationNear(places: List<PlaceEntity>, lat: Double, lng: Double): String? =
+        places.asSequence()
+            .filter { it.organization.isNotBlank() }
+            .map { it to GeoDistance.metersBetween(lat, lng, it.latitude, it.longitude) }
+            .filter { (place, meters) -> meters <= place.radiusMeters }
+            .minByOrNull { it.second }
+            ?.first
+            ?.organization
+
+    suspend fun distinctOrganizations(): List<String> {
+        val fromTrips = driveDao.distinctOrganizations()
+        val fromPlaces = placeDao.getAll().map { it.organization }.filter { it.isNotBlank() }
+        return (fromTrips + fromPlaces).distinct().sorted()
+    }
+
+    suspend fun unclassifiedCount(): Int = driveDao.countByCategory(DriveCategory.UNCLASSIFIED.name)
+
+    suspend fun addOdometerReading(timestampMillis: Long, reading: Double, note: String) {
+        odometerDao.insert(OdometerReadingEntity(timestampMillis = timestampMillis, reading = reading, note = note.trim()))
+    }
+
+    suspend fun deleteOdometerReading(id: Long) = odometerDao.deleteById(id)
+
+    suspend fun allOdometerReadings(): List<OdometerReadingEntity> = odometerDao.getAll()
+
+    suspend fun allRoutePoints(): List<DrivePointEntity> = drivePointDao.getAll()
+
+    /**
+     * Restores route points from a backup. [driveIdMap] maps the drive ids in the backup to the
+     * ids the drives received when re-inserted; points for unknown drives are dropped.
+     */
+    suspend fun restoreRoutes(points: List<DrivePointEntity>, driveIdMap: Map<Long, Long>) {
+        val byDrive = points.groupBy { it.driveId }
+        for ((oldId, drivePoints) in byDrive) {
+            val newId = driveIdMap[oldId] ?: continue
+            drivePointDao.deleteForDrive(newId)
+            drivePointDao.insertAll(drivePoints.map { it.copy(id = 0, driveId = newId) })
+        }
+    }
+
+    suspend fun restoreOdometer(readings: List<OdometerReadingEntity>, replace: Boolean) {
+        if (replace) odometerDao.deleteAll()
+        val existing = odometerDao.getAll().map { it.timestampMillis to it.reading }.toSet()
+        for (r in readings) {
+            if ((r.timestampMillis to r.reading) in existing) continue
+            odometerDao.insert(r.copy(id = 0))
+        }
+    }
+
+    /**
+     * One CSV for [year] combining this phone's trips with another phone's backup file, without
+     * importing anything. Trips that appear in both (same start time and distance) are listed once.
+     */
+    suspend fun combinedYearCsv(otherBackup: MileTrackBackupFile, year: Int, use24HourTime: Boolean): String {
+        val zone = ZoneId.systemDefault()
+        val from = java.time.Year.of(year).atDay(1).atStartOfDay(zone).toInstant().toEpochMilli()
+        val to = java.time.Year.of(year + 1).atDay(1).atStartOfDay(zone).toInstant().toEpochMilli()
+        val mine = driveDao.getBetween(from, to)
+        val seen = mine.map { it.startTimeMillis to Math.round(it.distanceMiles * 100) }.toHashSet()
+        val theirs = otherBackup.drives
+            .filter { it.startTimeMillis in from until to }
+            .filter { (it.startTimeMillis to Math.round(it.distanceMiles * 100)) !in seen }
+        val rows = mine.map { it.toCsvRow(source = "This phone") } + theirs.map { it.toCsvRow(source = "Other phone") }
+        return CsvExporter(zone, rateResolver(), use24HourTime).export(rows).csv
     }
 
     /** The recorded GPS trail for a drive, oldest first. Empty for manual or pre-v19 drives. */
     suspend fun getRoute(driveId: Long): List<DrivePointEntity> = drivePointDao.getForDrive(driveId)
 
     suspend fun deleteAllRoutes() = drivePointDao.deleteAll()
+
+    suspend fun deleteAllOdometer() = odometerDao.deleteAll()
 
     suspend fun updateCategory(driveId: Long, category: DriveCategory) {
         val drive = driveDao.getById(driveId) ?: return
@@ -144,6 +270,7 @@ class DriveRepository(
             startAddress = if (a.startTimeMillis <= b.startTimeMillis) a.startAddress else b.startAddress,
             endAddress = if (a.endTimeMillis >= b.endTimeMillis) a.endAddress else b.endAddress,
             distanceMiles = a.distanceMiles + b.distanceMiles,
+            organization = a.organization.ifBlank { b.organization },
             isManual = true,
         )
         drivePointDao.reassign(fromDriveId = b.id, toDriveId = a.id)
@@ -161,27 +288,15 @@ class DriveRepository(
     suspend fun savePlace(place: PlaceEntity): Long = placeDao.insert(place)
 
     suspend fun exportCsv(fromMillis: Long, toMillis: Long, use24HourTime: Boolean = true): String {
-        val settings = settingsRepository.settings.first()
-        val rows = driveDao.getBetween(fromMillis, toMillis).map {
-            CsvDriveRow(
-                it.startTimeMillis,
-                it.endTimeMillis,
-                it.startAddress,
-                it.endAddress,
-                it.distanceMiles,
-                it.category,
-                it.purposeNotes,
-            )
-        }
-        return CsvExporter(ZoneId.systemDefault(), settings.mileageRate, use24HourTime).export(rows).csv
+        val rows = driveDao.getBetween(fromMillis, toMillis).map { it.toCsvRow() }
+        return CsvExporter(ZoneId.systemDefault(), rateResolver(), use24HourTime).export(rows).csv
     }
 
     suspend fun dashboardForPeriod(period: ReportingPeriod, locale: Locale = Locale.getDefault()): DashboardData {
         val drives = driveDao.getBetween(period.fromMillis, period.toMillis)
         val previous = PeriodRangeCalculator.previousPeriod(period, locale)
         val prevDrives = driveDao.getBetween(previous.fromMillis, previous.toMillis)
-        val rate = settingsRepository.settings.first().mileageRate
-        return DashboardAggregator.aggregate(period, drives, prevDrives, rate, locale)
+        return DashboardAggregator.aggregate(period, drives, prevDrives, rateResolver(), locale)
     }
 
     suspend fun monthSummary(month: YearMonth): MonthSummary {
@@ -193,22 +308,26 @@ class DriveRepository(
         var business = 0.0
         var unclassified = 0.0
         var volunteer = 0.0
+        var businessDeduction = 0.0
+        val rates = rateResolver()
         for (d in drives) {
             when (d.category) {
                 DriveCategory.PERSONAL -> personal += d.distanceMiles
-                DriveCategory.BUSINESS -> business += d.distanceMiles
+                DriveCategory.BUSINESS -> {
+                    business += d.distanceMiles
+                    businessDeduction += d.distanceMiles * rates.businessRate(d.startTimeMillis)
+                }
                 DriveCategory.VOLUNTEER -> volunteer += d.distanceMiles
                 DriveCategory.UNCLASSIFIED -> unclassified += d.distanceMiles
             }
         }
-        val settings = settingsRepository.settings.first()
         return MonthSummary(
             month = month,
             driveCount = drives.size,
             personalMiles = personal,
             businessMiles = business,
             unclassifiedMiles = unclassified,
-            deductionEstimate = business * settings.mileageRate,
+            deductionEstimate = businessDeduction,
             volunteerMiles = volunteer,
             volunteerDeductionEstimate = volunteer * MileageRates.CHARITABLE_PER_MILE,
         )
@@ -297,6 +416,27 @@ data class MonthSummary(
     val deductionEstimate: Double,
     val volunteerMiles: Double = 0.0,
     val volunteerDeductionEstimate: Double = 0.0,
+)
+
+/** Result of saving an automatically detected trip. */
+data class SavedDrive(
+    val id: Long,
+    val distanceMiles: Double,
+    val category: DriveCategory,
+    /** True when the trip was joined onto the previous one after a short stop. */
+    val joinedPrevious: Boolean,
+)
+
+fun DriveEntity.toCsvRow(source: String = "") = CsvDriveRow(
+    startTimeMillis = startTimeMillis,
+    endTimeMillis = endTimeMillis,
+    startAddress = startAddress,
+    endAddress = endAddress,
+    distanceMiles = distanceMiles,
+    category = category,
+    purposeNotes = purposeNotes,
+    organization = organization,
+    source = source,
 )
 
 private fun PlaceEntity.toNamed() = NamedPlace(id, name, latitude, longitude, radiusMeters)

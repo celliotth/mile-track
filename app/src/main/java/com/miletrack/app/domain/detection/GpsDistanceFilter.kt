@@ -18,6 +18,14 @@ class GpsDistanceFilter(
 
     fun totalMeters(): Double = totalMeters
 
+    fun lastAccepted(): GpsSample? = lastAccepted
+
+    /** Restores state saved from [totalMeters] / [lastAccepted], e.g. after the app was killed. */
+    fun restore(totalMeters: Double, lastAccepted: GpsSample?) {
+        this.totalMeters = totalMeters
+        this.lastAccepted = lastAccepted
+    }
+
     fun accept(sample: GpsSample): Boolean {
         if (sample.accuracyMeters > maxAccuracyMeters) return false
         val previous = lastAccepted ?: run {

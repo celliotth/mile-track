@@ -1,6 +1,9 @@
 package com.miletrack.app.ui.screens
 
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
@@ -13,6 +16,7 @@ import androidx.compose.material3.ExposedDropdownMenuBox
 import androidx.compose.material3.ExposedDropdownMenuDefaults
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.SuggestionChip
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -47,6 +51,8 @@ fun DriveEditScreen(driveId: Long?, onDone: () -> Unit) {
     val scope = rememberCoroutineScope()
     var miles by remember { mutableStateOf("0") }
     var notes by remember { mutableStateOf("") }
+    var organization by remember { mutableStateOf("") }
+    var knownOrganizations by remember { mutableStateOf<List<String>>(emptyList()) }
     var startAddress by remember { mutableStateOf("") }
     var endAddress by remember { mutableStateOf("") }
     var category by remember { mutableStateOf(DriveCategory.UNCLASSIFIED) }
@@ -65,12 +71,17 @@ fun DriveEditScreen(driveId: Long?, onDone: () -> Unit) {
     var originalMiles by remember { mutableStateOf<Double?>(null) }
     val appContext = LocalContext.current.applicationContext
 
+    LaunchedEffect(Unit) {
+        knownOrganizations = container.repository.distinctOrganizations()
+    }
+
     LaunchedEffect(driveId) {
         if (driveId != null) {
             container.repository.getDrive(driveId)?.let { drive ->
                 miles = formatMiles(drive.distanceMiles)
                 originalMiles = drive.distanceMiles
                 notes = drive.purposeNotes
+                organization = drive.organization
                 startAddress = drive.startAddress
                 endAddress = drive.endAddress
                 category = drive.category
@@ -135,9 +146,29 @@ fun DriveEditScreen(driveId: Long?, onDone: () -> Unit) {
                 OutlinedButton(onClick = { showSaveEndPlace = true }) { Text("Save end as place") }
             }
             OutlinedTextField(notes, { notes = it }, label = { Text("Purpose / notes") }, modifier = Modifier.fillMaxWidth())
+            OutlinedTextField(
+                organization,
+                { organization = it },
+                label = { Text("Organization / client") },
+                singleLine = true,
+                modifier = Modifier.fillMaxWidth(),
+            )
+            val orgSuggestions = knownOrganizations
+                .filter { it != organization && it.contains(organization.trim(), ignoreCase = true) }
+                .take(4)
+            if (orgSuggestions.isNotEmpty()) {
+                Row(
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    modifier = Modifier.horizontalScroll(rememberScrollState()),
+                ) {
+                    orgSuggestions.forEach { suggestion ->
+                        SuggestionChip(onClick = { organization = suggestion }, label = { Text(suggestion) })
+                    }
+                }
+            }
             ExposedDropdownMenuBox(expanded = expanded, onExpandedChange = { expanded = !expanded }) {
                 OutlinedTextField(
-                    value = category.name,
+                    value = category.label,
                     onValueChange = {},
                     readOnly = true,
                     label = { Text("Category") },
@@ -149,7 +180,7 @@ fun DriveEditScreen(driveId: Long?, onDone: () -> Unit) {
                 ExposedDropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }) {
                     DriveCategory.entries.forEach {
                         DropdownMenuItem(
-                            text = { Text(it.name) },
+                            text = { Text(it.label) },
                             onClick = {
                                 category = it
                                 expanded = false
@@ -179,6 +210,7 @@ fun DriveEditScreen(driveId: Long?, onDone: () -> Unit) {
                                 ?: 0.0,
                             category = category,
                             purposeNotes = notes,
+                            organization = organization.trim(),
                             isManual = driveId == null,
                         )
                         container.repository.upsertManual(entity)

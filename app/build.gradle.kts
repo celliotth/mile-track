@@ -13,8 +13,13 @@ android {
         applicationId = "com.miletrack.app"
         minSdk = 26
         targetSdk = 35
-        versionCode = 21
-        versionName = "1.8.0-volunteer"
+        // Every GitHub build gets a higher versionCode than the last (the workflow run number),
+        // so a new APK always installs over the old one as an update. Local builds use a low
+        // number and can't replace a GitHub build; build releases on GitHub.
+        val ciBuild = System.getenv("GITHUB_RUN_NUMBER")?.toIntOrNull()
+        val versionBase = providers.gradleProperty("miletrack.versionBase").getOrElse("1.9")
+        versionCode = if (ciBuild != null) 1000 + ciBuild else 100
+        versionName = if (ciBuild != null) "$versionBase.$ciBuild" else "$versionBase-local"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         vectorDrawables {
             useSupportLibrary = true

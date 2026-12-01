@@ -33,7 +33,7 @@ class CsvExporterTest {
         assertEquals(10.0, result.totalVolunteerMiles, 0.001)
         assertEquals(1.40, result.volunteerDeductionEstimate, 0.001)
         assertEquals(2.90, result.businessDeductionEstimate, 0.001) // volunteer miles not at business rate
-        assertTrue(result.csv.contains(",Volunteer,Troop meeting"))
+        assertTrue(result.csv.contains(",Volunteer,,Troop meeting"))
         assertTrue(result.csv.contains("Volunteer miles,10.00"))
     }
 }

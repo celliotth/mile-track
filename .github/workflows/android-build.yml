@@ -5,6 +5,9 @@ on:
     branches: ["**"]
   workflow_dispatch:
 
+permissions:
+  contents: write # lets builds of main publish a GitHub Release
+
 jobs:
   build:
     runs-on: ubuntu-latest
@@ -19,22 +22,44 @@ jobs:
 
       - uses: gradle/actions/setup-gradle@v4
 
-      # Optional: sign with the same debug key as the APK already on your phones, so the new
-      # build installs as an update (keeping your trips) instead of needing an uninstall.
-      # Add the key as a repository secret named DEBUG_KEYSTORE_BASE64:
-      #   base64 -w0 ~/.android/debug.keystore
-      - name: Use shared debug keystore
+      # Every build is signed with the same key (repository secret DEBUG_KEYSTORE_BASE64), so a
+      # new APK installs over the old one as an update instead of needing an uninstall.
+      # A backup copy of the key is on the Mint desktop at ~/.android/miletrack-debug.keystore.
+      - name: Use shared signing key
         env:
           DEBUG_KEYSTORE_BASE64: ${{ secrets.DEBUG_KEYSTORE_BASE64 }}
-        if: env.DEBUG_KEYSTORE_BASE64 != ''
         run: |
+          if [ -z "$DEBUG_KEYSTORE_BASE64" ]; then
+            echo "::error::Secret DEBUG_KEYSTORE_BASE64 is missing; the APK would not install as an update."
+            exit 1
+          fi
           mkdir -p ~/.android
           echo "$DEBUG_KEYSTORE_BASE64" | base64 -d > ~/.android/debug.keystore
 
-      - name: Unit tests and debug APK
+      - name: Unit tests and APK
         run: ./gradlew --no-daemon test assembleDebug
+
+      - name: Name the APK
+        id: apk
+        run: |
+          base=$(grep '^miletrack.versionBase=' gradle.properties | cut -d= -f2)
+          version="${base}.${GITHUB_RUN_NUMBER}"
+          cp app/build/outputs/apk/debug/app-debug.apk "MileTrack-${version}.apk"
+          echo "version=${version}" >> "$GITHUB_OUTPUT"
+          echo "file=MileTrack-${version}.apk" >> "$GITHUB_OUTPUT"
 
       - uses: actions/upload-artifact@v4
         with:
-          name: MileTrack-debug-${{ github.sha }}
-          path: app/build/outputs/apk/debug/app-debug.apk
+          name: MileTrack-${{ steps.apk.outputs.version }}
+          path: ${{ steps.apk.outputs.file }}
+
+      # Builds of main become a GitHub Release with the plain .apk attached (no zip).
+      - name: Publish release
+        if: github.ref == 'refs/heads/main'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create "v${{ steps.apk.outputs.version }}" "${{ steps.apk.outputs.file }}" \
+            --title "MileTrack ${{ steps.apk.outputs.version }}" \
+            --notes "Install over the existing app — no uninstall needed. Built from ${GITHUB_SHA::7}." \
+            --latest
