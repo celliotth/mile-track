@@ -94,6 +94,7 @@ class BackupManager(
         val backup = BackupCodec.decode(json)
         when (mode) {
             RestoreMode.REPLACE -> {
+                repository.deleteAllRoutes()
                 driveDao.deleteAll()
                 ruleDao.deleteAll()
                 placeDao.deleteAll()

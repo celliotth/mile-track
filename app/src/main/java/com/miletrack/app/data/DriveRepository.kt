@@ -3,6 +3,8 @@ package com.miletrack.app.data
 import com.miletrack.app.data.geocode.AddressGeocoder
 import com.miletrack.app.data.local.DriveDao
 import com.miletrack.app.data.local.DriveEntity
+import com.miletrack.app.data.local.DrivePointDao
+import com.miletrack.app.data.local.DrivePointEntity
 import com.miletrack.app.data.local.PlaceDao
 import com.miletrack.app.data.local.PlaceEntity
 import com.miletrack.app.data.local.RuleDao
@@ -37,6 +39,7 @@ class DriveRepository(
     private val ruleDao: RuleDao,
     private val geocoder: AddressGeocoder,
     private val settingsRepository: UserSettingsRepository,
+    private val drivePointDao: DrivePointDao,
     private val rulesEngine: RulesEngine = RulesEngine(),
     private val entitlements: EntitlementManager = EntitlementManager(),
 ) {
@@ -91,9 +94,26 @@ class DriveRepository(
             appliedRuleId = ruleId,
         )
         val id = driveDao.insert(entity)
+        if (completed.path.size >= 2) {
+            drivePointDao.insertAll(
+                completed.path.map {
+                    DrivePointEntity(
+                        driveId = id,
+                        timestampMillis = it.timestampMillis,
+                        latitude = it.latitude,
+                        longitude = it.longitude,
+                    )
+                },
+            )
+        }
         maybeSuggestRules()
         return id
     }
+
+    /** The recorded GPS trail for a drive, oldest first. Empty for manual or pre-v19 drives. */
+    suspend fun getRoute(driveId: Long): List<DrivePointEntity> = drivePointDao.getForDrive(driveId)
+
+    suspend fun deleteAllRoutes() = drivePointDao.deleteAll()
 
     suspend fun updateCategory(driveId: Long, category: DriveCategory) {
         val drive = driveDao.getById(driveId) ?: return
@@ -125,11 +145,15 @@ class DriveRepository(
             distanceMiles = a.distanceMiles + b.distanceMiles,
             isManual = true,
         )
+        drivePointDao.reassign(fromDriveId = b.id, toDriveId = a.id)
         driveDao.delete(b)
         driveDao.update(merged)
     }
 
-    suspend fun deleteDrive(id: Long) = driveDao.deleteById(id)
+    suspend fun deleteDrive(id: Long) {
+        drivePointDao.deleteForDrive(id)
+        driveDao.deleteById(id)
+    }
 
     suspend fun getDrive(id: Long): DriveEntity? = driveDao.getById(id)
 

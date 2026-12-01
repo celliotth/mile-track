@@ -49,6 +49,7 @@ import com.miletrack.app.ui.components.MilesBadge
 import com.miletrack.app.ui.LocalHealthActions
 import com.miletrack.app.ui.components.PermissionHealthBanner
 import com.miletrack.app.tracking.ActiveDriveMonitor
+import com.miletrack.app.tracking.TrackingNotificationHelper
 import com.miletrack.app.ui.health.RefreshPermissionHealthOnResume
 import com.miletrack.app.ui.navigation.DriveListFilterState
 import androidx.compose.runtime.LaunchedEffect
@@ -72,6 +73,7 @@ fun DriveListScreen(
     val drives by container.repository.drives.collectAsState(initial = emptyList())
     val activeDrive by ActiveDriveMonitor.active.collectAsState()
     val scope = rememberCoroutineScope()
+    val appContext = LocalContext.current.applicationContext
     var mergeSelectMode by remember { mutableStateOf(false) }
     var selectedForMerge by remember { mutableStateOf(setOf<Long>()) }
     var categoryFilter by remember { mutableStateOf<DriveCategory?>(null) }
@@ -205,12 +207,17 @@ fun DriveListScreen(
                             }
                         },
                         onBusiness = {
+                            TrackingNotificationHelper.dismissDriveComplete(appContext, drive.id)
                             scope.launch { container.repository.updateCategory(drive.id, DriveCategory.BUSINESS) }
                         },
                         onPersonal = {
+                            TrackingNotificationHelper.dismissDriveComplete(appContext, drive.id)
                             scope.launch { container.repository.updateCategory(drive.id, DriveCategory.PERSONAL) }
                         },
-                        onDelete = { scope.launch { container.repository.deleteDrive(drive.id) } },
+                        onDelete = {
+                            TrackingNotificationHelper.dismissDriveComplete(appContext, drive.id)
+                            scope.launch { container.repository.deleteDrive(drive.id) }
+                        },
                         onOpen = { onEditDrive(drive.id) },
                     )
                 }

@@ -42,6 +42,8 @@ data class RouteOverlay(
     val startLon: Double,
     val endLat: Double,
     val endLon: Double,
+    /** Recorded GPS trail. When it has 2+ points the line follows it instead of a straight start→end line. */
+    val path: List<GeoPoint> = emptyList(),
 )
 
 private val DEFAULT_MAP_CENTER = GeoPoint(39.5, -98.35)
@@ -203,11 +205,16 @@ fun OsmdroidMapView(
         route?.let { r ->
             val start = GeoPoint(r.startLat, r.startLon)
             val end = GeoPoint(r.endLat, r.endLon)
-            if (start.latitude != end.latitude || start.longitude != end.longitude) {
+            val linePoints = if (r.path.size >= 2) r.path else listOf(start, end)
+            val hasLine = r.path.size >= 2 ||
+                start.latitude != end.latitude || start.longitude != end.longitude
+            if (hasLine) {
                 val line = Polyline().apply {
-                    setPoints(listOf(start, end))
+                    setPoints(linePoints)
                     outlinePaint.color = 0xFF00897B.toInt()
                     outlinePaint.strokeWidth = 8f
+                    outlinePaint.strokeCap = Paint.Cap.ROUND
+                    outlinePaint.strokeJoin = Paint.Join.ROUND
                 }
                 mapView.overlays.add(line)
                 mapView.post { mapView.zoomToBoundingBox(line.bounds, true, 80) }

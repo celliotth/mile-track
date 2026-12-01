@@ -23,11 +23,13 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import com.miletrack.app.data.local.DriveEntity
 import com.miletrack.app.domain.model.DriveCategory
 import com.miletrack.app.map.OsmdroidMapView
 import com.miletrack.app.map.RouteOverlay
+import com.miletrack.app.tracking.TrackingNotificationHelper
 import com.miletrack.app.ui.LocalAppContainer
 import com.miletrack.app.ui.components.DateTimePickerField
 import com.miletrack.app.ui.components.MileTrackScaffold
@@ -35,6 +37,8 @@ import com.miletrack.app.domain.time.SystemTimeZone
 import com.miletrack.app.ui.places.AddPlaceSheet
 import kotlinx.coroutines.launch
 import java.time.LocalDateTime
+import java.util.Locale
+import org.osmdroid.util.GeoPoint
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -56,11 +60,16 @@ fun DriveEditScreen(driveId: Long?, onDone: () -> Unit) {
     var endLng by remember { mutableDoubleStateOf(0.0) }
     var showSaveStartPlace by remember { mutableStateOf(false) }
     var showSaveEndPlace by remember { mutableStateOf(false) }
+    var routePath by remember { mutableStateOf<List<GeoPoint>>(emptyList()) }
+    // Exact stored distance, so opening and saving a trip without touching Miles doesn't round it.
+    var originalMiles by remember { mutableStateOf<Double?>(null) }
+    val appContext = LocalContext.current.applicationContext
 
     LaunchedEffect(driveId) {
         if (driveId != null) {
             container.repository.getDrive(driveId)?.let { drive ->
-                miles = drive.distanceMiles.toString()
+                miles = formatMiles(drive.distanceMiles)
+                originalMiles = drive.distanceMiles
                 notes = drive.purposeNotes
                 startAddress = drive.startAddress
                 endAddress = drive.endAddress
@@ -78,6 +87,7 @@ fun DriveEditScreen(driveId: Long?, onDone: () -> Unit) {
                     zone,
                 )
             }
+            routePath = container.repository.getRoute(driveId).map { GeoPoint(it.latitude, it.longitude) }
         }
     }
 
@@ -96,7 +106,7 @@ fun DriveEditScreen(driveId: Long?, onDone: () -> Unit) {
                         .fillMaxWidth()
                         .height(200.dp)
                         .padding(bottom = 12.dp),
-                    route = RouteOverlay(startLat, startLng, endLat, endLng),
+                    route = RouteOverlay(startLat, startLng, endLat, endLng, routePath),
                 )
             }
             OutlinedTextField(miles, { miles = it }, label = { Text("Miles") }, modifier = Modifier.fillMaxWidth())
@@ -163,12 +173,18 @@ fun DriveEditScreen(driveId: Long?, onDone: () -> Unit) {
                             endLongitude = endLng,
                             startAddress = startAddress,
                             endAddress = endAddress,
-                            distanceMiles = miles.toDoubleOrNull() ?: 0.0,
+                            distanceMiles = originalMiles
+                                ?.takeIf { miles == formatMiles(it) }
+                                ?: miles.toDoubleOrNull()
+                                ?: 0.0,
                             category = category,
                             purposeNotes = notes,
                             isManual = driveId == null,
                         )
                         container.repository.upsertManual(entity)
+                        if (driveId != null && category != DriveCategory.UNCLASSIFIED) {
+                            TrackingNotificationHelper.dismissDriveComplete(appContext, driveId)
+                        }
                         onDone()
                     }
                 },
@@ -199,3 +215,6 @@ fun DriveEditScreen(driveId: Long?, onDone: () -> Unit) {
 
 private fun suggestPlaceName(address: String): String =
     address.substringBefore(',').ifBlank { "Place" }
+
+/** One decimal place, like the odometer — 5.575124501209343 → "5.6". */
+private fun formatMiles(miles: Double): String = String.format(Locale.US, "%.1f", miles)

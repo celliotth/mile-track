@@ -95,7 +95,16 @@ object TrackingNotificationHelper {
             .addAction(0, context.getString(R.string.action_business), business)
             .setAutoCancel(true)
             .build()
-        mgr.notify((driveId % Int.MAX_VALUE).toInt(), notification)
+        mgr.notify(driveCompleteNotificationId(driveId), notification)
+    }
+
+    /** Stable per-drive notification id; must match what [DriveClassificationReceiver] cancels. */
+    fun driveCompleteNotificationId(driveId: Long): Int = (driveId % Int.MAX_VALUE).toInt()
+
+    /** Clears a drive's "classify this trip" prompt once it has been handled elsewhere (e.g. in-app). */
+    fun dismissDriveComplete(context: Context, driveId: Long) {
+        context.getSystemService(NotificationManager::class.java)
+            ?.cancel(driveCompleteNotificationId(driveId))
     }
 
     private fun baseBuilder(context: Context): NotificationCompat.Builder {

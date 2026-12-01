@@ -47,6 +47,7 @@ class MileTrackApplication : Application() {
             database.ruleDao(),
             AddressGeocoder(this),
             settingsRepository,
+            database.drivePointDao(),
         )
     }
     val backupManager by lazy {
