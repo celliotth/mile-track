@@ -33,11 +33,8 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.SheetValue
-import androidx.compose.material3.SmallFloatingActionButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.TopAppBar
-import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.material3.rememberBottomSheetScaffoldState
 import androidx.compose.material3.rememberStandardBottomSheetState
 import androidx.compose.runtime.Composable
@@ -213,24 +210,11 @@ fun PlacesScreen() {
                 },
             )
 
-            TopAppBar(
-                title = { Text("Places") },
-                colors = TopAppBarDefaults.topAppBarColors(
-                    containerColor = Color.Transparent,
-                    scrolledContainerColor = MaterialTheme.colorScheme.surface.copy(alpha = 0.92f),
-                    titleContentColor = MaterialTheme.colorScheme.onSurface,
-                ),
-                modifier = Modifier
-                    .align(Alignment.TopCenter)
-                    .windowInsetsPadding(WindowInsets.statusBars),
-                windowInsets = WindowInsets(0, 0, 0, 0),
-            )
-
             Column(
                 modifier = Modifier
                     .align(Alignment.TopCenter)
                     .windowInsetsPadding(WindowInsets.statusBars)
-                    .padding(top = 64.dp, start = 16.dp, end = 16.dp)
+                    .padding(top = 12.dp, start = 16.dp, end = 16.dp)
                     .fillMaxWidth(),
             ) {
                 Surface(
@@ -312,7 +296,7 @@ fun PlacesScreen() {
                 verticalArrangement = Arrangement.spacedBy(12.dp),
                 horizontalAlignment = Alignment.End,
             ) {
-                SmallFloatingActionButton(
+                FloatingActionButton(
                     onClick = {
                         scope.launch {
                             val loc = MapLocationHelper.lastKnownGeoPoint(context) ?: return@launch
