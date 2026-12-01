@@ -218,7 +218,7 @@ fun SettingsScreen() {
                 }
                 SettingSwitchRow(
                     title = "Work-hours business rule",
-                    subtitle = "Automatically marks trips during work hours as Business. Off = every trip starts Unclassified.",
+                    subtitle = "Unclassified trips during work hours count as Business",
                     checked = settings.workHoursEnabled,
                     onCheckedChange = { enabled -> persist { s -> s.copy(workHoursEnabled = enabled) } },
                 )
