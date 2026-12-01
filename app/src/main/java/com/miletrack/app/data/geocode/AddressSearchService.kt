@@ -9,7 +9,6 @@ import com.miletrack.app.domain.geocode.GeocodeSource
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withContext
-import org.json.JSONArray
 import java.net.HttpURLConnection
 import java.net.URI
 import java.net.URLEncoder
@@ -22,12 +21,24 @@ class AddressSearchService(
 ) {
     suspend fun search(query: String, maxResults: Int = 5): List<GeocodeResult> {
         if (query.length < 3) return emptyList()
-        val trimmed = query.trim()
-        val device = searchDeviceGeocoder(trimmed, maxResults)
-        if (device.size >= maxResults) return device
-        val remote = searchNominatim(trimmed, maxResults - device.size)
-        return (device + remote).distinctBy { "${it.latitude},${it.longitude}" }
+        val variants = AddressQueryVariants.build(query)
+        val merged = mutableListOf<GeocodeResult>()
+        for (variant in variants) {
+            merged += searchDeviceGeocoder(variant, maxResults)
+            if (merged.size >= maxResults) return merged.distinctByCoords().take(maxResults)
+            val remote = searchNominatimFreeText(variant, maxResults - merged.size)
+            merged += remote
+            if (merged.size >= maxResults) return merged.distinctByCoords().take(maxResults)
+        }
+        val structured = AddressQueryVariants.parseStructured(query)
+        if (structured != null && merged.isEmpty()) {
+            merged += searchNominatimStructured(structured, maxResults)
+        }
+        return merged.distinctByCoords().take(maxResults)
     }
+
+    private fun List<GeocodeResult>.distinctByCoords(): List<GeocodeResult> =
+        distinctBy { "${"%.5f".format(it.latitude)},${"%.5f".format(it.longitude)}" }
 
     private suspend fun searchDeviceGeocoder(query: String, max: Int): List<GeocodeResult> =
         withContext(Dispatchers.IO) {
@@ -46,28 +57,37 @@ class AddressSearchService(
                 }
                 addresses.mapNotNull { addr ->
                     val line = addr.getAddressLine(0) ?: return@mapNotNull null
+                    if (!addr.latitude.isFinite() || !addr.longitude.isFinite()) return@mapNotNull null
                     GeocodeResult(line, addr.latitude, addr.longitude, GeocodeSource.DEVICE_GEOCODER)
                 }
             }.getOrDefault(emptyList())
         }
 
-    private suspend fun searchNominatim(query: String, max: Int): List<GeocodeResult> =
+    private suspend fun searchNominatimFreeText(query: String, max: Int): List<GeocodeResult> =
+        nominatimGet("/search", "q=${encode(query)}&format=json&limit=$max&addressdetails=0")
+
+    private suspend fun searchNominatimStructured(
+        structured: AddressQueryVariants.StructuredAddress,
+        max: Int,
+    ): List<GeocodeResult> {
+        val params = buildList {
+            structured.street?.let { add("street=${encode(it)}") }
+            structured.city?.let { add("city=${encode(it)}") }
+            structured.state?.let { add("state=${encode(it)}") }
+            structured.postalCode?.let { add("postalcode=${encode(it)}") }
+            add("format=json")
+            add("limit=$max")
+            add("addressdetails=0")
+        }.joinToString("&")
+        return nominatimGet("/search", params)
+    }
+
+    private suspend fun nominatimGet(path: String, query: String): List<GeocodeResult> =
         withContext(Dispatchers.IO) {
-            if (max <= 0) return@withContext emptyList()
-            if (!nominatimLimiter.canRequestNow()) {
-                nominatimLimiter.awaitSlot()
-            } else {
-                nominatimLimiter.awaitSlot()
-            }
+            if (query.contains("limit=0")) return@withContext emptyList()
+            nominatimLimiter.awaitSlot()
             runCatching {
-                val encoded = URLEncoder.encode(query, Charsets.UTF_8.name())
-                val uri = URI(
-                    "https",
-                    "nominatim.openstreetmap.org",
-                    "/search",
-                    "q=$encoded&format=json&limit=$max&addressdetails=0",
-                    null,
-                )
+                val uri = URI("https", "nominatim.openstreetmap.org", path, query, null)
                 val conn = uri.toURL().openConnection() as HttpURLConnection
                 conn.requestMethod = "GET"
                 conn.setRequestProperty(
@@ -78,20 +98,9 @@ class AddressSearchService(
                 conn.readTimeout = 8_000
                 val body = conn.inputStream.bufferedReader().readText()
                 conn.disconnect()
-                parseNominatim(body)
+                NominatimResponseParser.parseSearchJson(body)
             }.getOrDefault(emptyList())
         }
 
-    private fun parseNominatim(json: String): List<GeocodeResult> {
-        val array = JSONArray(json)
-        val results = mutableListOf<GeocodeResult>()
-        for (i in 0 until array.length()) {
-            val obj = array.getJSONObject(i)
-            val name = obj.optString("display_name")
-            val lat = obj.optString("lat").toDoubleOrNull() ?: continue
-            val lon = obj.optString("lon").toDoubleOrNull() ?: continue
-            results += GeocodeResult(name, lat, lon, GeocodeSource.NOMINATIM)
-        }
-        return results
-    }
+    private fun encode(value: String): String = URLEncoder.encode(value, Charsets.UTF_8.name())
 }

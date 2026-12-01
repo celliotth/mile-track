@@ -8,14 +8,18 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.MyLocation
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material3.Button
@@ -44,8 +48,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalFocusManager
-import androidx.compose.foundation.text.KeyboardActions
-import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
@@ -54,6 +56,8 @@ import com.miletrack.app.data.local.PlaceEntity
 import com.miletrack.app.domain.geocode.GeocodeResult
 import com.miletrack.app.domain.places.PlaceRadiusFormatter
 import com.miletrack.app.domain.places.PlaceRadiusPreset
+import com.miletrack.app.domain.places.PlaceSearchSelectionReducer
+import com.miletrack.app.domain.places.PlaceSearchSelectionState
 import com.miletrack.app.map.MapLocationHelper
 import com.miletrack.app.map.MapPinPreview
 import com.miletrack.app.map.OsmdroidMapView
@@ -85,14 +89,25 @@ fun AddPlaceSheet(
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
 
     var name by remember(initialName) { mutableStateOf(initialName) }
-    var query by remember(initialAddress) { mutableStateOf(initialAddress) }
-    var selectedAddress by remember(initialAddress) { mutableStateOf(initialAddress) }
-    var lat by remember(initialLat) { mutableDoubleStateOf(initialLat ?: 0.0) }
-    var lng by remember(initialLng) { mutableDoubleStateOf(initialLng ?: 0.0) }
-    var hasPoint by remember(initialLat, initialLng) {
-        mutableStateOf(initialLat != null && initialLng != null && (initialLat != 0.0 || initialLng != 0.0))
+    val initialSelection = remember(initialLat, initialLng, initialAddress) {
+        when {
+            initialLat != null && initialLng != null -> PlaceSearchSelectionState(
+                query = initialAddress,
+                formattedAddress = initialAddress,
+                latitude = initialLat,
+                longitude = initialLng,
+                locationSource = com.miletrack.app.domain.places.PlaceLocationSource.MAP_PIN,
+                searchLocked = initialAddress.isNotBlank(),
+            )
+            initialAddress.isNotBlank() -> PlaceSearchSelectionState(query = initialAddress)
+            else -> PlaceSearchSelectionState()
+        }
     }
-    var radiusMeters by remember { mutableDoubleStateOf(PlaceRadiusPreset.MEDIUM.meters) }
+    var selection by remember { mutableStateOf(initialSelection) }
+    var radiusPreset by remember { mutableStateOf(PlaceRadiusPreset.MEDIUM) }
+    var radiusMeters by remember {
+        mutableDoubleStateOf(PlaceRadiusPreset.MEDIUM.defaultMeters() ?: 200.0)
+    }
     var suggestions by remember { mutableStateOf<List<GeocodeResult>>(emptyList()) }
     var searching by remember { mutableStateOf(false) }
     var searchAttempted by remember { mutableStateOf(false) }
@@ -101,20 +116,25 @@ fun AddPlaceSheet(
     var mapEpoch by remember { mutableIntStateOf(0) }
     var userLocation by remember { mutableStateOf<GeoPoint?>(null) }
     var searchJob by remember { mutableStateOf<Job?>(null) }
+    var saveAttempted by remember { mutableStateOf(false) }
+
+    val lat = selection.latitude
+    val lng = selection.longitude
+    val hasCommittedPoint = selection.hasCommittedPoint
 
     fun applyResult(hit: GeocodeResult) {
-        selectedAddress = hit.label
-        query = hit.label
-        lat = hit.latitude
-        lng = hit.longitude
-        hasPoint = true
+        searchJob?.cancel()
+        selection = PlaceSearchSelectionReducer.applySearchResult(selection, hit)
+        suggestions = emptyList()
+        searchAttempted = false
+        searching = false
         mapZoom = 16.0
         mapEpoch++
-        suggestions = emptyList()
         focusManager.clearFocus()
     }
 
     fun runSearch(text: String) {
+        if (selection.searchLocked) return
         if (text.length < 3) {
             suggestions = emptyList()
             searchAttempted = false
@@ -129,28 +149,28 @@ fun AddPlaceSheet(
         }
     }
 
-    LaunchedEffect(Unit) {
-        val loc = MapLocationHelper.lastKnownGeoPoint(context)
-        userLocation = loc
-        if (!hasPoint && loc != null) {
-            lat = loc.latitude
-            lng = loc.longitude
-            hasPoint = true
-        }
-        if (initialAddress.length >= 3) {
+    LaunchedEffect(visible) {
+        if (!visible) return@LaunchedEffect
+        userLocation = MapLocationHelper.lastKnownGeoPoint(context)
+        if (initialAddress.length >= 3 && !selection.searchLocked) {
             runSearch(initialAddress)
         }
     }
 
-    LaunchedEffect(query) {
+    LaunchedEffect(selection.query, selection.searchLocked) {
         searchJob?.cancel()
-        if (query.length < 3) {
-            suggestions = emptyList()
+        if (!PlaceSearchSelectionReducer.shouldRunDebouncedSearch(selection, selection.query.length)) {
+            if (selection.searchLocked) {
+                suggestions = emptyList()
+                searchAttempted = false
+            }
             return@LaunchedEffect
         }
         searchJob = scope.launch {
             delay(450)
-            runSearch(query)
+            if (!selection.searchLocked) {
+                runSearch(selection.query)
+            }
         }
     }
 
@@ -178,10 +198,9 @@ fun AddPlaceSheet(
                     .padding(top = 12.dp),
             )
             OutlinedTextField(
-                value = query,
-                onValueChange = {
-                    query = it
-                    selectedAddress = it
+                value = selection.query,
+                onValueChange = { text ->
+                    selection = PlaceSearchSelectionReducer.onQueryEdited(selection, text)
                     searchAttempted = false
                 },
                 label = { Text("Search address or place name") },
@@ -191,15 +210,29 @@ fun AddPlaceSheet(
                 singleLine = false,
                 maxLines = 3,
                 trailingIcon = {
-                    IconButtonSearch { runSearch(query) }
+                    when {
+                        selection.searchLocked && hasCommittedPoint ->
+                            Icon(Icons.Default.Check, contentDescription = "Address selected")
+                        else -> IconButtonSearch { runSearch(selection.query) }
+                    }
                 },
                 keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
-                keyboardActions = KeyboardActions(onSearch = { runSearch(query) }),
+                keyboardActions = KeyboardActions(
+                    onSearch = {
+                        if (!selection.searchLocked) runSearch(selection.query)
+                    },
+                ),
                 supportingText = {
                     when {
+                        selection.searchLocked && selection.formattedAddress.isNotBlank() ->
+                            Text("Selected: ${selection.formattedAddress}")
                         searching -> Text("Searching…")
-                        searchAttempted && suggestions.isEmpty() && query.length >= 3 ->
-                            Text("No results — try a shorter place name or check network for OpenStreetMap fallback")
+                        PlaceSearchSelectionReducer.shouldShowNoResults(
+                            selection,
+                            searchAttempted,
+                            suggestions.isEmpty(),
+                            selection.query.length,
+                        ) -> Text("No results — try a shorter place name or check network for OpenStreetMap fallback")
                         else -> Text("On-device geocoder, then OpenStreetMap (no API key)")
                     }
                 },
@@ -207,7 +240,7 @@ fun AddPlaceSheet(
 
             if (searching) {
                 CircularProgressIndicator(modifier = Modifier.padding(vertical = 8.dp))
-            } else if (suggestions.isNotEmpty()) {
+            } else if (!selection.searchLocked && suggestions.isNotEmpty()) {
                 Column(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -233,15 +266,18 @@ fun AddPlaceSheet(
                     scope.launch {
                         val loc = MapLocationHelper.lastKnownGeoPoint(context)
                             ?: return@launch
-                        lat = loc.latitude
-                        lng = loc.longitude
-                        hasPoint = true
                         userLocation = loc
+                        val geocoder = com.miletrack.app.data.geocode.AddressGeocoder(context)
+                        val address = geocoder.resolve(loc.latitude, loc.longitude)
+                        selection = PlaceSearchSelectionReducer.applyCurrentLocation(
+                            selection,
+                            loc.latitude,
+                            loc.longitude,
+                            address,
+                        )
                         mapZoom = 15.0
                         mapEpoch++
-                        val geocoder = com.miletrack.app.data.geocode.AddressGeocoder(context)
-                        selectedAddress = geocoder.resolve(loc.latitude, loc.longitude)
-                        query = selectedAddress
+                        suggestions = emptyList()
                     }
                 },
                 modifier = Modifier.padding(top = 8.dp),
@@ -256,23 +292,31 @@ fun AddPlaceSheet(
                     .height(200.dp)
                     .padding(vertical = 12.dp),
                 mapInstanceKey = "add-place-sheet-${mapEpoch}",
-                pin = if (hasPoint) {
+                pin = if (hasCommittedPoint && lat != null && lng != null) {
                     MapPinPreview(lat, lng, radiusMeters)
                 } else {
                     null
                 },
                 userLocation = userLocation,
-                centerOn = if (hasPoint) GeoPoint(lat, lng) else userLocation,
+                centerOn = if (hasCommittedPoint && lat != null && lng != null) {
+                    GeoPoint(lat, lng)
+                } else {
+                    userLocation
+                },
                 zoomLevel = mapZoom,
                 onLongPress = { point ->
-                    lat = point.latitude
-                    lng = point.longitude
-                    hasPoint = true
-                    mapEpoch++
                     scope.launch {
-                        selectedAddress = com.miletrack.app.data.geocode.AddressGeocoder(context)
+                        val address = com.miletrack.app.data.geocode.AddressGeocoder(context)
                             .resolve(point.latitude, point.longitude)
-                        query = selectedAddress
+                        selection = PlaceSearchSelectionReducer.applyMapPin(
+                            selection,
+                            point.latitude,
+                            point.longitude,
+                            address,
+                        )
+                        mapZoom = 16.0
+                        mapEpoch++
+                        suggestions = emptyList()
                     }
                 },
             )
@@ -286,27 +330,31 @@ fun AddPlaceSheet(
             FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 PlaceRadiusPreset.entries.forEach { preset ->
                     FilterChip(
-                        selected = radiusMeters == preset.meters,
+                        selected = radiusPreset == preset,
                         onClick = {
-                            radiusMeters = preset.meters
+                            radiusPreset = preset
+                            preset.defaultMeters()?.let { radiusMeters = it }
                             mapEpoch++
                         },
-                        label = { Text(preset.label) },
+                        label = { Text(PlaceRadiusFormatter.presetChipLabel(preset, settings.useMetric)) },
                     )
                 }
             }
-            Text(
-                PlaceRadiusFormatter.sliderLabel(radiusMeters, settings.useMetric),
-                modifier = Modifier.padding(top = 4.dp),
-            )
-            Slider(
-                value = radiusMeters.toFloat(),
-                onValueChange = {
-                    radiusMeters = PlaceRadiusFormatter.clampMeters(it.toDouble())
-                    mapEpoch++
-                },
-                valueRange = 25f..800f,
-            )
+            if (radiusPreset == PlaceRadiusPreset.CUSTOM) {
+                Text(
+                    PlaceRadiusFormatter.sliderLabel(radiusMeters, settings.useMetric),
+                    modifier = Modifier.padding(top = 8.dp),
+                    style = MaterialTheme.typography.bodyMedium,
+                )
+                Slider(
+                    value = radiusMeters.toFloat(),
+                    onValueChange = {
+                        radiusMeters = PlaceRadiusFormatter.clampMeters(it.toDouble())
+                        mapEpoch++
+                    },
+                    valueRange = 25f..800f,
+                )
+            }
             androidx.compose.foundation.layout.Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween,
@@ -314,21 +362,31 @@ fun AddPlaceSheet(
                 Text("Show coordinates", style = MaterialTheme.typography.bodyMedium)
                 Switch(checked = showAdvanced, onCheckedChange = { showAdvanced = it })
             }
-            if (showAdvanced && hasPoint) {
+            if (showAdvanced && hasCommittedPoint && lat != null && lng != null) {
                 Text(
                     "%.5f, %.5f".format(lat, lng),
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
             }
+            val saveReason = selection.saveBlockedReason
+            if (saveAttempted && saveReason != null) {
+                Text(
+                    saveReason,
+                    color = MaterialTheme.colorScheme.error,
+                    style = MaterialTheme.typography.bodySmall,
+                    modifier = Modifier.padding(top = 8.dp),
+                )
+            }
             Button(
                 onClick = {
-                    if (!hasPoint || name.isBlank()) return@Button
+                    saveAttempted = true
+                    if (!hasCommittedPoint || name.isBlank() || lat == null || lng == null) return@Button
                     scope.launch {
                         container.repository.savePlace(
                             PlaceEntity(
                                 name = name.trim(),
-                                formattedAddress = selectedAddress.ifBlank { query }.trim(),
+                                formattedAddress = selection.formattedAddress.ifBlank { selection.query }.trim(),
                                 latitude = lat,
                                 longitude = lng,
                                 radiusMeters = radiusMeters,
@@ -338,11 +396,12 @@ fun AddPlaceSheet(
                         onDismiss()
                     }
                 },
-                enabled = hasPoint && name.isNotBlank(),
+                enabled = hasCommittedPoint && name.isNotBlank(),
                 modifier = Modifier
                     .fillMaxWidth()
                     .padding(vertical = 16.dp),
             ) { Text("Save place") }
+            Spacer(modifier = Modifier.height(48.dp))
         }
     }
 }

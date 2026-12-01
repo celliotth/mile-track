@@ -15,5 +15,17 @@ class PlaceRadiusFormatterTest {
     fun imperialSliderShowsFeet() {
         val label = PlaceRadiusFormatter.sliderLabel(200.0, useMetric = false)
         assertTrue(label.contains("ft"))
+        assertEquals(false, label.contains("m"))
+    }
+
+    @Test
+    fun smallPresetShows330FeetWhenImperial() {
+        val label = PlaceRadiusFormatter.presetChipLabel(PlaceRadiusPreset.SMALL, useMetric = false)
+        assertEquals("Small (~330 ft)", label)
+    }
+
+    @Test
+    fun customPresetChipIsPlainCustom() {
+        assertEquals("Custom", PlaceRadiusFormatter.presetChipLabel(PlaceRadiusPreset.CUSTOM, false))
     }
 }

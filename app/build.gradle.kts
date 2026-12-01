@@ -13,8 +13,8 @@ android {
         applicationId = "com.miletrack.app"
         minSdk = 26
         targetSdk = 35
-        versionCode = 6
-        versionName = "1.2.1-places-fullmap"
+        versionCode = 8
+        versionName = "1.2.3-place-ux"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         vectorDrawables {
             useSupportLibrary = true

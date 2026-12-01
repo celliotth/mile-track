@@ -1,9 +1,25 @@
 package com.miletrack.app.domain.places
 
-enum class PlaceRadiusPreset(val meters: Double, val label: String) {
-    SMALL(100.0, "Small (~100 m)"),
-    MEDIUM(200.0, "Medium (~200 m)"),
-    LARGE(400.0, "Large (~400 m)"),
+import kotlin.math.roundToInt
+
+enum class PlaceRadiusPreset {
+    SMALL,
+    MEDIUM,
+    LARGE,
+    CUSTOM,
+    ;
+
+    fun defaultMeters(): Double? = when (this) {
+        SMALL -> 100.0
+        MEDIUM -> 200.0
+        LARGE -> 400.0
+        CUSTOM -> null
+    }
+
+    companion object {
+        fun fromMeters(meters: Double): PlaceRadiusPreset =
+            entries.firstOrNull { it != CUSTOM && it.defaultMeters() == meters } ?: CUSTOM
+    }
 }
 
 object PlaceRadiusFormatter {
@@ -15,10 +31,30 @@ object PlaceRadiusFormatter {
 
     fun metersToFeet(meters: Double): Double = meters / METERS_PER_FOOT
 
+    fun presetChipLabel(preset: PlaceRadiusPreset, useMetric: Boolean): String =
+        when (preset) {
+            PlaceRadiusPreset.CUSTOM -> "Custom"
+            else -> {
+                val meters = preset.defaultMeters()!!
+                val title = preset.name.lowercase().replaceFirstChar { it.uppercase() }
+                if (useMetric) {
+                    "$title (~${meters.toInt()} m)"
+                } else {
+                    "$title (~${formatRoundedFeet(meters)} ft)"
+                }
+            }
+        }
+
     fun sliderLabel(meters: Double, useMetric: Boolean): String =
         if (useMetric) {
             "${meters.toInt()} m"
         } else {
-            "${metersToFeet(meters).toInt()} ft (~${meters.toInt()} m)"
+            "${formatRoundedFeet(meters)} ft"
         }
+
+    private fun formatRoundedFeet(meters: Double): String {
+        val feet = metersToFeet(meters).roundToInt()
+        val rounded = ((feet + 5) / 10) * 10
+        return rounded.toString()
+    }
 }
