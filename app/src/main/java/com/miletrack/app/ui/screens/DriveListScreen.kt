@@ -34,11 +34,14 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import com.miletrack.app.data.local.DriveEntity
 import com.miletrack.app.domain.model.DriveCategory
 import com.miletrack.app.ui.LocalAppContainer
+import com.miletrack.app.ui.components.CategoryChip
+import com.miletrack.app.ui.components.MilesBadge
 import com.miletrack.app.ui.LocalHealthActions
 import com.miletrack.app.ui.components.PermissionHealthBanner
 import com.miletrack.app.ui.health.RefreshPermissionHealthOnResume
@@ -56,6 +59,9 @@ fun DriveListScreen(
     onOpenSettings: () -> Unit,
 ) {
     val container = LocalAppContainer.current
+    val settings by container.settingsRepository.settings.collectAsState(
+        initial = com.miletrack.app.data.settings.UserSettings(),
+    )
     val health by container.permissionHealthMonitor.report.collectAsState()
     val healthActions = LocalHealthActions.current
     val drives by container.repository.drives.collectAsState(initial = emptyList())
@@ -150,6 +156,7 @@ fun DriveListScreen(
                         drive = drive,
                         dateFmt = dateFmt,
                         mergeSelectMode = mergeSelectMode,
+                        useMetric = settings.useMetric,
                         selectedForMerge = selected,
                         onToggleSelect = {
                             selectedForMerge = if (selected) {
@@ -181,6 +188,7 @@ private fun DriveRow(
     drive: DriveEntity,
     dateFmt: DateTimeFormatter,
     mergeSelectMode: Boolean,
+    useMetric: Boolean,
     selectedForMerge: Boolean,
     onToggleSelect: () -> Unit,
     onBusiness: () -> Unit,
@@ -217,11 +225,13 @@ private fun DriveRow(
         ) {
             Column(modifier = Modifier.padding(16.dp)) {
                 val start = Instant.ofEpochMilli(drive.startTimeMillis).atZone(ZoneId.systemDefault())
-                Row(horizontalArrangement = Arrangement.SpaceBetween, modifier = Modifier.fillMaxWidth()) {
-                    Text(
-                        "%.2f mi · %s".format(drive.distanceMiles, drive.category.name),
-                        style = MaterialTheme.typography.titleMedium,
-                    )
+                Row(
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically,
+                    modifier = Modifier.fillMaxWidth(),
+                ) {
+                    MilesBadge(drive.distanceMiles, useMetric)
+                    CategoryChip(drive.category)
                     if (mergeSelectMode) {
                         Text(
                             if (selectedForMerge) "Selected" else "Tap to select",
