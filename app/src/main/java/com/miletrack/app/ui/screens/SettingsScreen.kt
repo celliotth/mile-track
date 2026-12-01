@@ -27,7 +27,8 @@ import androidx.compose.ui.unit.dp
 import com.miletrack.app.backup.AutoBackupWorker
 import com.miletrack.app.data.settings.BackupSettings
 import com.miletrack.app.data.settings.UserSettings
-import com.miletrack.app.domain.backup.AutoBackupSchedule
+import com.miletrack.app.domain.backup.BackupFolderLayout
+import com.miletrack.app.domain.backup.NightlyBackupSchedule
 import com.miletrack.app.domain.backup.RestoreMode
 import com.miletrack.app.tracking.DriveTrackingService
 import com.miletrack.app.ui.LocalAppContainer
@@ -64,6 +65,9 @@ fun SettingsScreen() {
     val timeFmt = DateTimeFormatter.ofPattern("HH:mm")
     var workStart by remember(settings.workHoursStart) { mutableStateOf(settings.workHoursStart.format(timeFmt)) }
     var workEnd by remember(settings.workHoursEnd) { mutableStateOf(settings.workHoursEnd.format(timeFmt)) }
+    var nightlyTime by remember(backupSettings.nightlyBackupMinutes) {
+        mutableStateOf(backupSettings.nightlyBackupTime.format(timeFmt))
+    }
 
     RefreshPermissionHealthOnResume(container.permissionHealthMonitor)
 
@@ -74,13 +78,7 @@ fun SettingsScreen() {
     fun persistBackup(transform: (BackupSettings) -> BackupSettings) {
         scope.launch {
             container.backupSettingsRepository.update(transform)
-            val cfg = container.backupSettingsRepository.settings.first()
-            AutoBackupWorker.reschedule(
-                context,
-                cfg.autoBackupSchedule,
-                cfg.requireCharging,
-                cfg.requireUnmetered,
-            )
+            AutoBackupWorker.reschedule(context)
         }
     }
 
@@ -155,27 +153,36 @@ fun SettingsScreen() {
             SettingsSectionHeader("Backup & reports (Google Drive)")
             SettingsSectionCard {
                 Text(
-                    if (backupSettings.backupFolderUri != null) {
-                        "Folder selected — Backups/ and Reports/ subfolders are created on save."
-                    } else {
-                        "Choose a Google Drive folder via the system picker (no API keys)."
-                    },
+                    "Pick your Google Drive (My Drive) — MileTrack makes its own folder.",
                     style = MaterialTheme.typography.bodySmall,
                 )
+                val pathLabel = backupSettings.backupFolderDisplayPath
+                    ?: backupSettings.backupFolderUri?.let { BackupFolderLayout.displayPath("Google Drive") }
+                if (pathLabel != null) {
+                    Text(
+                        pathLabel,
+                        style = MaterialTheme.typography.bodyMedium,
+                        modifier = Modifier.padding(top = 4.dp),
+                    )
+                }
                 Button(
                     onClick = { backupActions.pickBackupFolder() },
                     modifier = Modifier.fillMaxWidth().padding(top = 8.dp),
                 ) { Text("Choose backup folder") }
                 Text(
-                    "Last backup: $lastBackupText — ${backupSettings.lastBackupStatus}",
+                    "Last backup: $lastBackupText",
                     modifier = Modifier.padding(top = 8.dp),
+                    style = MaterialTheme.typography.bodySmall,
+                )
+                Text(
+                    backupSettings.lastBackupStatus,
                     style = MaterialTheme.typography.bodySmall,
                 )
                 Button(
                     onClick = {
                         scope.launch {
-                            container.backupManager.backupNow()
-                                .onSuccess { statusNote = "Backed up $it" }
+                            container.backupManager.backupNow(skipIfUnchanged = false)
+                                .onSuccess { statusNote = if (it == "skipped-unchanged") "No changes" else "Backed up $it" }
                                 .onFailure { statusNote = it.message }
                             container.permissionHealthMonitor.refresh()
                         }
@@ -186,26 +193,40 @@ fun SettingsScreen() {
                     onClick = { showRestoreDialog = true },
                     modifier = Modifier.fillMaxWidth().padding(top = 4.dp),
                 ) { Text("Restore from backup…") }
-                Text("Automatic data backup", style = MaterialTheme.typography.bodyMedium, modifier = Modifier.padding(top = 12.dp))
-                androidx.compose.foundation.layout.Row(
-                    horizontalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(8.dp),
+                RowToggle(
+                    "Back up every night",
+                    backupSettings.nightlyBackupEnabled && backupSettings.backupFolderUri != null,
                 ) {
-                    AutoBackupSchedule.entries.forEach { schedule ->
-                        FilterChip(
-                            selected = backupSettings.autoBackupSchedule == schedule,
-                            onClick = { persistBackup { it.copy(autoBackupSchedule = schedule) } },
-                            label = { Text(schedule.name.lowercase().replaceFirstChar { it.uppercase() }) },
-                        )
+                    if (backupSettings.backupFolderUri != null) {
+                        persistBackup { it.copy(nightlyBackupEnabled = !it.nightlyBackupEnabled) }
+                    } else {
+                        statusNote = "Choose a backup folder first"
                     }
                 }
-                RowToggle("Only when charging", backupSettings.requireCharging) {
-                    persistBackup { it.copy(requireCharging = !it.requireCharging) }
-                }
-                RowToggle("Only on unmetered network", backupSettings.requireUnmetered) {
-                    persistBackup { it.copy(requireUnmetered = !it.requireUnmetered) }
-                }
+                OutlinedTextField(
+                    value = nightlyTime,
+                    onValueChange = { nightlyTime = it },
+                    label = { Text("Nightly backup time (HH:mm)") },
+                    modifier = Modifier.fillMaxWidth().padding(top = 4.dp),
+                    enabled = backupSettings.backupFolderUri != null,
+                )
+                TextButton(
+                    onClick = {
+                        val parsed = runCatching {
+                            java.time.LocalTime.parse(nightlyTime, timeFmt)
+                        }.getOrNull()
+                        if (parsed != null) {
+                            persistBackup {
+                                it.copy(nightlyBackupMinutes = NightlyBackupSchedule.minutesSinceMidnight(parsed))
+                            }
+                        } else {
+                            statusNote = "Use HH:mm (e.g. 02:00)"
+                        }
+                    },
+                    enabled = backupSettings.backupFolderUri != null,
+                ) { Text("Apply nightly time") }
                 Text(
-                    "Keeps the 10 newest JSON files in Backups/ (reports are never deleted).",
+                    "Daily JSON backups go to MileTrack/Daily Backups (10 kept). Monthly and yearly CSVs are never deleted.",
                     style = MaterialTheme.typography.bodySmall,
                 )
                 RowToggle("Auto monthly report (1st, prior month)", backupSettings.autoMonthlyReport) {
@@ -219,7 +240,7 @@ fun SettingsScreen() {
                         scope.launch {
                             val month = YearMonth.now().minusMonths(1)
                             container.backupManager.saveMonthlySummaryCsv(month)
-                                .onSuccess { statusNote = "Saved $it to Reports/" }
+                                .onSuccess { statusNote = "Saved $it to MileTrack/Monthly" }
                                 .onFailure { statusNote = it.message }
                         }
                     },
@@ -230,7 +251,7 @@ fun SettingsScreen() {
                         scope.launch {
                             val year = Year.now().minusYears(1)
                             container.backupManager.saveYearlySummaryCsv(year)
-                                .onSuccess { statusNote = "Saved $it to Reports/" }
+                                .onSuccess { statusNote = "Saved $it to MileTrack/Monthly" }
                                 .onFailure { statusNote = it.message }
                         }
                     },
@@ -292,12 +313,12 @@ fun SettingsScreen() {
                             val to = System.currentTimeMillis()
                             val from = to - 30L * 24 * 60 * 60 * 1000
                             container.backupManager.saveReportCsvToFolder(from, to, "last-30-days")
-                                .onSuccess { statusNote = "Saved $it to Reports/" }
+                                .onSuccess { statusNote = "Saved $it to MileTrack/Monthly" }
                                 .onFailure { statusNote = it.message }
                         }
                     },
                     modifier = Modifier.fillMaxWidth().padding(top = 8.dp),
-                ) { Text("Save last 30 days to Reports folder") }
+                ) { Text("Save last 30 days to Monthly folder") }
             }
 
             androidx.compose.material3.Button(

@@ -52,7 +52,7 @@ class PermissionHealthMonitor(
         return report
     }
 
-    suspend fun refreshAndDetectRegression(): List<String> {
+    suspend fun refreshAndDetectRegression(): Pair<List<com.miletrack.app.domain.health.HealthCheckId>, List<String>> {
         val trackingEnabled = settingsRepository.settings.first().trackingEnabled
         val backupCfg = backupSettingsRepository.settings.first()
         val folderUri = backupCfg.backupFolderUri
@@ -64,8 +64,7 @@ class PermissionHealthMonitor(
         val report = PermissionHealthEvaluator.evaluate(snapshot)
         _report.value = report
         lastSnapshot = snapshot
-        return regressed.map { id ->
-            report.rows.first { it.id == id }.title
-        }
+        val titles = regressed.map { id -> report.rows.first { it.id == id }.title }
+        return regressed to titles
     }
 }

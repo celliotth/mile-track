@@ -1,10 +1,14 @@
 package com.miletrack.app.tracking
 
 import android.app.NotificationManager
+import android.app.PendingIntent
 import android.content.Context
+import android.content.Intent
 import android.os.Build
 import androidx.core.app.NotificationCompat
 import com.miletrack.app.R
+import com.miletrack.app.domain.health.HealthCheckId
+import com.miletrack.app.ui.MainActivity
 
 object PermissionHealthAlert {
     const val CHANNEL = "permission_health"
@@ -24,17 +28,37 @@ object PermissionHealthAlert {
         )
     }
 
-    fun showPermissionRegression(context: Context, items: List<String>) {
+    fun showPermissionRegression(context: Context, regressed: List<HealthCheckId>, titles: List<String>) {
         ensureChannel(context)
-        val body = items.joinToString("\n") { "• $it" }
-        val notification = NotificationCompat.Builder(context, CHANNEL)
+        val body = titles.joinToString("\n") { "• $it" }
+        val openSettings = PendingIntent.getActivity(
+            context,
+            0,
+            Intent(context, MainActivity::class.java).apply {
+                flags = Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP
+            },
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
+        )
+        val builder = NotificationCompat.Builder(context, CHANNEL)
             .setSmallIcon(R.drawable.ic_launcher_foreground)
             .setContentTitle("MileTrack tracking may be interrupted")
             .setContentText("Tap to review permissions in Settings")
             .setStyle(NotificationCompat.BigTextStyle().bigText(body))
+            .setContentIntent(openSettings)
             .setAutoCancel(true)
-            .build()
+        if (HealthCheckId.BACKUP_FOLDER in regressed) {
+            val fixFolder = PendingIntent.getActivity(
+                context,
+                1,
+                Intent(context, MainActivity::class.java).apply {
+                    flags = Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP
+                    putExtra(MainActivity.EXTRA_OPEN_BACKUP_PICKER, true)
+                },
+                PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
+            )
+            builder.addAction(0, "Re-select Drive folder", fixFolder)
+        }
         context.getSystemService(NotificationManager::class.java)
-            .notify(NOTIFICATION_ID, notification)
+            .notify(NOTIFICATION_ID, builder.build())
     }
 }

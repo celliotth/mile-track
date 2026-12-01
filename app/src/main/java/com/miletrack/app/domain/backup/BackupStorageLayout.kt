@@ -3,8 +3,52 @@ package com.miletrack.app.domain.backup
 import java.time.Year
 import java.time.YearMonth
 
-const val BACKUPS_SUBFOLDER = "Backups"
-const val REPORTS_SUBFOLDER = "Reports"
+/** Top-level folder created inside the user-picked location. */
+const val MILETRACK_ROOT_FOLDER = "MileTrack"
+
+const val MONTHLY_SUBFOLDER = "Monthly"
+const val YEARLY_SUBFOLDER = "Yearly"
+const val DAILY_BACKUPS_SUBFOLDER = "Daily Backups"
+
+/** Legacy layout (v10 and earlier) at the picked tree root — never deleted; new writes use [MILETRACK_ROOT_FOLDER]. */
+const val LEGACY_BACKUPS_SUBFOLDER = "Backups"
+const val LEGACY_REPORTS_SUBFOLDER = "Reports"
+
+/** @deprecated Use [DAILY_BACKUPS_SUBFOLDER] */
+const val BACKUPS_SUBFOLDER = LEGACY_BACKUPS_SUBFOLDER
+
+/** @deprecated Use [MONTHLY_SUBFOLDER] under [MILETRACK_ROOT_FOLDER] */
+const val REPORTS_SUBFOLDER = LEGACY_REPORTS_SUBFOLDER
+
+data class MileTrackStoragePaths(
+    val monthly: List<String> = listOf(MILETRACK_ROOT_FOLDER, MONTHLY_SUBFOLDER),
+    val yearly: List<String> = listOf(MILETRACK_ROOT_FOLDER, YEARLY_SUBFOLDER),
+    val dailyBackups: List<String> = listOf(MILETRACK_ROOT_FOLDER, DAILY_BACKUPS_SUBFOLDER),
+    val hadLegacyLayoutAtRoot: Boolean = false,
+) {
+    val monthlyRelative: String get() = monthly.joinToString(" › ")
+    val yearlyRelative: String get() = yearly.joinToString(" › ")
+    val dailyBackupsRelative: String get() = dailyBackups.joinToString(" › ")
+}
+
+object BackupFolderLayout {
+    fun resolve(rootChildFolderNames: List<String>): MileTrackStoragePaths {
+        val hadLegacy = LEGACY_BACKUPS_SUBFOLDER in rootChildFolderNames ||
+            LEGACY_REPORTS_SUBFOLDER in rootChildFolderNames
+        return MileTrackStoragePaths(hadLegacyLayoutAtRoot = hadLegacy)
+    }
+
+    fun displayPath(providerLabel: String): String {
+        val clean = providerLabel.trim().ifBlank { "Google Drive" }
+        return "$clean › $MILETRACK_ROOT_FOLDER"
+    }
+
+    fun requiredSubfolders(): List<List<String>> = listOf(
+        listOf(MILETRACK_ROOT_FOLDER, MONTHLY_SUBFOLDER),
+        listOf(MILETRACK_ROOT_FOLDER, YEARLY_SUBFOLDER),
+        listOf(MILETRACK_ROOT_FOLDER, DAILY_BACKUPS_SUBFOLDER),
+    )
+}
 
 object ReportNaming {
     fun monthlyBaseFile(month: YearMonth): String = "MileTrack-$month.csv"
@@ -43,18 +87,19 @@ object ReportNaming {
     }
 }
 
-/** Pure policy: only JSON backups inside [BACKUPS_SUBFOLDER] may be pruned. Reports are never pruned. */
+/** Only JSON backups in Daily Backups (or legacy Backups) may be pruned. Reports are never pruned. */
 object BackupPrunePolicy {
-    fun shouldPruneBackupFile(parentSubfolder: String?, fileName: String?): Boolean {
-        if (parentSubfolder != BACKUPS_SUBFOLDER) return false
+    private val backupParentLeaves = setOf(DAILY_BACKUPS_SUBFOLDER, LEGACY_BACKUPS_SUBFOLDER)
+
+    fun shouldPruneBackupFile(parentSubfolderLeaf: String?, fileName: String?): Boolean {
+        if (parentSubfolderLeaf !in backupParentLeaves) return false
         if (fileName.isNullOrBlank()) return false
         if (ReportNaming.isAnyReportFile(fileName)) return false
         return fileName.startsWith(BACKUP_FILE_PREFIX) && fileName.endsWith(".json")
     }
 
     /**
-     * @param entries pairs of (parent subfolder name or null for tree root, file name)
-     * @return file names that pruning is allowed to delete (newest [keepCount] are kept)
+     * @param entries pairs of (parent leaf folder name e.g. "Daily Backups", file name)
      */
     fun fileNamesEligibleForPrune(entries: List<Pair<String?, String?>>, keepCount: Int): List<String> {
         return entries
@@ -65,9 +110,6 @@ object BackupPrunePolicy {
     }
 }
 
-/**
- * When monthly content changes, archive the current base file to the next -vN name, then write a fresh base file.
- */
 object ReportVersioning {
     data class MonthlyWritePlan(
         val writeFileName: String,

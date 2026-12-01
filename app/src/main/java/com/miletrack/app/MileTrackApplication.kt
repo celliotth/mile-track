@@ -73,13 +73,7 @@ class MileTrackApplication : Application() {
         PermissionHealthWorker.schedule(this)
         MonthlyReportWorker.schedule(this)
         appScope.launch {
-            val cfg = backupSettingsRepository.settings.first()
-            AutoBackupWorker.reschedule(
-                this@MileTrackApplication,
-                cfg.autoBackupSchedule,
-                cfg.requireCharging,
-                cfg.requireUnmetered,
-            )
+            AutoBackupWorker.reschedule(this@MileTrackApplication)
         }
     }
 }

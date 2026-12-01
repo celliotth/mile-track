@@ -1,9 +1,7 @@
 package com.miletrack.app.backup
 
 import android.content.Context
-import android.net.ConnectivityManager
-import android.net.NetworkCapabilities
-import android.os.BatteryManager
+import androidx.work.BackoffPolicy
 import androidx.work.Constraints
 import androidx.work.CoroutineWorker
 import androidx.work.ExistingPeriodicWorkPolicy
@@ -11,8 +9,9 @@ import androidx.work.PeriodicWorkRequestBuilder
 import androidx.work.WorkManager
 import androidx.work.WorkerParameters
 import com.miletrack.app.MileTrackApplication
-import com.miletrack.app.domain.backup.AutoBackupSchedule
+import com.miletrack.app.domain.backup.NightlyBackupSchedule
 import kotlinx.coroutines.flow.first
+import java.time.ZoneId
 import java.util.concurrent.TimeUnit
 
 class AutoBackupWorker(
@@ -22,49 +21,42 @@ class AutoBackupWorker(
     override suspend fun doWork(): Result {
         val app = applicationContext as MileTrackApplication
         val cfg = app.backupSettingsRepository.settings.first()
-        if (cfg.autoBackupSchedule == AutoBackupSchedule.OFF) return Result.success()
-        if (cfg.requireCharging && !isCharging()) return Result.retry()
-        if (cfg.requireUnmetered && !isUnmetered()) return Result.retry()
-        return app.backupManager.backupNow().fold(
+        if (!cfg.nightlyBackupEnabled || cfg.backupFolderUri == null) {
+            return Result.success()
+        }
+        return app.backupManager.backupNow(skipIfUnchanged = true).fold(
             onSuccess = { Result.success() },
             onFailure = { Result.retry() },
         )
     }
 
-    private fun isCharging(): Boolean {
-        val bm = applicationContext.getSystemService(Context.BATTERY_SERVICE) as BatteryManager
-        return bm.isCharging
-    }
-
-    private fun isUnmetered(): Boolean {
-        val cm = applicationContext.getSystemService(Context.CONNECTIVITY_SERVICE) as ConnectivityManager
-        val net = cm.activeNetwork ?: return false
-        val caps = cm.getNetworkCapabilities(net) ?: return false
-        return caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_NOT_METERED)
-    }
-
     companion object {
-        private const val WORK = "auto_backup"
+        private const val WORK = "nightly_backup"
 
-        fun reschedule(context: Context, schedule: AutoBackupSchedule, requireCharging: Boolean, requireUnmetered: Boolean) {
-            WorkManager.getInstance(context).cancelUniqueWork(WORK)
-            if (schedule == AutoBackupSchedule.OFF) return
-            val interval = when (schedule) {
-                AutoBackupSchedule.DAILY -> 24L
-                AutoBackupSchedule.WEEKLY -> 7 * 24L
-                AutoBackupSchedule.OFF -> return
-            }
-            val constraints = Constraints.Builder().apply {
-                if (requireCharging) setRequiresCharging(true)
-                if (requireUnmetered) setRequiredNetworkType(androidx.work.NetworkType.UNMETERED)
-                else setRequiredNetworkType(androidx.work.NetworkType.CONNECTED)
-            }.build()
-            val request = PeriodicWorkRequestBuilder<AutoBackupWorker>(interval, TimeUnit.HOURS)
-                .setConstraints(constraints)
+        suspend fun reschedule(context: Context) {
+            val app = context.applicationContext as? MileTrackApplication ?: return
+            reschedule(app)
+        }
+
+        suspend fun reschedule(app: MileTrackApplication) {
+            val cfg = app.backupSettingsRepository.settings.first()
+            WorkManager.getInstance(app).cancelUniqueWork(WORK)
+            if (!cfg.nightlyBackupEnabled || cfg.backupFolderUri == null) return
+            val delayMin = NightlyBackupSchedule.initialDelayMinutes(
+                cfg.nightlyBackupTime,
+                ZoneId.systemDefault(),
+            )
+            val constraints = Constraints.Builder()
+                .setRequiresBatteryNotLow(true)
                 .build()
-            WorkManager.getInstance(context).enqueueUniquePeriodicWork(
+            val request = PeriodicWorkRequestBuilder<AutoBackupWorker>(24, TimeUnit.HOURS)
+                .setConstraints(constraints)
+                .setInitialDelay(delayMin, TimeUnit.MINUTES)
+                .setBackoffCriteria(BackoffPolicy.EXPONENTIAL, 30, TimeUnit.MINUTES)
+                .build()
+            WorkManager.getInstance(app).enqueueUniquePeriodicWork(
                 WORK,
-                ExistingPeriodicWorkPolicy.UPDATE,
+                ExistingPeriodicWorkPolicy.CANCEL_AND_REENQUEUE,
                 request,
             )
         }

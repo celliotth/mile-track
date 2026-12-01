@@ -163,7 +163,7 @@ object PermissionHealthEvaluator {
                     row(
                         HealthCheckId.BACKUP_FOLDER,
                         "Google Drive backup folder",
-                        "Storage access for Backups/ and Reports/ subfolders",
+                        "Write access to your MileTrack folder on Google Drive",
                         snapshot.backupFolderWritable,
                         "Re-select",
                         FixActionKind.CHOOSE_BACKUP_FOLDER,

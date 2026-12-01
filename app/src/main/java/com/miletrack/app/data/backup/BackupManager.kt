@@ -9,9 +9,11 @@ import com.miletrack.app.data.local.RuleDao
 import com.miletrack.app.data.settings.BackupSettingsRepository
 import com.miletrack.app.data.settings.UserSettingsRepository
 import com.miletrack.app.domain.backup.BACKUP_FILE_PREFIX
-import com.miletrack.app.domain.backup.BACKUPS_SUBFOLDER
 import com.miletrack.app.domain.backup.BackupCodec
+import com.miletrack.app.domain.backup.BackupContentFingerprint
+import com.miletrack.app.domain.backup.BackupFolderLayout
 import com.miletrack.app.domain.backup.MileTrackBackupFile
+import com.miletrack.app.domain.backup.MileTrackStoragePaths
 import com.miletrack.app.domain.backup.RestoreMode
 import kotlinx.coroutines.flow.first
 import java.time.Instant
@@ -51,7 +53,7 @@ class BackupManager(
         )
     }
 
-    suspend fun backupNow(): Result<String> {
+    suspend fun backupNow(skipIfUnchanged: Boolean = false): Result<String> {
         val folder = backupSettings.settings.first().backupFolderUri
             ?: return Result.failure(IllegalStateException("No backup folder chosen"))
         if (!saf.treeWritable(folder)) {
@@ -59,19 +61,26 @@ class BackupManager(
         }
         return runCatching {
             val snapshot = exportSnapshot()
+            val fingerprint = BackupContentFingerprint.compute(snapshot)
+            val cfg = backupSettings.settings.first()
+            if (skipIfUnchanged && cfg.lastBackupContentFingerprint == fingerprint) {
+                backupSettings.recordBackupSkippedNoChanges()
+                return@runCatching "skipped-unchanged"
+            }
+            val paths = saf.prepareMileTrackFolderTree(folder)
             val json = BackupCodec.encode(snapshot)
             val name = "$BACKUP_FILE_PREFIX${stampFmt.format(Instant.now())}.json"
             check(
-                saf.writeTextFileInSubfolder(
+                saf.writeTextFile(
                     folder,
-                    BACKUPS_SUBFOLDER,
+                    paths.dailyBackups,
                     name,
                     json,
                     replaceIfExists = false,
                 ),
             ) { "Write failed" }
-            saf.pruneBackups(folder, 10)
-            backupSettings.recordBackupResult(true, "Backed up $name")
+            saf.pruneDailyBackups(folder, paths, 10)
+            backupSettings.recordBackupResult(true, "Backed up $name", fingerprint)
             name
         }.onFailure {
             backupSettings.recordBackupResult(false, it.message ?: "Backup failed")
@@ -115,9 +124,6 @@ class BackupManager(
         return reports.writeYearlyToFolder(folder, year)
     }
 
-    /**
-     * Exports each month from the month after [lastAutoReportedYearMonth] through the prior calendar month.
-     */
     suspend fun runAutoMonthlyReportsWithCatchUp(): Result<Int> {
         val cfg = backupSettings.settings.first()
         if (!cfg.autoMonthlyReport) return Result.success(0)
@@ -156,6 +162,11 @@ class BackupManager(
     suspend fun runScheduledReports(): Result<Unit> = runCatching {
         runAutoMonthlyReportsWithCatchUp().getOrThrow()
         runAutoYearlyReportIfNeeded().getOrThrow()
+    }
+
+    suspend fun resolvedStoragePaths(treeUri: String): MileTrackStoragePaths {
+        val rootNames = saf.listRootChildNames(treeUri)
+        return BackupFolderLayout.resolve(rootNames)
     }
 
     private suspend fun requireWritableFolder(): String? {

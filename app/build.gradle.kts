@@ -13,8 +13,8 @@ android {
         applicationId = "com.miletrack.app"
         minSdk = 26
         targetSdk = 35
-        versionCode = 10
-        versionName = "1.3.0-poi-search"
+        versionCode = 11
+        versionName = "1.4.0-drive-nightly"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         vectorDrawables {
             useSupportLibrary = true

@@ -3,7 +3,7 @@ package com.miletrack.app.data.backup
 import com.miletrack.app.data.DriveRepository
 import com.miletrack.app.data.local.DriveDao
 import com.miletrack.app.data.settings.UserSettingsRepository
-import com.miletrack.app.domain.backup.REPORTS_SUBFOLDER
+import com.miletrack.app.domain.backup.BackupFolderLayout
 import com.miletrack.app.domain.backup.ReportNaming
 import com.miletrack.app.domain.backup.ReportVersioning
 import com.miletrack.app.domain.export.CsvDriveRow
@@ -20,6 +20,12 @@ class ReportExportService(
     private val repository: DriveRepository,
     private val saf: SafTreeStorage,
 ) {
+  private fun monthlyPath(rootNames: List<String>) =
+        BackupFolderLayout.resolve(rootNames).monthly
+
+    private fun yearlyPath(rootNames: List<String>) =
+        BackupFolderLayout.resolve(rootNames).yearly
+
     suspend fun buildMonthlyReportBody(month: YearMonth, zone: ZoneId = ZoneId.systemDefault()): String {
         val from = month.atDay(1).atStartOfDay(zone).toInstant().toEpochMilli()
         val to = month.plusMonths(1).atDay(1).atStartOfDay(zone).toInstant().toEpochMilli()
@@ -89,21 +95,23 @@ class ReportExportService(
         treeUriString: String,
         month: YearMonth,
     ): Result<String> {
+        saf.prepareMileTrackFolderTree(treeUriString)
+        val path = monthlyPath(saf.listRootChildNames(treeUriString))
         val body = buildMonthlyReportBody(month)
-        val existing = saf.listFileNamesInSubfolder(treeUriString, REPORTS_SUBFOLDER)
+        val existing = saf.listFileNames(treeUriString, path)
         val base = ReportNaming.monthlyBaseFile(month)
-        val existingBase = saf.readTextFileInSubfolder(treeUriString, REPORTS_SUBFOLDER, base)
+        val existingBase = saf.readTextFile(treeUriString, path, base)
         val plan = ReportVersioning.planMonthlyWrite(month, existing, body, existingBase)
             ?: return Result.success(base)
         plan.renameBaseTo?.let { archive ->
-            check(saf.renameFileInSubfolder(treeUriString, REPORTS_SUBFOLDER, base, archive)) {
+            check(saf.renameFile(treeUriString, path, base, archive)) {
                 "Could not archive $base"
             }
         }
         check(
-            saf.writeTextFileInSubfolder(
+            saf.writeTextFile(
                 treeUriString,
-                REPORTS_SUBFOLDER,
+                path,
                 plan.writeFileName,
                 body,
                 mime = "text/csv",
@@ -114,21 +122,23 @@ class ReportExportService(
     }
 
     suspend fun writeYearlyToFolder(treeUriString: String, year: Year): Result<String> {
+        saf.prepareMileTrackFolderTree(treeUriString)
+        val path = yearlyPath(saf.listRootChildNames(treeUriString))
         val body = buildYearlyReportBody(year)
-        val existing = saf.listFileNamesInSubfolder(treeUriString, REPORTS_SUBFOLDER)
+        val existing = saf.listFileNames(treeUriString, path)
         val base = ReportNaming.yearlyBaseFile(year)
-        val existingBase = saf.readTextFileInSubfolder(treeUriString, REPORTS_SUBFOLDER, base)
+        val existingBase = saf.readTextFile(treeUriString, path, base)
         val plan = ReportVersioning.planYearlyWrite(year, existing, body, existingBase)
             ?: return Result.success(base)
         plan.renameBaseTo?.let { archive ->
-            check(saf.renameFileInSubfolder(treeUriString, REPORTS_SUBFOLDER, base, archive)) {
+            check(saf.renameFile(treeUriString, path, base, archive)) {
                 "Could not archive $base"
             }
         }
         check(
-            saf.writeTextFileInSubfolder(
+            saf.writeTextFile(
                 treeUriString,
-                REPORTS_SUBFOLDER,
+                path,
                 plan.writeFileName,
                 body,
                 mime = "text/csv",
@@ -144,19 +154,21 @@ class ReportExportService(
         toMillis: Long,
         label: String,
     ): Result<String> {
+        saf.prepareMileTrackFolderTree(treeUriString)
+        val path = monthlyPath(saf.listRootChildNames(treeUriString))
         val csv = repository.exportCsv(fromMillis, toMillis)
         val name = "MileTrack-Custom-$label.csv"
         var attempt = name
         var n = 2
-        val existing = saf.listFileNamesInSubfolder(treeUriString, REPORTS_SUBFOLDER)
+        val existing = saf.listFileNames(treeUriString, path)
         while (attempt in existing) {
             attempt = "MileTrack-Custom-$label-v$n.csv"
             n++
         }
         check(
-            saf.writeTextFileInSubfolder(
+            saf.writeTextFile(
                 treeUriString,
-                REPORTS_SUBFOLDER,
+                path,
                 attempt,
                 csv,
                 mime = "text/csv",

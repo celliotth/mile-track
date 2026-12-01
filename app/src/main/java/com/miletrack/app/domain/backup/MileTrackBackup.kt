@@ -33,15 +33,25 @@ data class MileTrackBackupFile(
 
 object BackupCodec {
     fun encode(backup: MileTrackBackupFile): String {
-        val root = JSONObject()
-        root.put("schemaVersion", backup.schemaVersion)
+        val root = contentRoot(backup)
         root.put("exportedAtMillis", backup.exportedAtMillis)
         root.put("appVersion", backup.appVersion)
+        return root.toString(2)
+    }
+
+    /** Payload for change detection — excludes volatile export metadata. */
+    fun encodeContentOnly(backup: MileTrackBackupFile): String {
+        return contentRoot(backup).toString(2)
+    }
+
+    private fun contentRoot(backup: MileTrackBackupFile): JSONObject {
+        val root = JSONObject()
+        root.put("schemaVersion", backup.schemaVersion)
         root.put("drives", JSONArray(backup.drives.map { driveToJson(it) }))
         root.put("places", JSONArray(backup.places.map { placeToJson(it) }))
         root.put("rules", JSONArray(backup.rules.map { ruleToJson(it) }))
         root.put("settings", settingsToJson(backup.settings))
-        return root.toString(2)
+        return root
     }
 
     fun decode(json: String): MileTrackBackupFile {

@@ -1,5 +1,6 @@
 package com.miletrack.app.ui
 
+import android.content.Intent
 import android.content.pm.PackageManager
 import android.net.Uri
 import android.os.Bundle
@@ -18,7 +19,9 @@ import androidx.core.content.ContextCompat
 import androidx.lifecycle.lifecycleScope
 import com.miletrack.app.MileTrackApplication
 import com.miletrack.app.backup.AutoBackupWorker
+import com.miletrack.app.data.backup.BackupFolderPicker
 import com.miletrack.app.data.settings.UserSettings
+import com.miletrack.app.domain.backup.BackupFolderLayout
 import com.miletrack.app.domain.backup.RestoreMode
 import com.miletrack.app.domain.health.FixActionKind
 import com.miletrack.app.domain.health.HealthCheckRow
@@ -30,6 +33,10 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 
 class MainActivity : ComponentActivity() {
+    companion object {
+        const val EXTRA_OPEN_BACKUP_PICKER = "open_backup_picker"
+    }
+
     private val app get() = application as MileTrackApplication
 
     private var pendingRestoreMode: RestoreMode = RestoreMode.REPLACE
@@ -47,14 +54,23 @@ class MainActivity : ComponentActivity() {
         if (uri == null) return@registerForActivityResult
         app.safTreeStorage.persistTreePermission(uri)
         lifecycleScope.launch {
-            app.backupSettingsRepository.update { it.copy(backupFolderUri = uri.toString()) }
-            val cfg = app.backupSettingsRepository.settings.first()
-            AutoBackupWorker.reschedule(
-                this@MainActivity,
-                cfg.autoBackupSchedule,
-                cfg.requireCharging,
-                cfg.requireUnmetered,
-            )
+            val uriString = uri.toString()
+            app.safTreeStorage.prepareMileTrackFolderTree(uriString)
+            val providerName = app.safTreeStorage.pickerDisplayName(uriString)
+            val displayPath = BackupFolderLayout.displayPath(providerName)
+            val current = app.backupSettingsRepository.settings.first()
+            app.backupSettingsRepository.update {
+                it.copy(
+                    backupFolderUri = uriString,
+                    backupFolderDisplayPath = displayPath,
+                    nightlyBackupEnabled = if (current.backupFolderUri == null) {
+                        true
+                    } else {
+                        current.nightlyBackupEnabled
+                    },
+                )
+            }
+            AutoBackupWorker.reschedule(app)
             app.permissionHealthMonitor.refresh()
         }
     }
@@ -90,10 +106,10 @@ class MainActivity : ComponentActivity() {
                             requestPermissions = {
                                 permissionLauncher.launch(PermissionHealthFixer.runtimePermissionBatch())
                             },
-                            chooseBackupFolder = { backupTreeLauncher.launch(null) },
+                            chooseBackupFolder = { launchBackupFolderPicker() },
                         ),
                         LocalBackupUiActions provides BackupUiActions(
-                            pickBackupFolder = { backupTreeLauncher.launch(null) },
+                            pickBackupFolder = { launchBackupFolderPicker() },
                             pickRestoreFile = { mode ->
                                 pendingRestoreMode = mode
                                 restoreDocLauncher.launch(arrayOf("application/json", "text/plain", "*/*"))
@@ -105,6 +121,16 @@ class MainActivity : ComponentActivity() {
                 }
             }
         }
+        if (intent?.getBooleanExtra(EXTRA_OPEN_BACKUP_PICKER, false) == true) {
+            launchBackupFolderPicker()
+        }
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        if (intent.getBooleanExtra(EXTRA_OPEN_BACKUP_PICKER, false)) {
+            launchBackupFolderPicker()
+        }
     }
 
     override fun onResume() {
@@ -112,9 +138,13 @@ class MainActivity : ComponentActivity() {
         lifecycleScope.launch { app.permissionHealthMonitor.refresh() }
     }
 
+    private fun launchBackupFolderPicker() {
+        backupTreeLauncher.launch(BackupFolderPicker.initialTreeUri())
+    }
+
     private fun handleFix(row: HealthCheckRow) {
         when (row.fixAction) {
-            FixActionKind.CHOOSE_BACKUP_FOLDER -> backupTreeLauncher.launch(null)
+            FixActionKind.CHOOSE_BACKUP_FOLDER -> launchBackupFolderPicker()
             FixActionKind.ENABLE_TRACKING_IN_APP -> {
                 lifecycleScope.launch {
                     app.settingsRepository.update { it.copy(trackingEnabled = true) }
@@ -138,7 +168,7 @@ class MainActivity : ComponentActivity() {
 
     private fun handleFixKind(kind: FixActionKind) {
         when (kind) {
-            FixActionKind.CHOOSE_BACKUP_FOLDER -> backupTreeLauncher.launch(null)
+            FixActionKind.CHOOSE_BACKUP_FOLDER -> launchBackupFolderPicker()
             FixActionKind.ENABLE_TRACKING_IN_APP -> {
                 lifecycleScope.launch {
                     app.settingsRepository.update { it.copy(trackingEnabled = true) }

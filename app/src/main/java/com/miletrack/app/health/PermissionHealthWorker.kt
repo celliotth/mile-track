@@ -16,9 +16,9 @@ class PermissionHealthWorker(
 ) : CoroutineWorker(appContext, params) {
     override suspend fun doWork(): Result {
         val app = applicationContext as MileTrackApplication
-        val titles = app.permissionHealthMonitor.refreshAndDetectRegression()
+        val (regressed, titles) = app.permissionHealthMonitor.refreshAndDetectRegression()
         if (titles.isNotEmpty()) {
-            PermissionHealthAlert.showPermissionRegression(applicationContext, titles)
+            PermissionHealthAlert.showPermissionRegression(applicationContext, regressed, titles)
         }
         return Result.success()
     }
