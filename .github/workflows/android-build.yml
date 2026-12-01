@@ -33,11 +33,16 @@ jobs:
             echo "::error::Secret DEBUG_KEYSTORE_BASE64 is missing; the APK would not install as an update."
             exit 1
           fi
-          mkdir -p ~/.android
-          echo "$DEBUG_KEYSTORE_BASE64" | base64 -d > ~/.android/debug.keystore
+          echo "$DEBUG_KEYSTORE_BASE64" | base64 -d > "$RUNNER_TEMP/miletrack.keystore"
+          echo "MILETRACK_KEYSTORE=$RUNNER_TEMP/miletrack.keystore" >> "$GITHUB_ENV"
+          keytool -list -keystore "$RUNNER_TEMP/miletrack.keystore" -storetype pkcs12 -storepass android | grep -i -E "androiddebugkey|fingerprint"
 
       - name: Unit tests and APK
         run: ./gradlew --no-daemon test assembleDebug
+
+      - name: Show signing certificate
+        run: |
+          "$ANDROID_HOME"/build-tools/*/apksigner verify --print-certs app/build/outputs/apk/debug/app-debug.apk | grep -i "SHA-256"
 
       - name: Name the APK
         id: apk

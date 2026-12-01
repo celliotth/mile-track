@@ -26,6 +26,19 @@ android {
         }
     }
 
+    // GitHub builds sign with the shared key (MILETRACK_KEYSTORE, written by the workflow) so every
+    // APK installs over the last one. Without it (local builds) the normal debug key is used.
+    val sharedKeystore = System.getenv("MILETRACK_KEYSTORE")?.takeIf { it.isNotBlank() }
+    if (sharedKeystore != null) {
+        signingConfigs.getByName("debug") {
+            storeFile = file(sharedKeystore)
+            storeType = "pkcs12"
+            storePassword = "android"
+            keyAlias = "androiddebugkey"
+            keyPassword = "android"
+        }
+    }
+
     buildTypes {
         release {
             isMinifyEnabled = false
