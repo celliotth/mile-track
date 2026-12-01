@@ -14,6 +14,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -269,11 +270,16 @@ fun OsmdroidMapView(
         modifier
     }
     Box(modifier = boxModifier) {
-        AndroidView(
-            modifier = Modifier.fillMaxSize(),
-            factory = { mapView },
-            update = { },
-        )
+        // AndroidView only calls factory once. Callers swap in a fresh MapView by changing
+        // mapInstanceKey (e.g. after picking an address in Add place); without key() the old
+        // MapView stayed on screen at its starting spot while camera moves went to the new one.
+        key(mapInstanceKey) {
+            AndroidView(
+                modifier = Modifier.fillMaxSize(),
+                factory = { mapView },
+                update = { },
+            )
+        }
         if (tileError && showOfflineHint) {
             Surface(
                 modifier = Modifier
