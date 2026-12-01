@@ -23,7 +23,8 @@ class DriveDetectionEngineTest {
         }
 
         assertNull(engine.onSample(moving()))
-        assertNull(engine.onSample(moving()))
+        assertNull(engine.onSample(moving())) // need two high-speed fixes to start
+        assertEquals(DetectionPhase.DRIVING, engine.phase)
         assertNull(engine.onSample(stopped()))
         assertNull(engine.onSample(stopped()))
         val completed = engine.onSample(stopped())
@@ -46,5 +47,14 @@ class DriveDetectionEngineTest {
         t += 2_000
         val completed = engine.onSample(GpsSample(t, 40.002, -75.0, 0.5f, 8f, inVehicle = false))
         assertNotNull(completed ?: done)
+    }
+
+    @Test
+    fun startsAfterTwoConsecutiveHighSpeedFixesWithoutActivityRecognition() {
+        val engine = DriveDetectionEngine(stopTimeoutMillis = 60_000L)
+        assertNull(engine.onSample(GpsSample(0, 37.0, -122.0, 7f, 10f, inVehicle = null)))
+        assertEquals(DetectionPhase.IDLE, engine.phase)
+        assertNull(engine.onSample(GpsSample(5_000, 37.0002, -122.0, 7.2f, 10f, inVehicle = null)))
+        assertEquals(DetectionPhase.DRIVING, engine.phase)
     }
 }

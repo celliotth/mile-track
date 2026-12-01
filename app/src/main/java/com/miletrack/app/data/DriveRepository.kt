@@ -13,6 +13,10 @@ import com.miletrack.app.domain.entitlements.EntitlementManager
 import com.miletrack.app.domain.entitlements.PremiumFeature
 import com.miletrack.app.domain.export.CsvDriveRow
 import com.miletrack.app.domain.export.CsvExporter
+import com.miletrack.app.domain.reporting.DashboardAggregator
+import com.miletrack.app.domain.reporting.DashboardData
+import com.miletrack.app.domain.reporting.PeriodRangeCalculator
+import com.miletrack.app.domain.reporting.ReportingPeriod
 import com.miletrack.app.domain.model.DriveCategory
 import com.miletrack.app.domain.model.RuleAnchor
 import com.miletrack.app.domain.rules.ClassificationRule
@@ -25,6 +29,7 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.first
 import java.time.YearMonth
 import java.time.ZoneId
+import java.util.Locale
 
 class DriveRepository(
     private val driveDao: DriveDao,
@@ -144,6 +149,14 @@ class DriveRepository(
             )
         }
         return CsvExporter(ZoneId.systemDefault(), settings.mileageRate, use24HourTime).export(rows).csv
+    }
+
+    suspend fun dashboardForPeriod(period: ReportingPeriod, locale: Locale = Locale.getDefault()): DashboardData {
+        val drives = driveDao.getBetween(period.fromMillis, period.toMillis)
+        val previous = PeriodRangeCalculator.previousPeriod(period, locale)
+        val prevDrives = driveDao.getBetween(previous.fromMillis, previous.toMillis)
+        val rate = settingsRepository.settings.first().mileageRate
+        return DashboardAggregator.aggregate(period, drives, prevDrives, rate, locale)
     }
 
     suspend fun monthSummary(month: YearMonth): MonthSummary {

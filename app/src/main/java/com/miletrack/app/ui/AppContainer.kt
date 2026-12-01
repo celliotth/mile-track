@@ -11,11 +11,13 @@ import com.miletrack.app.data.settings.UserSettingsRepository
 import com.miletrack.app.domain.entitlements.EntitlementManager
 import com.miletrack.app.data.geocode.AddressSearchService
 import com.miletrack.app.health.PermissionHealthMonitor
+import com.miletrack.app.tracking.DetectionLogRepository
 
 data class AppContainer(
     val repository: DriveRepository,
     val settingsRepository: UserSettingsRepository,
     val mapCameraPreferencesRepository: MapCameraPreferencesRepository,
+    val detectionLogRepository: DetectionLogRepository,
     val backupSettingsRepository: BackupSettingsRepository,
     val backupManager: BackupManager,
     val safTreeStorage: SafTreeStorage,
@@ -28,6 +30,7 @@ fun AppContainer(application: MileTrackApplication) = AppContainer(
     repository = application.repository,
     settingsRepository = application.settingsRepository,
     mapCameraPreferencesRepository = application.mapCameraPreferencesRepository,
+    detectionLogRepository = application.detectionLogRepository,
     backupSettingsRepository = application.backupSettingsRepository,
     backupManager = application.backupManager,
     safTreeStorage = application.safTreeStorage,

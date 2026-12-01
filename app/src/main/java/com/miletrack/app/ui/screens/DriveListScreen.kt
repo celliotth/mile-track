@@ -3,6 +3,7 @@ package com.miletrack.app.ui.screens
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
@@ -47,7 +48,11 @@ import com.miletrack.app.ui.components.CategoryChip
 import com.miletrack.app.ui.components.MilesBadge
 import com.miletrack.app.ui.LocalHealthActions
 import com.miletrack.app.ui.components.PermissionHealthBanner
+import com.miletrack.app.tracking.ActiveDriveMonitor
 import com.miletrack.app.ui.health.RefreshPermissionHealthOnResume
+import com.miletrack.app.ui.navigation.DriveListFilterState
+import androidx.compose.runtime.LaunchedEffect
+import java.util.concurrent.TimeUnit
 import kotlinx.coroutines.launch
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -65,9 +70,22 @@ fun DriveListScreen(
     val health by container.permissionHealthMonitor.report.collectAsState()
     val healthActions = LocalHealthActions.current
     val drives by container.repository.drives.collectAsState(initial = emptyList())
+    val activeDrive by ActiveDriveMonitor.active.collectAsState()
     val scope = rememberCoroutineScope()
     var mergeSelectMode by remember { mutableStateOf(false) }
     var selectedForMerge by remember { mutableStateOf(setOf<Long>()) }
+    var categoryFilter by remember { mutableStateOf<DriveCategory?>(null) }
+
+    LaunchedEffect(Unit) {
+        DriveListFilterState.pendingCategory?.let {
+            categoryFilter = it
+            DriveListFilterState.pendingCategory = null
+        }
+    }
+
+    val visibleDrives = remember(drives, categoryFilter) {
+        if (categoryFilter == null) drives else drives.filter { it.category == categoryFilter }
+    }
 
     fun exitMergeMode() {
         mergeSelectMode = false
@@ -80,7 +98,15 @@ fun DriveListScreen(
         contentWindowInsets = WindowInsets(0, 0, 0, 0),
         topBar = {
             TopAppBar(
-                title = { Text(if (mergeSelectMode) "Select 2 trips to merge" else "Trips") },
+                title = {
+                    Text(
+                        when {
+                            mergeSelectMode -> "Select 2 trips to merge"
+                            categoryFilter != null -> "Trips · ${categoryFilter!!.name.lowercase()}"
+                            else -> "Trips"
+                        },
+                    )
+                },
                 actions = {
                     if (mergeSelectMode) {
                         TextButton(onClick = { exitMergeMode() }) { Text("Cancel") }
@@ -117,7 +143,7 @@ fun DriveListScreen(
             }
         },
     ) { padding ->
-        if (drives.isEmpty()) {
+        if (drives.isEmpty() && activeDrive == null) {
             Column(
                 modifier = Modifier
                     .fillMaxSize()
@@ -150,7 +176,19 @@ fun DriveListScreen(
                         onOpenSettings = onOpenSettings,
                     )
                 }
-                items(drives, key = { it.id }) { drive ->
+                activeDrive?.let { live ->
+                    item {
+                        ActiveDriveBanner(live, settings.useMetric)
+                    }
+                }
+                if (categoryFilter != null) {
+                    item {
+                        TextButton(onClick = { categoryFilter = null }) {
+                            Text("Clear filter")
+                        }
+                    }
+                }
+                items(visibleDrives, key = { it.id }) { drive ->
                     val selected = selectedForMerge.contains(drive.id)
                     DriveRow(
                         drive = drive,
@@ -177,6 +215,27 @@ fun DriveListScreen(
                     )
                 }
             }
+        }
+    }
+}
+
+@Composable
+private fun ActiveDriveBanner(
+    snapshot: com.miletrack.app.tracking.ActiveDriveSnapshot,
+    useMetric: Boolean,
+) {
+    val unit = if (useMetric) "km" else "mi"
+    val distance = if (useMetric) snapshot.distanceMiles * 1.60934 else snapshot.distanceMiles
+    val minutes = TimeUnit.MILLISECONDS.toMinutes(snapshot.elapsedMillis()).coerceAtLeast(0)
+    Card(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 16.dp, vertical = 8.dp),
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.primaryContainer),
+    ) {
+        Column(Modifier.padding(16.dp)) {
+            Text("Drive in progress", style = MaterialTheme.typography.titleMedium, fontWeight = androidx.compose.ui.text.font.FontWeight.Bold)
+            Text("%.1f %s · %d min".format(distance, unit, minutes))
         }
     }
 }

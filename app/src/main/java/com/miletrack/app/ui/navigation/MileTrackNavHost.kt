@@ -25,7 +25,7 @@ import androidx.navigation.navArgument
 import com.miletrack.app.ui.LocalBottomBarInset
 import com.miletrack.app.ui.screens.DriveEditScreen
 import com.miletrack.app.ui.screens.DriveListScreen
-import com.miletrack.app.ui.screens.MonthlySummaryScreen
+import com.miletrack.app.ui.screens.SummaryDashboardScreen
 import com.miletrack.app.ui.screens.PlacesScreen
 import com.miletrack.app.ui.screens.RulesScreen
 import com.miletrack.app.ui.screens.SettingsScreen
@@ -84,7 +84,11 @@ fun MileTrackNavHost() {
                     onOpenSettings = { navController.navigate(Routes.SETTINGS) },
                 )
             }
-            composable(Routes.SUMMARY) { MonthlySummaryScreen() }
+            composable(Routes.SUMMARY) {
+                SummaryDashboardScreen(
+                    onOpenUnclassifiedDrives = { navController.navigate(Routes.DRIVES) },
+                )
+            }
             composable(Routes.PLACES) { PlacesScreen() }
             composable(Routes.RULES) { RulesScreen(onBack = { navController.popBackStack() }) }
             composable(Routes.SETTINGS) { SettingsScreen() }

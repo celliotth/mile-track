@@ -7,10 +7,12 @@ import android.app.PendingIntent
 import android.content.Context
 import android.content.Intent
 import android.os.Build
+import android.text.format.DateFormat
 import androidx.core.app.NotificationCompat
 import com.miletrack.app.R
 import com.miletrack.app.domain.model.DriveCategory
 import com.miletrack.app.ui.MainActivity
+import java.util.concurrent.TimeUnit
 
 object TrackingNotificationHelper {
     const val CHANNEL_TRACKING = "tracking"
@@ -24,9 +26,11 @@ object TrackingNotificationHelper {
             NotificationChannel(
                 CHANNEL_TRACKING,
                 context.getString(R.string.channel_tracking),
-                NotificationManager.IMPORTANCE_LOW,
+                NotificationManager.IMPORTANCE_DEFAULT,
             ).apply {
-                setShowBadge(false)
+                setShowBadge(true)
+                enableVibration(false)
+                setSound(null, null)
             },
         )
         mgr.createNotificationChannel(
@@ -38,20 +42,41 @@ object TrackingNotificationHelper {
         )
     }
 
-    fun buildTrackingNotification(context: Context): Notification {
-        val openApp = PendingIntent.getActivity(
-            context,
-            0,
-            Intent(context, MainActivity::class.java),
-            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
-        )
-        return NotificationCompat.Builder(context, CHANNEL_TRACKING)
-            .setSmallIcon(R.drawable.ic_launcher_foreground)
+    fun buildMonitoringNotification(context: Context): Notification =
+        baseBuilder(context)
             .setContentTitle(context.getString(R.string.tracking_notification_title))
             .setContentText(context.getString(R.string.tracking_notification_text))
-            .setOngoing(true)
-            .setCategory(NotificationCompat.CATEGORY_SERVICE)
-            .setContentIntent(openApp)
+            .setSmallIcon(R.drawable.ic_launcher_foreground)
+            .build()
+
+    fun buildDriveInProgressNotification(
+        context: Context,
+        distanceMiles: Double,
+        useMetric: Boolean,
+        startTimeMillis: Long,
+        elapsedMillis: Long,
+    ): Notification {
+        val unit = if (useMetric) "km" else "mi"
+        val distance = if (useMetric) distanceMiles * 1.60934 else distanceMiles
+        val minutes = TimeUnit.MILLISECONDS.toMinutes(elapsedMillis).coerceAtLeast(0)
+        val started = DateFormat.getTimeFormat(context).format(startTimeMillis)
+        val text = context.getString(
+            R.string.drive_in_progress_text,
+            distance,
+            unit,
+            minutes,
+            started,
+        )
+        val end = actionPendingIntent(context, DriveTrackingActionReceiver.ACTION_END_DRIVE, 10)
+        val discard = actionPendingIntent(context, DriveTrackingActionReceiver.ACTION_NOT_A_DRIVE, 11)
+        return baseBuilder(context)
+            .setContentTitle(context.getString(R.string.drive_in_progress_title))
+            .setContentText(text)
+            .setStyle(NotificationCompat.BigTextStyle().bigText(text))
+            .setSmallIcon(R.drawable.ic_notification_car)
+            .setOnlyAlertOnce(true)
+            .addAction(0, context.getString(R.string.action_end_drive), end)
+            .addAction(0, context.getString(R.string.action_not_a_drive), discard)
             .build()
     }
 
@@ -60,10 +85,10 @@ object TrackingNotificationHelper {
         val unit = if (useMetric) "km" else "mi"
         val distance = if (useMetric) miles * 1.60934 else miles
         val mgr = context.getSystemService(NotificationManager::class.java)
-        val personal = actionIntent(context, driveId, DriveCategory.PERSONAL, 1)
-        val business = actionIntent(context, driveId, DriveCategory.BUSINESS, 2)
+        val personal = actionIntent(context, driveId, DriveCategory.PERSONAL, driveId.toInt() * 2 + 1)
+        val business = actionIntent(context, driveId, DriveCategory.BUSINESS, driveId.toInt() * 2 + 2)
         val notification = NotificationCompat.Builder(context, CHANNEL_DRIVE_COMPLETE)
-            .setSmallIcon(R.drawable.ic_launcher_foreground)
+            .setSmallIcon(R.drawable.ic_notification_car)
             .setContentTitle(context.getString(R.string.drive_complete_title))
             .setContentText(context.getString(R.string.drive_complete_text, distance, unit))
             .addAction(0, context.getString(R.string.action_personal), personal)
@@ -71,6 +96,29 @@ object TrackingNotificationHelper {
             .setAutoCancel(true)
             .build()
         mgr.notify((driveId % Int.MAX_VALUE).toInt(), notification)
+    }
+
+    private fun baseBuilder(context: Context): NotificationCompat.Builder {
+        val openApp = PendingIntent.getActivity(
+            context,
+            0,
+            Intent(context, MainActivity::class.java),
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
+        )
+        return NotificationCompat.Builder(context, CHANNEL_TRACKING)
+            .setOngoing(true)
+            .setCategory(NotificationCompat.CATEGORY_SERVICE)
+            .setContentIntent(openApp)
+    }
+
+    private fun actionPendingIntent(context: Context, action: String, requestCode: Int): PendingIntent {
+        val intent = Intent(context, DriveTrackingActionReceiver::class.java).setAction(action)
+        return PendingIntent.getBroadcast(
+            context,
+            requestCode,
+            intent,
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
+        )
     }
 
     private fun actionIntent(

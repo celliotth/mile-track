@@ -79,6 +79,10 @@
             android:name=".tracking.ActivityTransitionReceiver"
             android:exported="false" />
 
+        <receiver
+            android:name=".tracking.DriveTrackingActionReceiver"
+            android:exported="false" />
+
         <provider
             android:name="androidx.core.content.FileProvider"
             android:authorities="${applicationId}.fileprovider"

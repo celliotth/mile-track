@@ -20,9 +20,11 @@ enum class DetectionPhase {
  * Pure state machine for automatic drive start/end from GPS + optional activity hints.
  */
 class DriveDetectionEngine(
-  var stopTimeoutMillis: Long = 5 * 60_000L,
-  private val startSpeedMps: Float = 4.0f,
-  private val stopSpeedMps: Float = 1.5f,
+    var stopTimeoutMillis: Long = 5 * 60_000L,
+    private val startSpeedMps: Float = 4.0f,
+    private val stopSpeedMps: Float = 1.5f,
+    private val highSpeedFallbackMps: Float = 6.705f, // ~15 mph
+    private val highSpeedStreakRequired: Int = 2,
 ) {
     var phase: DetectionPhase = DetectionPhase.IDLE
         private set
@@ -31,6 +33,7 @@ class DriveDetectionEngine(
     private var driveStartSample: GpsSample? = null
     private var lastMovingSample: GpsSample? = null
     private var stopStartedAtMillis: Long? = null
+    private var highSpeedStreak = 0
 
     fun reset() {
         phase = DetectionPhase.IDLE
@@ -38,15 +41,18 @@ class DriveDetectionEngine(
         driveStartSample = null
         lastMovingSample = null
         stopStartedAtMillis = null
+        highSpeedStreak = 0
     }
 
-    fun onSample(sample: GpsSample): CompletedDrive? {
-        val moving = sample.speedMetersPerSecond >= startSpeedMps ||
-            sample.inVehicle == true
+    fun activeDistanceMiles(): Double = DistanceCalculator.metersToMiles(filter.totalMeters())
 
+    fun activeStartTimeMillis(): Long? = driveStartSample?.timestampMillis
+
+    fun onSample(sample: GpsSample): CompletedDrive? {
+        updateHighSpeedStreak(sample)
         return when (phase) {
             DetectionPhase.IDLE -> {
-                if (moving) beginDrive(sample)
+                if (shouldStartTrip(sample)) beginDrive(sample)
                 null
             }
             DetectionPhase.DRIVING -> {
@@ -63,7 +69,7 @@ class DriveDetectionEngine(
             }
             DetectionPhase.STOPPING -> {
                 filter.accept(sample)
-                if (sample.speedMetersPerSecond >= startSpeedMps || sample.inVehicle == true) {
+                if (shouldResumeTrip(sample)) {
                     phase = DetectionPhase.DRIVING
                     stopStartedAtMillis = null
                     lastMovingSample = sample
@@ -74,6 +80,32 @@ class DriveDetectionEngine(
             }
         }
     }
+
+    fun forceCompleteNow(sample: GpsSample): CompletedDrive? {
+        if (phase == DetectionPhase.IDLE) return null
+        filter.accept(sample)
+        return endDrive(sample)
+    }
+
+    fun discardActiveTrip() {
+        reset()
+    }
+
+    private fun updateHighSpeedStreak(sample: GpsSample) {
+        if (sample.speedMetersPerSecond >= highSpeedFallbackMps) {
+            highSpeedStreak++
+        } else {
+            highSpeedStreak = 0
+        }
+    }
+
+    private fun shouldStartTrip(sample: GpsSample): Boolean =
+        sample.inVehicle == true || highSpeedStreak >= highSpeedStreakRequired
+
+    private fun shouldResumeTrip(sample: GpsSample): Boolean =
+        sample.inVehicle == true ||
+            sample.speedMetersPerSecond >= startSpeedMps ||
+            highSpeedStreak >= highSpeedStreakRequired
 
     private fun beginDrive(sample: GpsSample) {
         phase = DetectionPhase.DRIVING

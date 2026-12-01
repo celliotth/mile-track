@@ -43,8 +43,11 @@ class MainActivity : ComponentActivity() {
 
     private val permissionLauncher = registerForActivityResult(
         ActivityResultContracts.RequestMultiplePermissions(),
-    ) {
+    ) { grants ->
         maybeStartTracking()
+        if (grants[android.Manifest.permission.ACTIVITY_RECOGNITION] == true) {
+            DriveTrackingService.rereregisterActivityRecognition(this)
+        }
         lifecycleScope.launch { app.permissionHealthMonitor.refresh() }
     }
 

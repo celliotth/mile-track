@@ -28,7 +28,9 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.core.content.ContextCompat
 import com.miletrack.app.backup.AutoBackupWorker
 import com.miletrack.app.data.settings.BackupSettings
@@ -66,6 +68,8 @@ fun SettingsScreen() {
     val scope = rememberCoroutineScope()
     val context = LocalContext.current
     var showRestoreDialog by remember { mutableStateOf(false) }
+    var showDetectionLog by remember { mutableStateOf(false) }
+    val detectionLog by container.detectionLogRepository.lines.collectAsState(initial = emptyList())
     var statusNote by remember { mutableStateOf<String?>(null) }
     var stopMin by remember(settings.stopTimeoutMinutes) { mutableStateOf(settings.stopTimeoutMinutes.toString()) }
     var rate by remember(settings.mileageRate) { mutableStateOf(settings.mileageRate.toString()) }
@@ -143,7 +147,12 @@ fun SettingsScreen() {
                     checked = settings.trackingEnabled,
                     onCheckedChange = { enabling ->
                         persist { s -> s.copy(trackingEnabled = enabling) }
-                        if (enabling) DriveTrackingService.start(context)
+                        if (enabling) {
+                            DriveTrackingService.start(context)
+                            DriveTrackingService.rereregisterActivityRecognition(context)
+                        } else {
+                            DriveTrackingService.stop(context)
+                        }
                         scope.launch { container.permissionHealthMonitor.refresh() }
                     },
                 )
@@ -171,6 +180,27 @@ fun SettingsScreen() {
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     modifier = Modifier.padding(top = 8.dp),
                 )
+                TextButton(onClick = { showDetectionLog = !showDetectionLog }) {
+                    Text(if (showDetectionLog) "Hide detection log" else "Show detection log")
+                }
+                if (showDetectionLog) {
+                    if (detectionLog.isEmpty()) {
+                        Text(
+                            "No activity yet. AR transitions and phase changes appear here.",
+                            style = MaterialTheme.typography.bodySmall,
+                            modifier = Modifier.padding(bottom = 8.dp),
+                        )
+                    } else {
+                        detectionLog.asReversed().forEach { line ->
+                            Text(
+                                line,
+                                fontSize = 11.sp,
+                                fontFamily = FontFamily.Monospace,
+                                modifier = Modifier.padding(vertical = 2.dp),
+                            )
+                        }
+                    }
+                }
                 SettingSwitchRow(
                     title = "Work-hours business rule",
                     subtitle = "Unclassified trips during work hours count as Business",
