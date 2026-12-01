@@ -91,7 +91,7 @@ Covers drive detection, distance filtering, rules engine, and CSV output.
 ## Known limitations (MVP)
 
 - No Google Play billing; premium is hard-enabled for sideload.
-- **Merge drives:** supported in `DriveRepository.mergeDrives()` but no UI yet — edit/delete or manual add as a workaround.
+- **Merge drives:** Trips → **Merge** → select two drives → **Merge** (combines distance and time span).
 - Geocoder needs network on many devices; offline shows lat/long.
 - No multi-device sync (by design).
 - Short trips under **0.1 mi** are discarded.

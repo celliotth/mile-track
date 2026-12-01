@@ -1,5 +1,6 @@
 package com.miletrack.app.ui.screens
 
+import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -8,11 +9,12 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Rule
-import androidx.compose.material3.Button
 import androidx.compose.material3.Card
+import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FloatingActionButton
 import androidx.compose.material3.Icon
@@ -28,7 +30,10 @@ import androidx.compose.material3.rememberSwipeToDismissBoxState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import com.miletrack.app.data.local.DriveEntity
@@ -50,21 +55,51 @@ fun DriveListScreen(
     val drives by container.repository.drives.collectAsState(initial = emptyList())
     val scope = rememberCoroutineScope()
     val dateFmt = DateTimeFormatter.ofPattern("MMM d · HH:mm")
+    var mergeSelectMode by remember { mutableStateOf(false) }
+    var selectedForMerge by remember { mutableStateOf(setOf<Long>()) }
+
+    fun exitMergeMode() {
+        mergeSelectMode = false
+        selectedForMerge = emptySet()
+    }
 
     Scaffold(
         topBar = {
             TopAppBar(
-                title = { Text("Trips") },
+                title = { Text(if (mergeSelectMode) "Select 2 trips to merge" else "Trips") },
                 actions = {
-                    IconButton(onClick = onOpenRules) {
-                        Icon(Icons.Default.Rule, contentDescription = "Rules")
+                    if (mergeSelectMode) {
+                        TextButton(onClick = { exitMergeMode() }) { Text("Cancel") }
+                        TextButton(
+                            enabled = selectedForMerge.size == 2,
+                            onClick = {
+                                val ids = selectedForMerge.toList()
+                                scope.launch {
+                                    container.repository.mergeDrives(ids[0], ids[1])
+                                    exitMergeMode()
+                                }
+                            },
+                        ) { Text("Merge") }
+                    } else {
+                        TextButton(
+                            enabled = drives.size >= 2,
+                            onClick = {
+                                mergeSelectMode = true
+                                selectedForMerge = emptySet()
+                            },
+                        ) { Text("Merge") }
+                        IconButton(onClick = onOpenRules) {
+                            Icon(Icons.Default.Rule, contentDescription = "Rules")
+                        }
                     }
                 },
             )
         },
         floatingActionButton = {
-            FloatingActionButton(onClick = onAddManual) {
-                Icon(Icons.Default.Add, contentDescription = "Add drive")
+            if (!mergeSelectMode) {
+                FloatingActionButton(onClick = onAddManual) {
+                    Icon(Icons.Default.Add, contentDescription = "Add drive")
+                }
             }
         },
     ) { padding ->
@@ -90,9 +125,21 @@ fun DriveListScreen(
                     .padding(padding),
             ) {
                 items(drives, key = { it.id }) { drive ->
+                    val selected = selectedForMerge.contains(drive.id)
                     DriveRow(
                         drive = drive,
                         dateFmt = dateFmt,
+                        mergeSelectMode = mergeSelectMode,
+                        selectedForMerge = selected,
+                        onToggleSelect = {
+                            selectedForMerge = if (selected) {
+                                selectedForMerge - drive.id
+                            } else if (selectedForMerge.size < 2) {
+                                selectedForMerge + drive.id
+                            } else {
+                                selectedForMerge
+                            }
+                        },
                         onBusiness = {
                             scope.launch { container.repository.updateCategory(drive.id, DriveCategory.BUSINESS) }
                         },
@@ -113,52 +160,96 @@ fun DriveListScreen(
 private fun DriveRow(
     drive: DriveEntity,
     dateFmt: DateTimeFormatter,
+    mergeSelectMode: Boolean,
+    selectedForMerge: Boolean,
+    onToggleSelect: () -> Unit,
     onBusiness: () -> Unit,
     onPersonal: () -> Unit,
     onDelete: () -> Unit,
     onOpen: () -> Unit,
 ) {
-    val state = rememberSwipeToDismissBoxState(
-        confirmValueChange = {
-            if (it == SwipeToDismissBoxValue.EndToStart) {
-                onDelete()
-                true
+    val cardModifier = Modifier
+        .fillMaxWidth()
+        .padding(horizontal = 16.dp, vertical = 6.dp)
+        .then(
+            if (selectedForMerge) {
+                Modifier.border(
+                    width = 2.dp,
+                    color = MaterialTheme.colorScheme.primary,
+                    shape = RoundedCornerShape(12.dp),
+                )
             } else {
-                false
-            }
-        },
-    )
-    SwipeToDismissBox(
-        state = state,
-        enableDismissFromStartToEnd = false,
-        backgroundContent = {
-            Text(
-                "Delete",
-                color = MaterialTheme.colorScheme.error,
-                modifier = Modifier.padding(16.dp),
-            )
-        },
-    ) {
+                Modifier
+            },
+        )
+
+  val cardContent = @Composable {
         Card(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 16.dp, vertical = 6.dp),
-            onClick = onOpen,
+            modifier = cardModifier,
+            onClick = {
+                if (mergeSelectMode) onToggleSelect() else onOpen()
+            },
+            colors = if (selectedForMerge) {
+                CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.primaryContainer)
+            } else {
+                CardDefaults.cardColors()
+            },
         ) {
             Column(modifier = Modifier.padding(16.dp)) {
                 val start = Instant.ofEpochMilli(drive.startTimeMillis).atZone(ZoneId.systemDefault())
-                Text("%.2f mi · %s".format(drive.distanceMiles, drive.category.name), style = MaterialTheme.typography.titleMedium)
+                Row(horizontalArrangement = Arrangement.SpaceBetween, modifier = Modifier.fillMaxWidth()) {
+                    Text(
+                        "%.2f mi · %s".format(drive.distanceMiles, drive.category.name),
+                        style = MaterialTheme.typography.titleMedium,
+                    )
+                    if (mergeSelectMode) {
+                        Text(
+                            if (selectedForMerge) "Selected" else "Tap to select",
+                            style = MaterialTheme.typography.labelSmall,
+                        )
+                    }
+                }
                 Text(dateFmt.format(start), style = MaterialTheme.typography.bodySmall)
                 Text(drive.startAddress, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.padding(top = 4.dp))
                 Text("→ ${drive.endAddress}", style = MaterialTheme.typography.bodyMedium)
-                Row(
-                    modifier = Modifier.padding(top = 8.dp),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                ) {
-                    TextButton(onClick = onPersonal) { Text("Personal") }
-                    TextButton(onClick = onBusiness) { Text("Business") }
+                if (!mergeSelectMode) {
+                    Row(
+                        modifier = Modifier.padding(top = 8.dp),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        TextButton(onClick = onPersonal) { Text("Personal") }
+                        TextButton(onClick = onBusiness) { Text("Business") }
+                    }
                 }
             }
+        }
+    }
+
+    if (mergeSelectMode) {
+        cardContent()
+    } else {
+        val state = rememberSwipeToDismissBoxState(
+            confirmValueChange = {
+                if (it == SwipeToDismissBoxValue.EndToStart) {
+                    onDelete()
+                    true
+                } else {
+                    false
+                }
+            },
+        )
+        SwipeToDismissBox(
+            state = state,
+            enableDismissFromStartToEnd = false,
+            backgroundContent = {
+                Text(
+                    "Delete",
+                    color = MaterialTheme.colorScheme.error,
+                    modifier = Modifier.padding(16.dp),
+                )
+            },
+        ) {
+            cardContent()
         }
     }
 }
