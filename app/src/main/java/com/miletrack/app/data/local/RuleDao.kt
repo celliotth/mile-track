@@ -24,4 +24,7 @@ interface RuleDao {
 
     @Delete
     suspend fun delete(rule: RuleEntity)
+
+    @Query("DELETE FROM rules")
+    suspend fun deleteAll()
 }

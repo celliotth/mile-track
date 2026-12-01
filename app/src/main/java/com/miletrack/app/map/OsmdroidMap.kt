@@ -58,6 +58,7 @@ fun OsmdroidMapView(
     onLongPress: ((GeoPoint) -> Unit)? = null,
     onTap: ((GeoPoint) -> Unit)? = null,
     showOfflineHint: Boolean = true,
+    clipMapToRoundedRect: Boolean = true,
 ) {
     val context = LocalContext.current
     val lifecycleOwner = LocalLifecycleOwner.current
@@ -203,13 +204,13 @@ fun OsmdroidMapView(
         }
 
         when {
-            fitPlacesBounds && places.isNotEmpty() -> {
-                val box = placesBoundingBox(places)
-                mapView.post { mapView.zoomToBoundingBox(box, true, 100) }
-            }
             centerOn != null -> {
                 mapView.controller.animateTo(centerOn)
                 mapView.controller.setZoom(zoomLevel.coerceIn(3.0, 20.0))
+            }
+            fitPlacesBounds && places.isNotEmpty() -> {
+                val box = placesBoundingBox(places)
+                mapView.post { mapView.zoomToBoundingBox(box, true, 100) }
             }
             userLocation != null && pin == null && route == null && !fitPlacesBounds -> {
                 mapView.controller.animateTo(userLocation)
@@ -221,9 +222,12 @@ fun OsmdroidMapView(
         onMapReady?.invoke(mapView)
     }
 
-    Box(
-        modifier = modifier.clip(RoundedCornerShape(12.dp)),
-    ) {
+    val boxModifier = if (clipMapToRoundedRect) {
+        modifier.clip(RoundedCornerShape(12.dp))
+    } else {
+        modifier
+    }
+    Box(modifier = boxModifier) {
         AndroidView(
             modifier = Modifier.fillMaxSize(),
             factory = { mapView },

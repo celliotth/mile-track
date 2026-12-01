@@ -1,6 +1,8 @@
 package com.miletrack.app.health
 
 import android.content.Context
+import com.miletrack.app.data.backup.SafTreeStorage
+import com.miletrack.app.data.settings.BackupSettingsRepository
 import com.miletrack.app.data.settings.UserSettingsRepository
 import com.miletrack.app.domain.health.PermissionHealthEvaluator
 import com.miletrack.app.domain.health.PermissionHealthReport
@@ -13,6 +15,8 @@ import kotlinx.coroutines.flow.first
 class PermissionHealthMonitor(
     context: Context,
     private val settingsRepository: UserSettingsRepository,
+    private val backupSettingsRepository: BackupSettingsRepository,
+    private val safTreeStorage: SafTreeStorage,
     private val probe: PermissionHealthProbe = PermissionHealthProbe(context),
 ) {
     private val _report = MutableStateFlow(
@@ -36,7 +40,12 @@ class PermissionHealthMonitor(
 
     suspend fun refresh(): PermissionHealthReport {
         val trackingEnabled = settingsRepository.settings.first().trackingEnabled
-        val snapshot = probe.snapshot(trackingEnabled)
+        val backupCfg = backupSettingsRepository.settings.first()
+        val folderUri = backupCfg.backupFolderUri
+        val snapshot = probe.snapshot(trackingEnabled).copy(
+            backupFolderConfigured = !folderUri.isNullOrBlank(),
+            backupFolderWritable = folderUri?.let { safTreeStorage.treeWritable(it) } ?: true,
+        )
         val report = PermissionHealthEvaluator.evaluate(snapshot)
         _report.value = report
         lastSnapshot = snapshot
@@ -45,7 +54,12 @@ class PermissionHealthMonitor(
 
     suspend fun refreshAndDetectRegression(): List<String> {
         val trackingEnabled = settingsRepository.settings.first().trackingEnabled
-        val snapshot = probe.snapshot(trackingEnabled)
+        val backupCfg = backupSettingsRepository.settings.first()
+        val folderUri = backupCfg.backupFolderUri
+        val snapshot = probe.snapshot(trackingEnabled).copy(
+            backupFolderConfigured = !folderUri.isNullOrBlank(),
+            backupFolderWritable = folderUri?.let { safTreeStorage.treeWritable(it) } ?: true,
+        )
         val regressed = PermissionHealthEvaluator.regressions(lastSnapshot, snapshot)
         val report = PermissionHealthEvaluator.evaluate(snapshot)
         _report.value = report
@@ -54,5 +68,4 @@ class PermissionHealthMonitor(
             report.rows.first { it.id == id }.title
         }
     }
-
 }

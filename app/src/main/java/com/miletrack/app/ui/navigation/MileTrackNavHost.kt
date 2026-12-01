@@ -1,5 +1,6 @@
 package com.miletrack.app.ui.navigation
 
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.BarChart
@@ -35,6 +36,7 @@ fun MileTrackNavHost() {
     val topLevel = setOf(Routes.DRIVES, Routes.SUMMARY, Routes.PLACES, Routes.SETTINGS)
 
     Scaffold(
+        contentWindowInsets = WindowInsets(0, 0, 0, 0),
         bottomBar = {
             if (route in topLevel) {
                 NavigationBar {

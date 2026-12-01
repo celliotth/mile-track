@@ -1,6 +1,7 @@
 package com.miletrack.app.ui.screens
 
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.Button
@@ -40,7 +41,10 @@ fun MonthlySummaryScreen() {
         summary = container.repository.monthSummary(month)
     }
 
-    Scaffold(topBar = { TopAppBar(title = { Text("Monthly summary") }) }) { padding ->
+    Scaffold(
+        contentWindowInsets = WindowInsets(0, 0, 0, 0),
+        topBar = { TopAppBar(title = { Text("Monthly summary") }) },
+    ) { padding ->
         Column(
             modifier = Modifier
                 .fillMaxSize()

@@ -28,6 +28,9 @@ object PermissionHealthFixer {
                 /* handled by caller with settings toggle */
             }
             FixActionKind.START_TRACKING_SERVICE -> DriveTrackingService.start(context)
+            FixActionKind.CHOOSE_BACKUP_FOLDER -> {
+                /* launched from MainActivity */
+            }
             FixActionKind.NONE -> Unit
         }
     }

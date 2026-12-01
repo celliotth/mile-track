@@ -33,4 +33,7 @@ interface DriveDao {
 
     @Query("DELETE FROM drives WHERE id = :id")
     suspend fun deleteById(id: Long)
+
+    @Query("DELETE FROM drives")
+    suspend fun deleteAll()
 }

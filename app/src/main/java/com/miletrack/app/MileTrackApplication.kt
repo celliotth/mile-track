@@ -2,21 +2,40 @@ package com.miletrack.app
 
 import android.app.Application
 import com.miletrack.app.BuildConfig
+import com.miletrack.app.backup.AutoBackupWorker
+import com.miletrack.app.backup.MonthlyReportWorker
 import com.miletrack.app.data.DriveRepository
+import com.miletrack.app.data.backup.BackupManager
+import com.miletrack.app.data.backup.SafTreeStorage
 import com.miletrack.app.data.geocode.AddressSearchService
 import com.miletrack.app.data.geocode.AddressGeocoder
 import com.miletrack.app.data.local.MileTrackDatabase
+import com.miletrack.app.data.settings.BackupSettingsRepository
 import com.miletrack.app.data.settings.UserSettingsRepository
 import com.miletrack.app.health.PermissionHealthMonitor
 import com.miletrack.app.health.PermissionHealthWorker
 import com.miletrack.app.tracking.PermissionHealthAlert
 import com.miletrack.app.tracking.TrackingNotificationHelper
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.launch
 
 class MileTrackApplication : Application() {
+    private val appScope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
+
     val database by lazy { MileTrackDatabase.get(this) }
     val settingsRepository by lazy { UserSettingsRepository(this) }
+    val backupSettingsRepository by lazy { BackupSettingsRepository(this) }
+    val safTreeStorage by lazy { SafTreeStorage(this) }
     val permissionHealthMonitor by lazy {
-        PermissionHealthMonitor(applicationContext, settingsRepository)
+        PermissionHealthMonitor(
+            applicationContext,
+            settingsRepository,
+            backupSettingsRepository,
+            safTreeStorage,
+        )
     }
     val addressSearchService by lazy { AddressSearchService(this) }
     val repository by lazy {
@@ -26,6 +45,18 @@ class MileTrackApplication : Application() {
             database.ruleDao(),
             AddressGeocoder(this),
             settingsRepository,
+        )
+    }
+    val backupManager by lazy {
+        BackupManager(
+            this,
+            database.driveDao(),
+            database.placeDao(),
+            database.ruleDao(),
+            settingsRepository,
+            backupSettingsRepository,
+            safTreeStorage,
+            repository,
         )
     }
 
@@ -40,5 +71,15 @@ class MileTrackApplication : Application() {
         TrackingNotificationHelper.ensureChannels(this)
         PermissionHealthAlert.ensureChannel(this)
         PermissionHealthWorker.schedule(this)
+        MonthlyReportWorker.schedule(this)
+        appScope.launch {
+            val cfg = backupSettingsRepository.settings.first()
+            AutoBackupWorker.reschedule(
+                this@MileTrackApplication,
+                cfg.autoBackupSchedule,
+                cfg.requireCharging,
+                cfg.requireUnmetered,
+            )
+        }
     }
 }

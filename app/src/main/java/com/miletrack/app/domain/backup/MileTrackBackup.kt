@@ -1,0 +1,166 @@
+package com.miletrack.app.domain.backup
+
+import com.miletrack.app.data.local.DriveEntity
+import com.miletrack.app.data.local.PlaceEntity
+import com.miletrack.app.data.local.RuleEntity
+import com.miletrack.app.data.settings.UserSettings
+import org.json.JSONArray
+import org.json.JSONObject
+
+const val BACKUP_SCHEMA_VERSION = 1
+const val BACKUP_FILE_PREFIX = "miletrack-backup-"
+
+enum class AutoBackupSchedule {
+    OFF,
+    DAILY,
+    WEEKLY,
+}
+
+enum class RestoreMode {
+    REPLACE,
+    MERGE,
+}
+
+data class MileTrackBackupFile(
+    val schemaVersion: Int = BACKUP_SCHEMA_VERSION,
+    val exportedAtMillis: Long,
+    val appVersion: String,
+    val drives: List<DriveEntity>,
+    val places: List<PlaceEntity>,
+    val rules: List<RuleEntity>,
+    val settings: UserSettings,
+)
+
+object BackupCodec {
+    fun encode(backup: MileTrackBackupFile): String {
+        val root = JSONObject()
+        root.put("schemaVersion", backup.schemaVersion)
+        root.put("exportedAtMillis", backup.exportedAtMillis)
+        root.put("appVersion", backup.appVersion)
+        root.put("drives", JSONArray(backup.drives.map { driveToJson(it) }))
+        root.put("places", JSONArray(backup.places.map { placeToJson(it) }))
+        root.put("rules", JSONArray(backup.rules.map { ruleToJson(it) }))
+        root.put("settings", settingsToJson(backup.settings))
+        return root.toString(2)
+    }
+
+    fun decode(json: String): MileTrackBackupFile {
+        val root = JSONObject(json)
+        val version = root.getInt("schemaVersion")
+        require(version == BACKUP_SCHEMA_VERSION) { "Unsupported backup schema $version" }
+        val drives = root.getJSONArray("drives").let { arr ->
+            List(arr.length()) { i -> jsonToDrive(arr.getJSONObject(i)) }
+        }
+        val places = root.getJSONArray("places").let { arr ->
+            List(arr.length()) { i -> jsonToPlace(arr.getJSONObject(i)) }
+        }
+        val rules = root.getJSONArray("rules").let { arr ->
+            List(arr.length()) { i -> jsonToRule(arr.getJSONObject(i)) }
+        }
+        return MileTrackBackupFile(
+            schemaVersion = version,
+            exportedAtMillis = root.getLong("exportedAtMillis"),
+            appVersion = root.getString("appVersion"),
+            drives = drives,
+            places = places,
+            rules = rules,
+            settings = jsonToSettings(root.getJSONObject("settings")),
+        )
+    }
+
+    private fun driveToJson(d: DriveEntity) = JSONObject().apply {
+        put("id", d.id)
+        put("startTimeMillis", d.startTimeMillis)
+        put("endTimeMillis", d.endTimeMillis)
+        put("startLatitude", d.startLatitude)
+        put("startLongitude", d.startLongitude)
+        put("endLatitude", d.endLatitude)
+        put("endLongitude", d.endLongitude)
+        put("startAddress", d.startAddress)
+        put("endAddress", d.endAddress)
+        put("distanceMiles", d.distanceMiles)
+        put("category", d.category.name)
+        put("purposeNotes", d.purposeNotes)
+        put("isManual", d.isManual)
+        put("appliedRuleId", d.appliedRuleId ?: JSONObject.NULL)
+    }
+
+    private fun jsonToDrive(o: JSONObject) = DriveEntity(
+        id = o.getLong("id"),
+        startTimeMillis = o.getLong("startTimeMillis"),
+        endTimeMillis = o.getLong("endTimeMillis"),
+        startLatitude = o.getDouble("startLatitude"),
+        startLongitude = o.getDouble("startLongitude"),
+        endLatitude = o.getDouble("endLatitude"),
+        endLongitude = o.getDouble("endLongitude"),
+        startAddress = o.getString("startAddress"),
+        endAddress = o.getString("endAddress"),
+        distanceMiles = o.getDouble("distanceMiles"),
+        category = com.miletrack.app.domain.model.DriveCategory.valueOf(o.getString("category")),
+        purposeNotes = o.optString("purposeNotes", ""),
+        isManual = o.optBoolean("isManual", false),
+        appliedRuleId = if (o.isNull("appliedRuleId")) null else o.getLong("appliedRuleId"),
+    )
+
+    private fun placeToJson(p: PlaceEntity) = JSONObject().apply {
+        put("id", p.id)
+        put("name", p.name)
+        put("formattedAddress", p.formattedAddress)
+        put("latitude", p.latitude)
+        put("longitude", p.longitude)
+        put("radiusMeters", p.radiusMeters)
+    }
+
+    private fun jsonToPlace(o: JSONObject) = PlaceEntity(
+        id = o.getLong("id"),
+        name = o.getString("name"),
+        formattedAddress = o.optString("formattedAddress", ""),
+        latitude = o.getDouble("latitude"),
+        longitude = o.getDouble("longitude"),
+        radiusMeters = o.optDouble("radiusMeters", 200.0),
+    )
+
+    private fun ruleToJson(r: RuleEntity) = JSONObject().apply {
+        put("id", r.id)
+        put("placeId", r.placeId)
+        put("anchor", r.anchor.name)
+        put("category", r.category.name)
+        put("radiusMeters", r.radiusMeters)
+        put("enabled", r.enabled)
+        put("suggested", r.suggested)
+    }
+
+    private fun jsonToRule(o: JSONObject) = RuleEntity(
+        id = o.getLong("id"),
+        placeId = o.getLong("placeId"),
+        anchor = com.miletrack.app.domain.model.RuleAnchor.valueOf(o.getString("anchor")),
+        category = com.miletrack.app.domain.model.DriveCategory.valueOf(o.getString("category")),
+        radiusMeters = o.getDouble("radiusMeters"),
+        enabled = o.optBoolean("enabled", true),
+        suggested = o.optBoolean("suggested", false),
+    )
+
+    private fun settingsToJson(s: UserSettings) = JSONObject().apply {
+        put("useMetric", s.useMetric)
+        put("stopTimeoutMinutes", s.stopTimeoutMinutes)
+        put("mileageRate", s.mileageRate)
+        put("workHoursEnabled", s.workHoursEnabled)
+        put("workHoursStart", s.workHoursStart.toString())
+        put("workHoursEnd", s.workHoursEnd.toString())
+        put("trackingEnabled", s.trackingEnabled)
+        put("themeMode", s.themeMode.name)
+    }
+
+    private fun jsonToSettings(o: JSONObject) = UserSettings(
+        useMetric = o.optBoolean("useMetric", false),
+        stopTimeoutMinutes = o.optInt("stopTimeoutMinutes", 5),
+        mileageRate = o.optDouble("mileageRate", 0.67),
+        workHoursEnabled = o.optBoolean("workHoursEnabled", false),
+        workHoursStart = java.time.LocalTime.parse(o.optString("workHoursStart", "09:00")),
+        workHoursEnd = java.time.LocalTime.parse(o.optString("workHoursEnd", "17:00")),
+        trackingEnabled = o.optBoolean("trackingEnabled", true),
+        themeMode = com.miletrack.app.ui.theme.ThemeMode.valueOf(
+            o.optString("themeMode", com.miletrack.app.ui.theme.ThemeMode.SYSTEM.name),
+        ),
+    )
+}

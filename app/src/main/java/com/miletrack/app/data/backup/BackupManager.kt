@@ -1,0 +1,166 @@
+package com.miletrack.app.data.backup
+
+import android.content.Context
+import com.miletrack.app.BuildConfig
+import com.miletrack.app.data.DriveRepository
+import com.miletrack.app.data.local.DriveDao
+import com.miletrack.app.data.local.PlaceDao
+import com.miletrack.app.data.local.RuleDao
+import com.miletrack.app.data.settings.BackupSettingsRepository
+import com.miletrack.app.data.settings.UserSettingsRepository
+import com.miletrack.app.domain.backup.BACKUP_FILE_PREFIX
+import com.miletrack.app.domain.backup.BACKUPS_SUBFOLDER
+import com.miletrack.app.domain.backup.BackupCodec
+import com.miletrack.app.domain.backup.MileTrackBackupFile
+import com.miletrack.app.domain.backup.RestoreMode
+import kotlinx.coroutines.flow.first
+import java.time.Instant
+import java.time.LocalDate
+import java.time.Year
+import java.time.YearMonth
+import java.time.ZoneId
+import java.time.format.DateTimeFormatter
+
+class BackupManager(
+    private val context: Context,
+    private val driveDao: DriveDao,
+    private val placeDao: PlaceDao,
+    private val ruleDao: RuleDao,
+    private val userSettings: UserSettingsRepository,
+    private val backupSettings: BackupSettingsRepository,
+    private val saf: SafTreeStorage = SafTreeStorage(context),
+    private val repository: DriveRepository,
+    private val reports: ReportExportService = ReportExportService(
+        driveDao,
+        userSettings,
+        repository,
+        saf,
+    ),
+) {
+    private val stampFmt = DateTimeFormatter.ofPattern("yyyy-MM-dd'T'HH-mm-ss'Z'")
+        .withZone(ZoneId.of("UTC"))
+
+    suspend fun exportSnapshot(): MileTrackBackupFile {
+        return MileTrackBackupFile(
+            exportedAtMillis = System.currentTimeMillis(),
+            appVersion = BuildConfig.VERSION_NAME,
+            drives = driveDao.getBetween(0, Long.MAX_VALUE),
+            places = placeDao.getAll(),
+            rules = ruleDao.getAll(),
+            settings = userSettings.settings.first(),
+        )
+    }
+
+    suspend fun backupNow(): Result<String> {
+        val folder = backupSettings.settings.first().backupFolderUri
+            ?: return Result.failure(IllegalStateException("No backup folder chosen"))
+        if (!saf.treeWritable(folder)) {
+            return Result.failure(IllegalStateException("Cannot write to backup folder — re-select in Settings"))
+        }
+        return runCatching {
+            val snapshot = exportSnapshot()
+            val json = BackupCodec.encode(snapshot)
+            val name = "$BACKUP_FILE_PREFIX${stampFmt.format(Instant.now())}.json"
+            check(
+                saf.writeTextFileInSubfolder(
+                    folder,
+                    BACKUPS_SUBFOLDER,
+                    name,
+                    json,
+                    replaceIfExists = false,
+                ),
+            ) { "Write failed" }
+            saf.pruneBackups(folder, 10)
+            backupSettings.recordBackupResult(true, "Backed up $name")
+            name
+        }.onFailure {
+            backupSettings.recordBackupResult(false, it.message ?: "Backup failed")
+        }
+    }
+
+    suspend fun restore(json: String, mode: RestoreMode) {
+        val backup = BackupCodec.decode(json)
+        when (mode) {
+            RestoreMode.REPLACE -> {
+                driveDao.deleteAll()
+                ruleDao.deleteAll()
+                placeDao.deleteAll()
+            }
+            RestoreMode.MERGE -> {}
+        }
+        for (place in backup.places) {
+            placeDao.insert(place.copy(id = if (mode == RestoreMode.MERGE) place.id else 0))
+        }
+        for (rule in backup.rules) {
+            ruleDao.insert(rule.copy(id = if (mode == RestoreMode.MERGE) rule.id else 0))
+        }
+        for (drive in backup.drives) {
+            driveDao.insert(drive.copy(id = if (mode == RestoreMode.MERGE) drive.id else 0))
+        }
+        userSettings.update { backup.settings }
+    }
+
+    suspend fun saveReportCsvToFolder(fromMillis: Long, toMillis: Long, label: String): Result<String> {
+        val folder = requireWritableFolder() ?: return Result.failure(IllegalStateException("No backup folder"))
+        return reports.writeAdHocCsvToReports(folder, fromMillis, toMillis, label)
+    }
+
+    suspend fun saveMonthlySummaryCsv(month: YearMonth = YearMonth.now().minusMonths(1)): Result<String> {
+        val folder = requireWritableFolder() ?: return Result.failure(IllegalStateException("No backup folder"))
+        return reports.writeMonthlyToFolder(folder, month)
+    }
+
+    suspend fun saveYearlySummaryCsv(year: Year = Year.now().minusYears(1)): Result<String> {
+        val folder = requireWritableFolder() ?: return Result.failure(IllegalStateException("No backup folder"))
+        return reports.writeYearlyToFolder(folder, year)
+    }
+
+    /**
+     * Exports each month from the month after [lastAutoReportedYearMonth] through the prior calendar month.
+     */
+    suspend fun runAutoMonthlyReportsWithCatchUp(): Result<Int> {
+        val cfg = backupSettings.settings.first()
+        if (!cfg.autoMonthlyReport) return Result.success(0)
+        val folder = requireWritableFolder()
+            ?: return Result.failure(IllegalStateException("No backup folder"))
+        val priorMonth = YearMonth.from(LocalDate.now().minusMonths(1))
+        val start = cfg.lastAutoReportedYearMonth?.let { YearMonth.parse(it).plusMonths(1) } ?: priorMonth
+        if (start.isAfter(priorMonth)) {
+            return Result.success(0)
+        }
+        var count = 0
+        var month = start
+        while (!month.isAfter(priorMonth)) {
+            reports.writeMonthlyToFolder(folder, month).getOrThrow()
+            count++
+            month = month.plusMonths(1)
+        }
+        backupSettings.update { it.copy(lastAutoReportedYearMonth = priorMonth.toString()) }
+        return Result.success(count)
+    }
+
+    suspend fun runAutoYearlyReportIfNeeded(): Result<String?> {
+        val cfg = backupSettings.settings.first()
+        if (!cfg.autoYearlyReport) return Result.success(null)
+        val folder = requireWritableFolder()
+            ?: return Result.failure(IllegalStateException("No backup folder"))
+        val priorYear = Year.now().minusYears(1)
+        if (cfg.lastAutoYearlyReported != null && cfg.lastAutoYearlyReported >= priorYear.value) {
+            return Result.success(null)
+        }
+        val name = reports.writeYearlyToFolder(folder, priorYear).getOrThrow()
+        backupSettings.update { it.copy(lastAutoYearlyReported = priorYear.value) }
+        return Result.success(name)
+    }
+
+    suspend fun runScheduledReports(): Result<Unit> = runCatching {
+        runAutoMonthlyReportsWithCatchUp().getOrThrow()
+        runAutoYearlyReportIfNeeded().getOrThrow()
+    }
+
+    private suspend fun requireWritableFolder(): String? {
+        val folder = backupSettings.settings.first().backupFolderUri ?: return null
+        if (!saf.treeWritable(folder)) return null
+        return folder
+    }
+}

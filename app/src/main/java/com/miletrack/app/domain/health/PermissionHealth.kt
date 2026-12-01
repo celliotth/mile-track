@@ -9,6 +9,7 @@ enum class HealthCheckId {
     TRACKING_ENABLED,
     TRACKING_SERVICE,
     DEVICE_LOCATION,
+    BACKUP_FOLDER,
 }
 
 enum class FixActionKind {
@@ -19,6 +20,7 @@ enum class FixActionKind {
     REQUEST_RUNTIME_PERMISSIONS,
     ENABLE_TRACKING_IN_APP,
     START_TRACKING_SERVICE,
+    CHOOSE_BACKUP_FOLDER,
     NONE,
 }
 
@@ -33,6 +35,8 @@ data class PermissionHealthSnapshot(
     val trackingServiceRunning: Boolean,
     val deviceLocationEnabled: Boolean,
     val backgroundLocationApplicable: Boolean = true,
+    val backupFolderConfigured: Boolean = false,
+    val backupFolderWritable: Boolean = true,
 )
 
 data class HealthCheckRow(
@@ -154,6 +158,18 @@ object PermissionHealthEvaluator {
                     FixActionKind.OPEN_LOCATION_SETTINGS,
                 ),
             )
+            if (snapshot.backupFolderConfigured) {
+                add(
+                    row(
+                        HealthCheckId.BACKUP_FOLDER,
+                        "Google Drive backup folder",
+                        "Storage access for Backups/ and Reports/ subfolders",
+                        snapshot.backupFolderWritable,
+                        "Re-select",
+                        FixActionKind.CHOOSE_BACKUP_FOLDER,
+                    ),
+                )
+            }
         }
         return PermissionHealthReport(rows)
     }
