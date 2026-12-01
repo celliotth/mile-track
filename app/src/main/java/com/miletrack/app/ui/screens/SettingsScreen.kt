@@ -118,6 +118,13 @@ fun SettingsScreen() {
                 .verticalScroll(rememberScrollState())
                 .padding(horizontal = 16.dp),
         ) {
+            Text(
+                "MileTrack ${com.miletrack.app.BuildConfig.VERSION_NAME} " +
+                    "(build ${com.miletrack.app.BuildConfig.VERSION_CODE})",
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.padding(top = 8.dp, bottom = 4.dp),
+            )
             PermissionHealthChecklist(
                 report = health,
                 onFix = { row -> healthActions.onFix(row) },

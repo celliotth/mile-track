@@ -13,10 +13,8 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.graphics.Color
 import com.miletrack.app.domain.model.DriveCategory
-import com.miletrack.app.ui.theme.MileBusiness
-import com.miletrack.app.ui.theme.MilePersonal
-import com.miletrack.app.ui.theme.MileUnclassified
-import com.miletrack.app.ui.theme.MileVolunteer
+import com.miletrack.app.ui.theme.color
+import com.miletrack.app.ui.theme.lightTextColor
 
 /**
  * Category tag on trip cards. A plain badge rather than a disabled chip, with separate
@@ -25,18 +23,12 @@ import com.miletrack.app.ui.theme.MileVolunteer
 @Composable
 fun CategoryChip(category: DriveCategory, modifier: androidx.compose.ui.Modifier = androidx.compose.ui.Modifier) {
     val dark = MaterialTheme.colorScheme.background.luminance() < 0.5f
-    val textColor = when (category) {
-        DriveCategory.BUSINESS -> if (dark) Color(0xFFA5D6A7) else MileBusiness
-        DriveCategory.PERSONAL -> if (dark) Color(0xFFE1BEE7) else MilePersonal
-        DriveCategory.VOLUNTEER -> if (dark) Color(0xFF80DEEA) else MileVolunteer
-        DriveCategory.UNCLASSIFIED -> if (dark) Color(0xFFE0E0E0) else MileUnclassified
-    }
-    val background = when (category) {
-        DriveCategory.BUSINESS -> MileBusiness
-        DriveCategory.PERSONAL -> MilePersonal
-        DriveCategory.VOLUNTEER -> MileVolunteer
-        DriveCategory.UNCLASSIFIED -> MileUnclassified
-    }.copy(alpha = if (dark) 0.35f else 0.15f)
+    val textColor = if (dark) category.lightTextColor() else category.color().copy(
+        red = category.color().red * 0.6f,
+        green = category.color().green * 0.6f,
+        blue = category.color().blue * 0.6f,
+    )
+    val background = category.color().copy(alpha = if (dark) 0.35f else 0.18f)
     Surface(
         modifier = modifier,
         shape = RoundedCornerShape(8.dp),
