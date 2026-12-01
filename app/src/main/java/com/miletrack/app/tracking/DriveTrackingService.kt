@@ -60,6 +60,7 @@ class DriveTrackingService : Service() {
 
     override fun onCreate() {
         super.onCreate()
+        serviceRunning.set(true)
         fusedClient = LocationServices.getFusedLocationProviderClient(this)
         detectionEngine = DriveDetectionEngine()
         TrackingNotificationHelper.ensureChannels(this)
@@ -92,6 +93,7 @@ class DriveTrackingService : Service() {
     override fun onDestroy() {
         fusedClient.removeLocationUpdates(locationCallback)
         updatesActive = false
+        serviceRunning.set(false)
         super.onDestroy()
     }
 
@@ -158,6 +160,9 @@ class DriveTrackingService : Service() {
     companion object {
         private const val EXTRA_IN_VEHICLE = "in_vehicle"
         private val vehicleHint = AtomicBoolean(false)
+        private val serviceRunning = AtomicBoolean(false)
+
+        fun isRunning(): Boolean = serviceRunning.get()
 
         fun start(context: Context) {
             val intent = Intent(context, DriveTrackingService::class.java)

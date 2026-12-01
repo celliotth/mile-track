@@ -39,6 +39,9 @@ import androidx.compose.ui.unit.dp
 import com.miletrack.app.data.local.DriveEntity
 import com.miletrack.app.domain.model.DriveCategory
 import com.miletrack.app.ui.LocalAppContainer
+import com.miletrack.app.ui.LocalHealthActions
+import com.miletrack.app.ui.components.PermissionHealthBanner
+import com.miletrack.app.ui.health.RefreshPermissionHealthOnResume
 import kotlinx.coroutines.launch
 import java.time.Instant
 import java.time.ZoneId
@@ -50,8 +53,11 @@ fun DriveListScreen(
     onAddManual: () -> Unit,
     onEditDrive: (Long) -> Unit,
     onOpenRules: () -> Unit,
+    onOpenSettings: () -> Unit,
 ) {
     val container = LocalAppContainer.current
+    val health by container.permissionHealthMonitor.report.collectAsState()
+    val healthActions = LocalHealthActions.current
     val drives by container.repository.drives.collectAsState(initial = emptyList())
     val scope = rememberCoroutineScope()
     val dateFmt = DateTimeFormatter.ofPattern("MMM d · HH:mm")
@@ -62,6 +68,8 @@ fun DriveListScreen(
         mergeSelectMode = false
         selectedForMerge = emptySet()
     }
+
+    RefreshPermissionHealthOnResume(container.permissionHealthMonitor)
 
     Scaffold(
         topBar = {
@@ -111,7 +119,12 @@ fun DriveListScreen(
                     .padding(24.dp),
                 verticalArrangement = Arrangement.Center,
             ) {
-                Text("No drives yet", style = MaterialTheme.typography.titleLarge)
+                PermissionHealthBanner(
+                    report = health,
+                    onFix = healthActions.onFixKind,
+                    onOpenSettings = onOpenSettings,
+                )
+                Text("No drives yet", style = MaterialTheme.typography.titleLarge, modifier = Modifier.padding(top = 8.dp))
                 Text(
                     "MileTrack records trips automatically when you drive. " +
                         "Grant background location and disable battery optimization in Settings.",
@@ -124,6 +137,13 @@ fun DriveListScreen(
                     .fillMaxSize()
                     .padding(padding),
             ) {
+                item {
+                    PermissionHealthBanner(
+                        report = health,
+                        onFix = healthActions.onFixKind,
+                        onOpenSettings = onOpenSettings,
+                    )
+                }
                 items(drives, key = { it.id }) { drive ->
                     val selected = selectedForMerge.contains(drive.id)
                     DriveRow(

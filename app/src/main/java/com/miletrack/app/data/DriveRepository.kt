@@ -127,6 +127,8 @@ class DriveRepository(
 
     suspend fun getDrive(id: Long): DriveEntity? = driveDao.getById(id)
 
+    suspend fun savePlace(place: PlaceEntity): Long = placeDao.insert(place)
+
     suspend fun exportCsv(fromMillis: Long, toMillis: Long): String {
         val settings = settingsRepository.settings.first()
         val rows = driveDao.getBetween(fromMillis, toMillis).map {

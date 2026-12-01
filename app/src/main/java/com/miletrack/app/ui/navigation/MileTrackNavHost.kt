@@ -76,6 +76,7 @@ fun MileTrackNavHost() {
                     onAddManual = { navController.navigate(Routes.NEW_DRIVE) },
                     onEditDrive = { navController.navigate(Routes.editDrive(it)) },
                     onOpenRules = { navController.navigate(Routes.RULES) },
+                    onOpenSettings = { navController.navigate(Routes.SETTINGS) },
                 )
             }
             composable(Routes.SUMMARY) { MonthlySummaryScreen() }

@@ -2,6 +2,7 @@ package com.miletrack.app.ui.screens
 
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
@@ -10,13 +11,13 @@ import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ExposedDropdownMenuBox
 import androidx.compose.material3.ExposedDropdownMenuDefaults
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
-import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableDoubleStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -25,7 +26,11 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import com.miletrack.app.data.local.DriveEntity
 import com.miletrack.app.domain.model.DriveCategory
+import com.miletrack.app.map.OsmdroidMapView
+import com.miletrack.app.map.RouteOverlay
 import com.miletrack.app.ui.LocalAppContainer
+import com.miletrack.app.ui.components.MileTrackScaffold
+import com.miletrack.app.ui.places.AddPlaceSheet
 import kotlinx.coroutines.launch
 import java.time.LocalDateTime
 import java.time.ZoneId
@@ -41,10 +46,16 @@ fun DriveEditScreen(driveId: Long?, onDone: () -> Unit) {
     var startAddress by remember { mutableStateOf("") }
     var endAddress by remember { mutableStateOf("") }
     var category by remember { mutableStateOf(DriveCategory.UNCLASSIFIED) }
-  var expanded by remember { mutableStateOf(false) }
+    var expanded by remember { mutableStateOf(false) }
     val dtFmt = DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm")
     var startText by remember { mutableStateOf(dtFmt.format(LocalDateTime.now().minusHours(1))) }
     var endText by remember { mutableStateOf(dtFmt.format(LocalDateTime.now())) }
+    var startLat by remember { mutableDoubleStateOf(0.0) }
+    var startLng by remember { mutableDoubleStateOf(0.0) }
+    var endLat by remember { mutableDoubleStateOf(0.0) }
+    var endLng by remember { mutableDoubleStateOf(0.0) }
+    var showSaveStartPlace by remember { mutableStateOf(false) }
+    var showSaveEndPlace by remember { mutableStateOf(false) }
 
     LaunchedEffect(driveId) {
         if (driveId != null) {
@@ -54,6 +65,10 @@ fun DriveEditScreen(driveId: Long?, onDone: () -> Unit) {
                 startAddress = drive.startAddress
                 endAddress = drive.endAddress
                 category = drive.category
+                startLat = drive.startLatitude
+                startLng = drive.startLongitude
+                endLat = drive.endLatitude
+                endLng = drive.endLongitude
                 startText = dtFmt.format(
                     LocalDateTime.ofInstant(
                         java.time.Instant.ofEpochMilli(drive.startTimeMillis),
@@ -70,20 +85,37 @@ fun DriveEditScreen(driveId: Long?, onDone: () -> Unit) {
         }
     }
 
-    Scaffold(
-        topBar = { TopAppBar(title = { Text(if (driveId == null) "Add drive" else "Edit drive") }) },
-    ) { padding ->
+    val hasRoute = (startLat != 0.0 || startLng != 0.0) && (endLat != 0.0 || endLng != 0.0)
+
+    MileTrackScaffold(title = if (driveId == null) "Add drive" else "Trip detail") { padding ->
         Column(
             modifier = Modifier
                 .padding(padding)
                 .verticalScroll(rememberScrollState())
                 .padding(16.dp),
         ) {
+            if (hasRoute) {
+                OsmdroidMapView(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(200.dp)
+                        .padding(bottom = 12.dp),
+                    route = RouteOverlay(startLat, startLng, endLat, endLng),
+                )
+            }
             OutlinedTextField(miles, { miles = it }, label = { Text("Miles") }, modifier = Modifier.fillMaxWidth())
             OutlinedTextField(startText, { startText = it }, label = { Text("Start (yyyy-MM-dd HH:mm)") }, modifier = Modifier.fillMaxWidth())
             OutlinedTextField(endText, { endText = it }, label = { Text("End (yyyy-MM-dd HH:mm)") }, modifier = Modifier.fillMaxWidth())
             OutlinedTextField(startAddress, { startAddress = it }, label = { Text("Start address") }, modifier = Modifier.fillMaxWidth())
+            if (hasRoute) {
+                OutlinedButton(onClick = { showSaveStartPlace = true }, modifier = Modifier.padding(vertical = 4.dp)) {
+                    Text("Save start as place")
+                }
+            }
             OutlinedTextField(endAddress, { endAddress = it }, label = { Text("End address") }, modifier = Modifier.fillMaxWidth())
+            if (hasRoute) {
+                OutlinedButton(onClick = { showSaveEndPlace = true }) { Text("Save end as place") }
+            }
             OutlinedTextField(notes, { notes = it }, label = { Text("Purpose / notes") }, modifier = Modifier.fillMaxWidth())
             ExposedDropdownMenuBox(expanded = expanded, onExpandedChange = { expanded = !expanded }) {
                 OutlinedTextField(
@@ -117,16 +149,16 @@ fun DriveEditScreen(driveId: Long?, onDone: () -> Unit) {
                             id = driveId ?: 0,
                             startTimeMillis = start,
                             endTimeMillis = end,
-                            startLatitude = 0.0,
-                            startLongitude = 0.0,
-                            endLatitude = 0.0,
-                            endLongitude = 0.0,
+                            startLatitude = startLat,
+                            startLongitude = startLng,
+                            endLatitude = endLat,
+                            endLongitude = endLng,
                             startAddress = startAddress,
                             endAddress = endAddress,
                             distanceMiles = miles.toDoubleOrNull() ?: 0.0,
                             category = category,
                             purposeNotes = notes,
-                            isManual = true,
+                            isManual = driveId == null,
                         )
                         container.repository.upsertManual(entity)
                         onDone()
@@ -136,4 +168,26 @@ fun DriveEditScreen(driveId: Long?, onDone: () -> Unit) {
             ) { Text("Save") }
         }
     }
+
+    AddPlaceSheet(
+        visible = showSaveStartPlace,
+        initialName = suggestPlaceName(startAddress),
+        initialAddress = startAddress,
+        initialLat = if (hasRoute) startLat else null,
+        initialLng = if (hasRoute) startLng else null,
+        onDismiss = { showSaveStartPlace = false },
+        onSaved = { showSaveStartPlace = false },
+    )
+    AddPlaceSheet(
+        visible = showSaveEndPlace,
+        initialName = suggestPlaceName(endAddress),
+        initialAddress = endAddress,
+        initialLat = if (hasRoute) endLat else null,
+        initialLng = if (hasRoute) endLng else null,
+        onDismiss = { showSaveEndPlace = false },
+        onSaved = { showSaveEndPlace = false },
+    )
 }
+
+private fun suggestPlaceName(address: String): String =
+    address.substringBefore(',').ifBlank { "Place" }

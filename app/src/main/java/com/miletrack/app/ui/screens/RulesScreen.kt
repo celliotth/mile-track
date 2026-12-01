@@ -34,6 +34,8 @@ fun RulesScreen(onBack: () -> Unit) {
     val container = LocalAppContainer.current
     val context = androidx.compose.ui.platform.LocalContext.current
     val rules by container.repository.rules.collectAsState(initial = emptyList())
+    val places by container.repository.places.collectAsState(initial = emptyList())
+    val placeById = remember(places) { places.associateBy { it.id } }
     val scope = rememberCoroutineScope()
     var suggestions by remember { mutableStateOf<List<RuleSuggestion>>(emptyList()) }
     val ruleDao = remember(context) {
@@ -59,7 +61,8 @@ fun RulesScreen(onBack: () -> Unit) {
             }
             Text("Suggested rules", style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(top = 8.dp))
             suggestions.forEach { s ->
-                Text("${s.place.name} · ${s.anchor} → ${s.category} (${s.matchingDriveCount} trips)")
+                val address = placeById[s.place.id]?.displayAddress() ?: s.place.name
+                Text("$address · ${s.anchor} → ${s.category} (${s.matchingDriveCount} trips)")
                 Button(onClick = {
                     scope.launch { container.repository.acceptSuggestion(s) }
                 }) { Text("Enable rule") }
@@ -67,7 +70,7 @@ fun RulesScreen(onBack: () -> Unit) {
             Text("Active rules", style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(vertical = 8.dp))
             LazyColumn {
                 items(rules) { rule ->
-                    RuleRow(rule, ruleDao, scope)
+                    RuleRow(rule, placeById[rule.placeId], ruleDao, scope)
                 }
             }
         }
@@ -75,11 +78,17 @@ fun RulesScreen(onBack: () -> Unit) {
 }
 
 @Composable
-private fun RuleRow(rule: RuleEntity, ruleDao: com.miletrack.app.data.local.RuleDao, scope: kotlinx.coroutines.CoroutineScope) {
+private fun RuleRow(
+    rule: RuleEntity,
+    place: com.miletrack.app.data.local.PlaceEntity?,
+    ruleDao: com.miletrack.app.data.local.RuleDao,
+    scope: kotlinx.coroutines.CoroutineScope,
+) {
+    val placeLabel = place?.let { "${it.name} — ${it.displayAddress()}" } ?: "Place #${rule.placeId}"
     Text(
         buildString {
             append(if (rule.suggested) "[Suggested] " else "")
-            append("${rule.anchor} near place #${rule.placeId} → ${rule.category}")
+            append("${rule.anchor} near $placeLabel → ${rule.category}")
             append(if (rule.enabled) " (on)" else " (off)")
         },
         modifier = Modifier.padding(vertical = 6.dp),

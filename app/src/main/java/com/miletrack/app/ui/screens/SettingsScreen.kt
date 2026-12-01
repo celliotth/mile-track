@@ -6,14 +6,11 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.Button
-import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.FilterChip
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
-import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -27,106 +24,124 @@ import androidx.compose.ui.unit.dp
 import com.miletrack.app.data.settings.UserSettings
 import com.miletrack.app.tracking.DriveTrackingService
 import com.miletrack.app.ui.LocalAppContainer
-import com.miletrack.app.ui.MainActivity
+import com.miletrack.app.ui.LocalHealthActions
+import com.miletrack.app.ui.components.PermissionHealthChecklist
+import com.miletrack.app.ui.components.MileTrackScaffold
+import com.miletrack.app.ui.components.SettingsSectionCard
+import com.miletrack.app.ui.components.SettingsSectionHeader
+import com.miletrack.app.ui.health.RefreshPermissionHealthOnResume
+import com.miletrack.app.ui.theme.ThemeMode
 import kotlinx.coroutines.launch
 import java.time.format.DateTimeFormatter
 
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun SettingsScreen() {
     val container = LocalAppContainer.current
+    val health by container.permissionHealthMonitor.report.collectAsState()
     val settings by container.settingsRepository.settings.collectAsState(initial = UserSettings())
+    val healthActions = LocalHealthActions.current
     val scope = rememberCoroutineScope()
     val context = LocalContext.current
-    val activity = context as? MainActivity
     var stopMin by remember(settings.stopTimeoutMinutes) { mutableStateOf(settings.stopTimeoutMinutes.toString()) }
     var rate by remember(settings.mileageRate) { mutableStateOf(settings.mileageRate.toString()) }
     val timeFmt = DateTimeFormatter.ofPattern("HH:mm")
     var workStart by remember(settings.workHoursStart) { mutableStateOf(settings.workHoursStart.format(timeFmt)) }
     var workEnd by remember(settings.workHoursEnd) { mutableStateOf(settings.workHoursEnd.format(timeFmt)) }
 
+    RefreshPermissionHealthOnResume(container.permissionHealthMonitor)
+
     fun persist(transform: (UserSettings) -> UserSettings) {
         scope.launch { container.settingsRepository.update(transform) }
     }
 
-    Scaffold(topBar = { TopAppBar(title = { Text("Settings") }) }) { padding ->
+    MileTrackScaffold(title = "Settings") { padding ->
         Column(
             modifier = Modifier
                 .fillMaxSize()
                 .padding(padding)
                 .verticalScroll(rememberScrollState())
-                .padding(16.dp),
+                .padding(horizontal = 16.dp),
         ) {
-            Text("Permissions & reliability", style = MaterialTheme.typography.titleMedium)
-            Text(
-                "For automatic tracking on Android 10–15:\n" +
-                    "• Location → Allow all the time\n" +
-                    "• Allow notifications\n" +
-                    "• Disable battery optimization for MileTrack\n" +
-                    "• Keep the persistent tracking notification visible while enabled",
-                modifier = Modifier.padding(vertical = 8.dp),
+            PermissionHealthChecklist(
+                report = health,
+                onFix = { row -> healthActions.onFix(row) },
             )
-            Button(onClick = { activity?.openAppSettings() }, modifier = Modifier.fillMaxWidth()) {
-                Text("Open app settings")
-            }
-            Button(
-                onClick = { activity?.requestIgnoreBatteryOptimizations() },
-                modifier = Modifier.fillMaxWidth().padding(top = 8.dp),
-            ) { Text("Request ignore battery optimizations") }
 
-            Text("Tracking", style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(top = 16.dp))
-            RowToggle("Enable background tracking", settings.trackingEnabled) {
-                val enabling = !settings.trackingEnabled
-                persist { s -> s.copy(trackingEnabled = enabling) }
-                if (enabling) DriveTrackingService.start(context)
-            }
-            RowToggle("Use metric units", settings.useMetric) {
-                persist { s -> s.copy(useMetric = !s.useMetric) }
-            }
-
-            OutlinedTextField(
-                value = stopMin,
-                onValueChange = { stopMin = it },
-                label = { Text("Stop timeout (minutes after parking)") },
-                modifier = Modifier.fillMaxWidth().padding(top = 8.dp),
-            )
-            OutlinedTextField(
-                value = rate,
-                onValueChange = { rate = it },
-                label = { Text("IRS mileage rate ($/mi)") },
-                modifier = Modifier.fillMaxWidth(),
-            )
-            RowToggle("Work-hours business rule (premium)", settings.workHoursEnabled) {
-                persist { s -> s.copy(workHoursEnabled = !s.workHoursEnabled) }
-            }
-            OutlinedTextField(workStart, { workStart = it }, label = { Text("Work start (HH:mm)") }, modifier = Modifier.fillMaxWidth())
-            OutlinedTextField(workEnd, { workEnd = it }, label = { Text("Work end (HH:mm)") }, modifier = Modifier.fillMaxWidth())
-
-            Button(
-                onClick = {
-                    scope.launch {
-                        val to = System.currentTimeMillis()
-                        val from = to - 30L * 24 * 60 * 60 * 1000
-                        val csv = container.repository.exportCsv(from, to)
-                        val file = java.io.File(context.cacheDir, "miletrack-last-30-days.csv")
-                        file.writeText(csv)
-                        val uri = androidx.core.content.FileProvider.getUriForFile(
-                            context,
-                            "${context.packageName}.fileprovider",
-                            file,
+            SettingsSectionHeader("Appearance")
+            SettingsSectionCard {
+                Text("Theme", style = MaterialTheme.typography.bodyMedium)
+                androidx.compose.foundation.layout.Row(
+                    modifier = Modifier.padding(top = 8.dp),
+                    horizontalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(8.dp),
+                ) {
+                    ThemeMode.entries.forEach { mode ->
+                        FilterChip(
+                            selected = settings.themeMode == mode,
+                            onClick = { persist { it.copy(themeMode = mode) } },
+                            label = { Text(mode.name.lowercase().replaceFirstChar { c -> c.uppercase() }) },
                         )
-                        val share = android.content.Intent(android.content.Intent.ACTION_SEND).apply {
-                            type = "text/csv"
-                            putExtra(android.content.Intent.EXTRA_STREAM, uri)
-                            addFlags(android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION)
-                        }
-                        context.startActivity(android.content.Intent.createChooser(share, "Export CSV"))
                     }
-                },
-                modifier = Modifier.fillMaxWidth().padding(top = 8.dp),
-            ) { Text("Export last 30 days (CSV)") }
+                }
+            }
 
-            Button(
+            SettingsSectionHeader("Tracking")
+            SettingsSectionCard {
+                RowToggle("Enable background tracking", settings.trackingEnabled) {
+                    val enabling = !settings.trackingEnabled
+                    persist { s -> s.copy(trackingEnabled = enabling) }
+                    if (enabling) DriveTrackingService.start(context)
+                    scope.launch { container.permissionHealthMonitor.refresh() }
+                }
+                RowToggle("Use metric units", settings.useMetric) {
+                    persist { s -> s.copy(useMetric = !s.useMetric) }
+                }
+                OutlinedTextField(
+                    value = stopMin,
+                    onValueChange = { stopMin = it },
+                    label = { Text("Stop timeout (minutes)") },
+                    modifier = Modifier.fillMaxWidth().padding(top = 8.dp),
+                )
+                OutlinedTextField(
+                    value = rate,
+                    onValueChange = { rate = it },
+                    label = { Text("IRS mileage rate ($/mi)") },
+                    modifier = Modifier.fillMaxWidth(),
+                )
+                RowToggle("Work-hours business rule", settings.workHoursEnabled) {
+                    persist { s -> s.copy(workHoursEnabled = !s.workHoursEnabled) }
+                }
+                OutlinedTextField(workStart, { workStart = it }, label = { Text("Work start (HH:mm)") }, modifier = Modifier.fillMaxWidth())
+                OutlinedTextField(workEnd, { workEnd = it }, label = { Text("Work end (HH:mm)") }, modifier = Modifier.fillMaxWidth())
+            }
+
+            SettingsSectionHeader("Export")
+            SettingsSectionCard {
+                androidx.compose.material3.Button(
+                    onClick = {
+                        scope.launch {
+                            val to = System.currentTimeMillis()
+                            val from = to - 30L * 24 * 60 * 60 * 1000
+                            val csv = container.repository.exportCsv(from, to)
+                            val file = java.io.File(context.cacheDir, "miletrack-last-30-days.csv")
+                            file.writeText(csv)
+                            val uri = androidx.core.content.FileProvider.getUriForFile(
+                                context,
+                                "${context.packageName}.fileprovider",
+                                file,
+                            )
+                            val share = android.content.Intent(android.content.Intent.ACTION_SEND).apply {
+                                type = "text/csv"
+                                putExtra(android.content.Intent.EXTRA_STREAM, uri)
+                                addFlags(android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                            }
+                            context.startActivity(android.content.Intent.createChooser(share, "Export CSV"))
+                        }
+                    },
+                    modifier = Modifier.fillMaxWidth(),
+                ) { Text("Export last 30 days (CSV)") }
+            }
+
+            androidx.compose.material3.Button(
                 onClick = {
                     persist { current ->
                         current.copy(
@@ -139,15 +154,8 @@ fun SettingsScreen() {
                         )
                     }
                 },
-                modifier = Modifier.padding(top = 16.dp),
+                modifier = Modifier.padding(vertical = 16.dp),
             ) { Text("Save settings") }
-
-            Text(
-                "Freemium (not billed yet): free = tracking + basic CSV; premium = rules, work-hours, advanced reports. " +
-                    "Premium is ON in this sideload build.",
-                modifier = Modifier.padding(top = 24.dp),
-                style = MaterialTheme.typography.bodySmall,
-            )
         }
     }
 }

@@ -7,7 +7,10 @@ import androidx.room.PrimaryKey
 data class PlaceEntity(
     @PrimaryKey(autoGenerate = true) val id: Long = 0,
     val name: String,
+    val formattedAddress: String = "",
     val latitude: Double,
     val longitude: Double,
-    val radiusMeters: Double = 150.0,
-)
+    val radiusMeters: Double = 200.0,
+) {
+    fun displayAddress(): String = formattedAddress.ifBlank { name }
+}
