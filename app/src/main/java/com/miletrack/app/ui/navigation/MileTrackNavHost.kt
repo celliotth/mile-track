@@ -37,6 +37,14 @@ fun MileTrackNavHost() {
     val route = backStack?.destination?.route
     val topLevel = setOf(Routes.DRIVES, Routes.SUMMARY, Routes.PLACES, Routes.SETTINGS)
 
+    // A notification asking to review unclassified trips: jump to the trip list.
+    val pendingFilter = DriveListFilterState.pendingCategory
+    androidx.compose.runtime.LaunchedEffect(pendingFilter) {
+        if (pendingFilter != null && route != Routes.DRIVES) {
+            navController.navigate(Routes.DRIVES) { launchSingleTop = true }
+        }
+    }
+
     Scaffold(
         contentWindowInsets = WindowInsets(0, 0, 0, 0),
         bottomBar = {

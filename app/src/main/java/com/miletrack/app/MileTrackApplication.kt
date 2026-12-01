@@ -47,6 +47,8 @@ class MileTrackApplication : Application() {
             database.ruleDao(),
             AddressGeocoder(this),
             settingsRepository,
+            database.drivePointDao(),
+            database.odometerDao(),
         )
     }
     val backupManager by lazy {
@@ -74,6 +76,7 @@ class MileTrackApplication : Application() {
         PermissionHealthAlert.ensureChannel(this)
         PermissionHealthWorker.schedule(this)
         MonthlyReportWorker.schedule(this)
+        com.miletrack.app.backup.UnclassifiedReminderWorker.schedule(this)
         appScope.launch {
             AutoBackupWorker.reschedule(this@MileTrackApplication)
         }

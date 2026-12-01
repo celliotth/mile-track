@@ -22,6 +22,16 @@ interface DriveDao {
     )
     suspend fun getBetween(fromMillis: Long, toMillis: Long): List<DriveEntity>
 
+    /** Most recent drive that ended at or before [atOrBeforeMillis]. */
+    @Query("SELECT * FROM drives WHERE endTimeMillis <= :atOrBeforeMillis ORDER BY endTimeMillis DESC LIMIT 1")
+    suspend fun getLatestEndingBefore(atOrBeforeMillis: Long): DriveEntity?
+
+    @Query("SELECT COUNT(*) FROM drives WHERE category = :category")
+    suspend fun countByCategory(category: String): Int
+
+    @Query("SELECT DISTINCT organization FROM drives WHERE organization != '' ORDER BY organization")
+    suspend fun distinctOrganizations(): List<String>
+
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun insert(drive: DriveEntity): Long
 

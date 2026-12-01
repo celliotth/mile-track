@@ -6,6 +6,7 @@ import android.app.NotificationManager
 import android.app.PendingIntent
 import android.content.Context
 import android.content.Intent
+import android.net.Uri
 import android.os.Build
 import android.text.format.DateFormat
 import androidx.core.app.NotificationCompat
@@ -85,17 +86,28 @@ object TrackingNotificationHelper {
         val unit = if (useMetric) "km" else "mi"
         val distance = if (useMetric) miles * 1.60934 else miles
         val mgr = context.getSystemService(NotificationManager::class.java)
-        val personal = actionIntent(context, driveId, DriveCategory.PERSONAL, driveId.toInt() * 2 + 1)
-        val business = actionIntent(context, driveId, DriveCategory.BUSINESS, driveId.toInt() * 2 + 2)
+        val personal = actionIntent(context, driveId, DriveCategory.PERSONAL)
+        val business = actionIntent(context, driveId, DriveCategory.BUSINESS)
+        val volunteer = actionIntent(context, driveId, DriveCategory.VOLUNTEER)
         val notification = NotificationCompat.Builder(context, CHANNEL_DRIVE_COMPLETE)
             .setSmallIcon(R.drawable.ic_notification_car)
             .setContentTitle(context.getString(R.string.drive_complete_title))
             .setContentText(context.getString(R.string.drive_complete_text, distance, unit))
             .addAction(0, context.getString(R.string.action_personal), personal)
             .addAction(0, context.getString(R.string.action_business), business)
+            .addAction(0, context.getString(R.string.action_volunteer), volunteer)
             .setAutoCancel(true)
             .build()
-        mgr.notify((driveId % Int.MAX_VALUE).toInt(), notification)
+        mgr.notify(driveCompleteNotificationId(driveId), notification)
+    }
+
+    /** Stable per-drive notification id; must match what [DriveClassificationReceiver] cancels. */
+    fun driveCompleteNotificationId(driveId: Long): Int = (driveId % Int.MAX_VALUE).toInt()
+
+    /** Clears a drive's "classify this trip" prompt once it has been handled elsewhere (e.g. in-app). */
+    fun dismissDriveComplete(context: Context, driveId: Long) {
+        context.getSystemService(NotificationManager::class.java)
+            ?.cancel(driveCompleteNotificationId(driveId))
     }
 
     private fun baseBuilder(context: Context): NotificationCompat.Builder {
@@ -125,15 +137,18 @@ object TrackingNotificationHelper {
         context: Context,
         driveId: Long,
         category: DriveCategory,
-        requestCode: Int,
     ): PendingIntent {
         val intent = Intent(context, DriveClassificationReceiver::class.java).apply {
+            // A unique data URI per drive+category keeps each button's PendingIntent distinct;
+            // Android ignores extras when matching PendingIntents, so without it a newer drive's
+            // notification could overwrite an older one's buttons.
+            data = Uri.parse("miletrack://classify/$driveId/${category.name}")
             putExtra(DriveClassificationReceiver.EXTRA_DRIVE_ID, driveId)
             putExtra(DriveClassificationReceiver.EXTRA_CATEGORY, category.name)
         }
         return PendingIntent.getBroadcast(
             context,
-            requestCode,
+            0,
             intent,
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
         )

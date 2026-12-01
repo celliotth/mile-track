@@ -57,4 +57,135 @@ class DriveDetectionEngineTest {
         assertNull(engine.onSample(GpsSample(5_000, 37.0002, -122.0, 7.2f, 10f, inVehicle = null)))
         assertEquals(DetectionPhase.DRIVING, engine.phase)
     }
+
+    // ~111 m per 0.001 degree of latitude.
+    private fun fix(t: Long, latStep: Int, speed: Float, accuracy: Float = 8f) =
+        GpsSample(t, 36.0 + latStep * 0.001, -95.9, speed, accuracy, inVehicle = null)
+
+    @Test
+    fun backfillsStartToLastStationaryFixBeforeDetection() {
+        val engine = DriveDetectionEngine(stopTimeoutMillis = 60_000L)
+        engine.onSample(fix(0, 0, 0f)) // parked
+        engine.onSample(fix(20_000, 1, 3f)) // pulling out, slow
+        engine.onSample(fix(40_000, 3, 5f)) // neighborhood street
+        engine.onSample(fix(60_000, 6, 7f)) // first fast fix
+        engine.onSample(fix(65_000, 7, 7.5f)) // second fast fix → detection
+        assertEquals(DetectionPhase.DRIVING, engine.phase)
+        assertEquals(0L, engine.activeStartTimeMillis())
+        val path = engine.activePath()
+        assertEquals(5, path.size)
+        assertEquals(36.0, path.first().latitude, 1e-9)
+        // Distance covers the backfilled stretch (~7 × 111 m ≈ 0.48 mi), not just the last fix.
+        assert(engine.activeDistanceMiles() > 0.45) { "distance ${engine.activeDistanceMiles()}" }
+    }
+
+    @Test
+    fun usesStaleParkedFixAsStartLocationWithEstimatedDepartureTime() {
+        val engine = DriveDetectionEngine(stopTimeoutMillis = 60_000L)
+        engine.onSample(fix(0, 0, 0f)) // parked an hour ago; no fixes since (phone was still)
+        val oneHour = 3_600_000L
+        engine.onSample(fix(oneHour, 5, 7f))
+        engine.onSample(fix(oneHour + 5_000, 6, 7f))
+        assertEquals(DetectionPhase.DRIVING, engine.phase)
+        val start = engine.activeStartTimeMillis()!!
+        // ~555 m at the assumed 8 m/s ≈ 69 s before the first moving fix — not an hour earlier.
+        assert(start in (oneHour - 90_000)..(oneHour - 50_000)) { "start $start" }
+        assertEquals(36.0, engine.activePath().first().latitude, 1e-9)
+    }
+
+    @Test
+    fun ignoresFarAwayStaleAnchor() {
+        val engine = DriveDetectionEngine(stopTimeoutMillis = 60_000L)
+        engine.onSample(fix(0, 0, 0f))
+        val later = 3_600_000L
+        engine.onSample(fix(later, 50, 7f)) // ~5.5 km away: phone moved without fixes, don't trust it
+        engine.onSample(fix(later + 5_000, 51, 7f))
+        assertEquals(later, engine.activeStartTimeMillis())
+    }
+
+    @Test
+    fun completedDriveCarriesPathAndNextDriveStartsWhereLastEnded() {
+        val engine = DriveDetectionEngine(stopTimeoutMillis = 30_000L)
+        var t = 0L
+        engine.onSample(fix(t, 0, 7f)); t += 5_000
+        for (i in 1..10) { engine.onSample(fix(t, i, 7f)); t += 5_000 }
+        engine.onSample(fix(t, 10, 0f)); t += 35_000
+        val completed = engine.onSample(fix(t, 10, 0f))
+        assertNotNull(completed)
+        assert(completed!!.path.size >= 10) { "path ${completed.path.size}" }
+        assertEquals(completed.path.sortedBy { it.timestampMillis }, completed.path)
+
+        // Next drive: no stationary fix seen since (phone was still), so the start comes from the
+        // previous drive's end point.
+        val next = t + 600_000
+        engine.onSample(fix(next, 12, 7f))
+        engine.onSample(fix(next + 5_000, 13, 7f))
+        assertEquals(36.010, engine.activePath().first().latitude, 1e-9)
+    }
+
+    @Test
+    fun inaccurateIdleFixesAreNotUsedForBackfill() {
+        val engine = DriveDetectionEngine(stopTimeoutMillis = 60_000L)
+        engine.onSample(fix(0, 0, 0f, accuracy = 400f)) // cell-tower quality fix
+        engine.onSample(fix(20_000, 2, 7f))
+        engine.onSample(fix(25_000, 3, 7f))
+        assertEquals(20_000L, engine.activeStartTimeMillis())
+    }
+
+    @Test
+    fun endTimeIsWhenTheCarStoppedNotWhenTimeoutFired() {
+        val engine = DriveDetectionEngine(stopTimeoutMillis = 300_000L)
+        var t = 0L
+        for (i in 0..10) { engine.onSample(fix(t, i, 8f)); t += 5_000 }
+        val stoppedAt = t
+        engine.onSample(fix(t, 10, 0f)); t += 310_000
+        val completed = engine.onSample(fix(t, 10, 0f))
+        assertNotNull(completed)
+        assertEquals(stoppedAt, completed!!.endTimeMillis)
+    }
+
+    @Test
+    fun checkTimeoutEndsDriveWhenNoFixesArriveWhileParked() {
+        val engine = DriveDetectionEngine(stopTimeoutMillis = 300_000L)
+        var t = 0L
+        for (i in 0..10) { engine.onSample(fix(t, i, 8f)); t += 5_000 }
+        val lastFix = t - 5_000
+        assertNull(engine.checkTimeout(lastFix + 60_000))
+        val completed = engine.checkTimeout(lastFix + 301_000)
+        assertNotNull(completed)
+        assertEquals(lastFix, completed!!.endTimeMillis)
+        assertEquals(DetectionPhase.IDLE, engine.phase)
+    }
+
+    @Test
+    fun snapshotRestoreResumesDriveWithSameDistanceAndPath() {
+        val engine = DriveDetectionEngine(stopTimeoutMillis = 300_000L)
+        var t = 0L
+        for (i in 0..6) { engine.onSample(fix(t, i, 8f)); t += 5_000 }
+        val snap = engine.snapshot()!!
+
+        val revived = DriveDetectionEngine(stopTimeoutMillis = 300_000L)
+        revived.restore(snap)
+        assertEquals(DetectionPhase.DRIVING, revived.phase)
+        assertEquals(engine.activeDistanceMiles(), revived.activeDistanceMiles(), 1e-9)
+        assertEquals(engine.activePath(), revived.activePath())
+
+        for (i in 7..12) { revived.onSample(fix(t, i, 8f)); t += 5_000 }
+        revived.onSample(fix(t, 12, 0f)); t += 301_000
+        val completed = revived.onSample(fix(t, 12, 0f))
+        assertNotNull(completed)
+        assertEquals(0L, completed!!.startTimeMillis)
+        assert(completed.distanceMiles > 0.8) { "distance ${completed.distanceMiles}" } // ~12 × 111 m
+    }
+
+    @Test
+    fun forceCompleteAtLastFixEndsImmediately() {
+        val engine = DriveDetectionEngine(stopTimeoutMillis = 300_000L)
+        var t = 0L
+        for (i in 0..10) { engine.onSample(fix(t, i, 8f)); t += 5_000 }
+        val completed = engine.forceCompleteAtLastFix(t + 2_000)
+        assertNotNull(completed)
+        assertEquals(t + 2_000, completed!!.endTimeMillis)
+        assertNull(engine.snapshot())
+    }
 }

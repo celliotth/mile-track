@@ -8,6 +8,7 @@ import androidx.datastore.preferences.core.doublePreferencesKey
 import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.intPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
+import androidx.datastore.preferences.core.stringSetPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.first
@@ -27,6 +28,13 @@ data class UserSettings(
     val workHoursEnd: LocalTime = LocalTime.of(17, 0),
     val trackingEnabled: Boolean = true,
     val themeMode: ThemeMode = ThemeMode.SYSTEM,
+    /** Use the IRS business rate in effect on each trip's date instead of [mileageRate]. */
+    val useIrsRates: Boolean = true,
+    /** Bluetooth MAC addresses of the user's car(s); connecting starts a trip, disconnecting ends it. */
+    val carBluetoothAddresses: Set<String> = emptySet(),
+    /** Join a new trip onto the previous one if the stop between them was shorter than this. 0 = off. */
+    val joinStopsMinutes: Int = 10,
+    val weeklyReminderEnabled: Boolean = true,
 )
 
 class UserSettingsRepository(private val context: Context) {
@@ -42,6 +50,10 @@ class UserSettingsRepository(private val context: Context) {
             workHoursEnd = parseTime(prefs[Keys.WORK_HOURS_END], LocalTime.of(17, 0)),
             trackingEnabled = prefs[Keys.TRACKING_ENABLED] ?: true,
             themeMode = parseTheme(prefs[Keys.THEME_MODE]),
+            useIrsRates = prefs[Keys.USE_IRS_RATES] ?: true,
+            carBluetoothAddresses = prefs[Keys.CAR_BT_ADDRESSES] ?: emptySet(),
+            joinStopsMinutes = prefs[Keys.JOIN_STOPS_MIN] ?: 10,
+            weeklyReminderEnabled = prefs[Keys.WEEKLY_REMINDER] ?: true,
         )
     }
 
@@ -57,6 +69,10 @@ class UserSettingsRepository(private val context: Context) {
             prefs[Keys.WORK_HOURS_END] = next.workHoursEnd.format(timeFmt)
             prefs[Keys.TRACKING_ENABLED] = next.trackingEnabled
             prefs[Keys.THEME_MODE] = next.themeMode.name
+            prefs[Keys.USE_IRS_RATES] = next.useIrsRates
+            prefs[Keys.CAR_BT_ADDRESSES] = next.carBluetoothAddresses
+            prefs[Keys.JOIN_STOPS_MIN] = next.joinStopsMinutes
+            prefs[Keys.WEEKLY_REMINDER] = next.weeklyReminderEnabled
         }
     }
 
@@ -77,5 +93,9 @@ class UserSettingsRepository(private val context: Context) {
         val WORK_HOURS_END = stringPreferencesKey("work_hours_end")
         val TRACKING_ENABLED = booleanPreferencesKey("tracking_enabled")
         val THEME_MODE = stringPreferencesKey("theme_mode")
+        val USE_IRS_RATES = booleanPreferencesKey("use_irs_rates")
+        val CAR_BT_ADDRESSES = stringSetPreferencesKey("car_bt_addresses")
+        val JOIN_STOPS_MIN = intPreferencesKey("join_stops_min")
+        val WEEKLY_REMINDER = booleanPreferencesKey("weekly_reminder")
     }
 }

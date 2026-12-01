@@ -38,4 +38,21 @@ class DashboardAggregatorTest {
         distanceMiles = miles,
         category = category,
     )
+
+    @Test
+    fun volunteerMilesTrackedSeparatelyFromBusinessDeduction() {
+        val zone = ZoneId.of("UTC")
+        val period = PeriodRangeCalculator.period(SummaryPeriodKind.MONTH, LocalDate.of(2026, 11, 1), zone)
+        val drives = listOf(
+            drive(1000, 2.0, DriveCategory.BUSINESS),
+            drive(2000, 5.0, DriveCategory.VOLUNTEER),
+        )
+        val data = DashboardAggregator.aggregate(period, drives, emptyList(), 0.67)
+        assertEquals(7.0, data.totals.totalMiles, 0.001)
+        assertEquals(5.0, data.totals.volunteerMiles, 0.001)
+        assertEquals(1.34, data.totals.deductionEstimate, 0.001)
+        assertEquals(0.70, data.totals.volunteerDeductionEstimate, 0.001)
+        assertEquals(5.0, data.categorySlices.single { it.category == DriveCategory.VOLUNTEER }.miles, 0.001)
+        assertEquals(7.0, data.bars.sumOf { it.totalMiles }, 0.001)
+    }
 }

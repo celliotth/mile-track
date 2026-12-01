@@ -21,4 +21,19 @@ class CsvExporterTest {
         assertEquals(8.75, result.businessDeductionEstimate, 0.001)
         assertTrue(result.csv.contains("Business deduction estimate"))
     }
+
+    @Test
+    fun volunteerMilesUseIrsCharitableRate() {
+        val result = CsvExporter(mileageRatePerMile = 0.725).export(
+            listOf(
+                CsvDriveRow(1_700_000_000_000, 1_700_000_360_000, "Home", "Scout hall", 10.0, DriveCategory.VOLUNTEER, "Troop meeting"),
+                CsvDriveRow(1_700_001_000_000, 1_700_001_200_000, "Home", "Client", 4.0, DriveCategory.BUSINESS, ""),
+            ),
+        )
+        assertEquals(10.0, result.totalVolunteerMiles, 0.001)
+        assertEquals(1.40, result.volunteerDeductionEstimate, 0.001)
+        assertEquals(2.90, result.businessDeductionEstimate, 0.001) // volunteer miles not at business rate
+        assertTrue(result.csv.contains(",Volunteer,,Troop meeting"))
+        assertTrue(result.csv.contains("Volunteer miles,10.00"))
+    }
 }

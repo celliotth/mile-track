@@ -33,11 +33,9 @@ fun TimePickerField(
     val context = LocalContext.current
     var showDialog by remember { mutableStateOf(false) }
     val display = remember(time) { AndroidMileTrackTimeFormat.formatLocalTime(context, time) }
-    Box(
-        modifier = modifier
-            .fillMaxWidth()
-            .clickable(enabled = enabled) { showDialog = true },
-    ) {
+    // The text field consumes taps itself (even read-only), so a clickable on the parent never
+    // fires. A transparent overlay on top of the field catches the tap instead.
+    Box(modifier = modifier.fillMaxWidth()) {
         OutlinedTextField(
             value = display,
             onValueChange = {},
@@ -45,6 +43,11 @@ fun TimePickerField(
             enabled = enabled,
             label = { Text(label) },
             modifier = Modifier.fillMaxWidth(),
+        )
+        Box(
+            modifier = Modifier
+                .matchParentSize()
+                .clickable(enabled = enabled) { showDialog = true },
         )
     }
 

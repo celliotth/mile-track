@@ -49,6 +49,7 @@ import com.miletrack.app.ui.components.MilesBadge
 import com.miletrack.app.ui.LocalHealthActions
 import com.miletrack.app.ui.components.PermissionHealthBanner
 import com.miletrack.app.tracking.ActiveDriveMonitor
+import com.miletrack.app.tracking.TrackingNotificationHelper
 import com.miletrack.app.ui.health.RefreshPermissionHealthOnResume
 import com.miletrack.app.ui.navigation.DriveListFilterState
 import androidx.compose.runtime.LaunchedEffect
@@ -72,11 +73,12 @@ fun DriveListScreen(
     val drives by container.repository.drives.collectAsState(initial = emptyList())
     val activeDrive by ActiveDriveMonitor.active.collectAsState()
     val scope = rememberCoroutineScope()
+    val appContext = LocalContext.current.applicationContext
     var mergeSelectMode by remember { mutableStateOf(false) }
     var selectedForMerge by remember { mutableStateOf(setOf<Long>()) }
     var categoryFilter by remember { mutableStateOf<DriveCategory?>(null) }
 
-    LaunchedEffect(Unit) {
+    LaunchedEffect(DriveListFilterState.pendingCategory) {
         DriveListFilterState.pendingCategory?.let {
             categoryFilter = it
             DriveListFilterState.pendingCategory = null
@@ -205,12 +207,21 @@ fun DriveListScreen(
                             }
                         },
                         onBusiness = {
+                            TrackingNotificationHelper.dismissDriveComplete(appContext, drive.id)
                             scope.launch { container.repository.updateCategory(drive.id, DriveCategory.BUSINESS) }
                         },
                         onPersonal = {
+                            TrackingNotificationHelper.dismissDriveComplete(appContext, drive.id)
                             scope.launch { container.repository.updateCategory(drive.id, DriveCategory.PERSONAL) }
                         },
-                        onDelete = { scope.launch { container.repository.deleteDrive(drive.id) } },
+                        onVolunteer = {
+                            TrackingNotificationHelper.dismissDriveComplete(appContext, drive.id)
+                            scope.launch { container.repository.updateCategory(drive.id, DriveCategory.VOLUNTEER) }
+                        },
+                        onDelete = {
+                            TrackingNotificationHelper.dismissDriveComplete(appContext, drive.id)
+                            scope.launch { container.repository.deleteDrive(drive.id) }
+                        },
                         onOpen = { onEditDrive(drive.id) },
                     )
                 }
@@ -250,6 +261,7 @@ private fun DriveRow(
     onToggleSelect: () -> Unit,
     onBusiness: () -> Unit,
     onPersonal: () -> Unit,
+    onVolunteer: () -> Unit,
     onDelete: () -> Unit,
     onOpen: () -> Unit,
 ) {
@@ -302,6 +314,13 @@ private fun DriveRow(
                 )
                 Text(drive.startAddress, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.padding(top = 4.dp))
                 Text("→ ${drive.endAddress}", style = MaterialTheme.typography.bodyMedium)
+                if (drive.organization.isNotBlank()) {
+                    Text(
+                        drive.organization,
+                        style = MaterialTheme.typography.labelMedium,
+                        color = MaterialTheme.colorScheme.primary,
+                    )
+                }
                 if (!mergeSelectMode) {
                     Row(
                         modifier = Modifier.padding(top = 8.dp),
@@ -309,6 +328,7 @@ private fun DriveRow(
                     ) {
                         TextButton(onClick = onPersonal) { Text("Personal") }
                         TextButton(onClick = onBusiness) { Text("Business") }
+                        TextButton(onClick = onVolunteer) { Text("Volunteer") }
                     }
                 }
             }

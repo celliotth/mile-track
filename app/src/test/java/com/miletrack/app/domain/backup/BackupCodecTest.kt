@@ -57,4 +57,46 @@ class BackupCodecTest {
         assertEquals(backup.settings.themeMode, decoded.settings.themeMode)
         assertEquals(backup.settings.mileageRate, decoded.settings.mileageRate, 0.001)
     }
+
+    @Test
+    fun roundTripPreservesRoutesOdometerAndOrganization() {
+        val drive = DriveEntity(
+            id = 7,
+            startTimeMillis = 1000,
+            endTimeMillis = 2000,
+            startLatitude = 1.0,
+            startLongitude = 2.0,
+            endLatitude = 3.0,
+            endLongitude = 4.0,
+            startAddress = "A",
+            endAddress = "B",
+            distanceMiles = 3.0,
+            category = DriveCategory.VOLUNTEER,
+            organization = "Troop 123",
+        )
+        val backup = MileTrackBackupFile(
+            exportedAtMillis = 1,
+            appVersion = "test",
+            drives = listOf(drive),
+            places = listOf(PlaceEntity(2, "Scout hall", "1 Main", 40.0, -75.0, 150.0, organization = "Troop 123")),
+            rules = emptyList(),
+            settings = UserSettings(useIrsRates = false, joinStopsMinutes = 7, carBluetoothAddresses = setOf("AA:BB")),
+            routePoints = listOf(
+                com.miletrack.app.data.local.DrivePointEntity(driveId = 7, timestampMillis = 1000, latitude = 1.0, longitude = 2.0),
+                com.miletrack.app.data.local.DrivePointEntity(driveId = 7, timestampMillis = 1500, latitude = 2.0, longitude = 3.0),
+            ),
+            odometerReadings = listOf(
+                com.miletrack.app.data.local.OdometerReadingEntity(timestampMillis = 5, reading = 41_234.0, note = "Jan 1"),
+            ),
+        )
+        val decoded = BackupCodec.decode(BackupCodec.encode(backup))
+        assertEquals(listOf(drive), decoded.drives)
+        assertEquals("Troop 123", decoded.places.single().organization)
+        assertEquals(backup.routePoints, decoded.routePoints)
+        assertEquals(backup.odometerReadings, decoded.odometerReadings)
+        assertEquals(false, decoded.settings.useIrsRates)
+        assertEquals(7, decoded.settings.joinStopsMinutes)
+        // Car Bluetooth pairing is per-phone and must not travel in backups.
+        assertEquals(emptySet<String>(), decoded.settings.carBluetoothAddresses)
+    }
 }

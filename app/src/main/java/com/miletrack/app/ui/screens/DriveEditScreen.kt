@@ -1,6 +1,9 @@
 package com.miletrack.app.ui.screens
 
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
@@ -13,6 +16,7 @@ import androidx.compose.material3.ExposedDropdownMenuBox
 import androidx.compose.material3.ExposedDropdownMenuDefaults
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.SuggestionChip
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -23,11 +27,13 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import com.miletrack.app.data.local.DriveEntity
 import com.miletrack.app.domain.model.DriveCategory
 import com.miletrack.app.map.OsmdroidMapView
 import com.miletrack.app.map.RouteOverlay
+import com.miletrack.app.tracking.TrackingNotificationHelper
 import com.miletrack.app.ui.LocalAppContainer
 import com.miletrack.app.ui.components.DateTimePickerField
 import com.miletrack.app.ui.components.MileTrackScaffold
@@ -35,6 +41,8 @@ import com.miletrack.app.domain.time.SystemTimeZone
 import com.miletrack.app.ui.places.AddPlaceSheet
 import kotlinx.coroutines.launch
 import java.time.LocalDateTime
+import java.util.Locale
+import org.osmdroid.util.GeoPoint
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -43,6 +51,8 @@ fun DriveEditScreen(driveId: Long?, onDone: () -> Unit) {
     val scope = rememberCoroutineScope()
     var miles by remember { mutableStateOf("0") }
     var notes by remember { mutableStateOf("") }
+    var organization by remember { mutableStateOf("") }
+    var knownOrganizations by remember { mutableStateOf<List<String>>(emptyList()) }
     var startAddress by remember { mutableStateOf("") }
     var endAddress by remember { mutableStateOf("") }
     var category by remember { mutableStateOf(DriveCategory.UNCLASSIFIED) }
@@ -56,12 +66,22 @@ fun DriveEditScreen(driveId: Long?, onDone: () -> Unit) {
     var endLng by remember { mutableDoubleStateOf(0.0) }
     var showSaveStartPlace by remember { mutableStateOf(false) }
     var showSaveEndPlace by remember { mutableStateOf(false) }
+    var routePath by remember { mutableStateOf<List<GeoPoint>>(emptyList()) }
+    // Exact stored distance, so opening and saving a trip without touching Miles doesn't round it.
+    var originalMiles by remember { mutableStateOf<Double?>(null) }
+    val appContext = LocalContext.current.applicationContext
+
+    LaunchedEffect(Unit) {
+        knownOrganizations = container.repository.distinctOrganizations()
+    }
 
     LaunchedEffect(driveId) {
         if (driveId != null) {
             container.repository.getDrive(driveId)?.let { drive ->
-                miles = drive.distanceMiles.toString()
+                miles = formatMiles(drive.distanceMiles)
+                originalMiles = drive.distanceMiles
                 notes = drive.purposeNotes
+                organization = drive.organization
                 startAddress = drive.startAddress
                 endAddress = drive.endAddress
                 category = drive.category
@@ -78,6 +98,7 @@ fun DriveEditScreen(driveId: Long?, onDone: () -> Unit) {
                     zone,
                 )
             }
+            routePath = container.repository.getRoute(driveId).map { GeoPoint(it.latitude, it.longitude) }
         }
     }
 
@@ -96,7 +117,7 @@ fun DriveEditScreen(driveId: Long?, onDone: () -> Unit) {
                         .fillMaxWidth()
                         .height(200.dp)
                         .padding(bottom = 12.dp),
-                    route = RouteOverlay(startLat, startLng, endLat, endLng),
+                    route = RouteOverlay(startLat, startLng, endLat, endLng, routePath),
                 )
             }
             OutlinedTextField(miles, { miles = it }, label = { Text("Miles") }, modifier = Modifier.fillMaxWidth())
@@ -125,9 +146,29 @@ fun DriveEditScreen(driveId: Long?, onDone: () -> Unit) {
                 OutlinedButton(onClick = { showSaveEndPlace = true }) { Text("Save end as place") }
             }
             OutlinedTextField(notes, { notes = it }, label = { Text("Purpose / notes") }, modifier = Modifier.fillMaxWidth())
+            OutlinedTextField(
+                organization,
+                { organization = it },
+                label = { Text("Organization / client") },
+                singleLine = true,
+                modifier = Modifier.fillMaxWidth(),
+            )
+            val orgSuggestions = knownOrganizations
+                .filter { it != organization && it.contains(organization.trim(), ignoreCase = true) }
+                .take(4)
+            if (orgSuggestions.isNotEmpty()) {
+                Row(
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    modifier = Modifier.horizontalScroll(rememberScrollState()),
+                ) {
+                    orgSuggestions.forEach { suggestion ->
+                        SuggestionChip(onClick = { organization = suggestion }, label = { Text(suggestion) })
+                    }
+                }
+            }
             ExposedDropdownMenuBox(expanded = expanded, onExpandedChange = { expanded = !expanded }) {
                 OutlinedTextField(
-                    value = category.name,
+                    value = category.label,
                     onValueChange = {},
                     readOnly = true,
                     label = { Text("Category") },
@@ -139,7 +180,7 @@ fun DriveEditScreen(driveId: Long?, onDone: () -> Unit) {
                 ExposedDropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }) {
                     DriveCategory.entries.forEach {
                         DropdownMenuItem(
-                            text = { Text(it.name) },
+                            text = { Text(it.label) },
                             onClick = {
                                 category = it
                                 expanded = false
@@ -163,12 +204,19 @@ fun DriveEditScreen(driveId: Long?, onDone: () -> Unit) {
                             endLongitude = endLng,
                             startAddress = startAddress,
                             endAddress = endAddress,
-                            distanceMiles = miles.toDoubleOrNull() ?: 0.0,
+                            distanceMiles = originalMiles
+                                ?.takeIf { miles == formatMiles(it) }
+                                ?: miles.toDoubleOrNull()
+                                ?: 0.0,
                             category = category,
                             purposeNotes = notes,
+                            organization = organization.trim(),
                             isManual = driveId == null,
                         )
                         container.repository.upsertManual(entity)
+                        if (driveId != null && category != DriveCategory.UNCLASSIFIED) {
+                            TrackingNotificationHelper.dismissDriveComplete(appContext, driveId)
+                        }
                         onDone()
                     }
                 },
@@ -199,3 +247,6 @@ fun DriveEditScreen(driveId: Long?, onDone: () -> Unit) {
 
 private fun suggestPlaceName(address: String): String =
     address.substringBefore(',').ifBlank { "Place" }
+
+/** One decimal place, like the odometer — 5.575124501209343 → "5.6". */
+private fun formatMiles(miles: Double): String = String.format(Locale.US, "%.1f", miles)

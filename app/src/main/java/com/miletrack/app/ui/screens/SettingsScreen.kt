@@ -73,6 +73,7 @@ fun SettingsScreen() {
     var statusNote by remember { mutableStateOf<String?>(null) }
     var stopMin by remember(settings.stopTimeoutMinutes) { mutableStateOf(settings.stopTimeoutMinutes.toString()) }
     var rate by remember(settings.mileageRate) { mutableStateOf(settings.mileageRate.toString()) }
+    var joinMin by remember(settings.joinStopsMinutes) { mutableStateOf(settings.joinStopsMinutes.toString()) }
     var tzRefresh by remember { mutableIntStateOf(0) }
     DisposableEffect(context) {
         val filter = IntentFilter().apply {
@@ -169,10 +170,24 @@ fun SettingsScreen() {
                     modifier = Modifier.fillMaxWidth().padding(top = 8.dp),
                 )
                 OutlinedTextField(
+                    value = joinMin,
+                    onValueChange = { joinMin = it },
+                    label = { Text("Join trips after stops shorter than (minutes, 0 = off)") },
+                    modifier = Modifier.fillMaxWidth(),
+                )
+                com.miletrack.app.ui.settings.IrsRateRow(settings) { transform -> persist(transform) }
+                OutlinedTextField(
                     value = rate,
                     onValueChange = { rate = it },
-                    label = { Text("IRS mileage rate ($/mi)") },
+                    label = { Text("Custom business rate ($/mi)") },
+                    enabled = !settings.useIrsRates,
                     modifier = Modifier.fillMaxWidth(),
+                )
+                SettingSwitchRow(
+                    title = "Weekly reminder",
+                    subtitle = "Sunday evening nudge if any trips are unclassified",
+                    checked = settings.weeklyReminderEnabled,
+                    onCheckedChange = { on -> persist { s -> s.copy(weeklyReminderEnabled = on) } },
                 )
                 Text(
                     "Time zone: $timeZoneLabel",
@@ -220,6 +235,8 @@ fun SettingsScreen() {
                     modifier = Modifier.fillMaxWidth(),
                 )
             }
+
+            com.miletrack.app.ui.settings.CarBluetoothSection(settings) { transform -> persist(transform) }
 
             SettingsSectionHeader("Backup & reports (Google Drive)")
             SettingsSectionCard {
@@ -394,12 +411,16 @@ fun SettingsScreen() {
                 ) { Text("Save last 30 days to Monthly folder") }
             }
 
+            com.miletrack.app.ui.settings.OdometerSection()
+            com.miletrack.app.ui.settings.CombinedReportSection()
+
             androidx.compose.material3.Button(
                 onClick = {
                     persist { current ->
                         current.copy(
                             stopTimeoutMinutes = stopMin.toIntOrNull() ?: current.stopTimeoutMinutes,
                             mileageRate = rate.toDoubleOrNull() ?: current.mileageRate,
+                            joinStopsMinutes = joinMin.toIntOrNull()?.coerceIn(0, 120) ?: current.joinStopsMinutes,
                         )
                     }
                 },

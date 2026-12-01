@@ -7,6 +7,7 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -215,11 +216,19 @@ private fun KpiGrid(
             KpiCard("Business", fmt(data.totals.businessMiles), null, Modifier.weight(1f))
         }
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            KpiCard("Deduction", "$%.2f".format(data.totals.deductionEstimate), null, Modifier.weight(1f))
+            KpiCard("Deduction", "$%.2f".format(data.totals.deductionEstimate), "business", Modifier.weight(1f))
             KpiCard("Drives", "${data.totals.driveCount}", null, Modifier.weight(1f))
         }
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            KpiCard(
+                "Volunteer",
+                fmt(data.totals.volunteerMiles),
+                "$%.2f charitable".format(data.totals.volunteerDeductionEstimate),
+                Modifier.weight(1f),
+            )
             KpiCard("Personal", fmt(data.totals.personalMiles), null, Modifier.weight(1f))
+        }
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             KpiCard(
                 "Unclassified",
                 fmt(data.totals.unclassifiedMiles),
@@ -228,6 +237,7 @@ private fun KpiGrid(
                     .weight(1f)
                     .clickable(onClick = onUnclassified),
             )
+            Spacer(Modifier.weight(1f))
         }
     }
 }
@@ -252,22 +262,26 @@ private fun MilesBarChart(data: DashboardData) {
             Text("Miles by period", style = MaterialTheme.typography.titleMedium)
             val bars = data.bars.take(12)
             if (bars.isNotEmpty()) {
-            val maxMiles = bars.maxOf { it.businessMiles + it.personalMiles + it.unclassifiedMiles }.coerceAtLeast(0.1)
+            val maxMiles = bars.maxOf { it.totalMiles }.coerceAtLeast(0.1)
             Canvas(Modifier.fillMaxWidth().height(160.dp).padding(top = 8.dp)) {
                 val barWidth = size.width / bars.size.coerceAtLeast(1)
                 bars.forEachIndexed { i, bar ->
-                    val total = bar.businessMiles + bar.personalMiles + bar.unclassifiedMiles
+                    val total = bar.totalMiles
+                    if (total <= 0.0) return@forEachIndexed
                     val height = (total / maxMiles * size.height).toFloat()
                     val left = i * barWidth + barWidth * 0.15f
                     val w = barWidth * 0.7f
                     val businessH = height * (bar.businessMiles / total).toFloat()
                     val personalH = height * (bar.personalMiles / total).toFloat()
-                    val unclassifiedH = height - businessH - personalH
+                    val volunteerH = height * (bar.volunteerMiles / total).toFloat()
+                    val unclassifiedH = height - businessH - personalH - volunteerH
                     var top = size.height - height
                     drawRect(Color(0xFF1565C0), Offset(left, top), Size(w, businessH))
                     top += businessH
                     drawRect(Color(0xFF43A047), Offset(left, top), Size(w, personalH))
                     top += personalH
+                    drawRect(VOLUNTEER_CHART_COLOR, Offset(left, top), Size(w, volunteerH))
+                    top += volunteerH
                     drawRect(Color(0xFFFF8F00), Offset(left, top), Size(w, unclassifiedH))
                 }
             }
@@ -280,7 +294,7 @@ private fun MilesBarChart(data: DashboardData) {
 private fun CategoryDonut(data: DashboardData) {
     Card {
         Column(Modifier.padding(12.dp)) {
-            Text("Business / personal / unclassified", style = MaterialTheme.typography.titleMedium)
+            Text("Business / personal / volunteer / unclassified", style = MaterialTheme.typography.titleMedium)
             val slices = data.categorySlices
             if (slices.isNotEmpty()) {
             val total = slices.sumOf { it.miles }.coerceAtLeast(0.01)
@@ -289,6 +303,7 @@ private fun CategoryDonut(data: DashboardData) {
                 val colors = mapOf(
                     DriveCategory.BUSINESS to Color(0xFF1565C0),
                     DriveCategory.PERSONAL to Color(0xFF43A047),
+                    DriveCategory.VOLUNTEER to VOLUNTEER_CHART_COLOR,
                     DriveCategory.UNCLASSIFIED to Color(0xFFFF8F00),
                 )
                 slices.forEach { slice ->
@@ -343,3 +358,5 @@ private fun shareFile(context: android.content.Context, file: File, title: Strin
     }
     context.startActivity(Intent.createChooser(share, title))
 }
+
+private val VOLUNTEER_CHART_COLOR = Color(0xFF00838F)

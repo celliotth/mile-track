@@ -53,6 +53,8 @@ class BackupManager(
             places = placeDao.getAll(),
             rules = ruleDao.getAll(),
             settings = userSettings.settings.first(),
+            routePoints = repository.allRoutePoints(),
+            odometerReadings = repository.allOdometerReadings(),
         )
     }
 
@@ -94,6 +96,7 @@ class BackupManager(
         val backup = BackupCodec.decode(json)
         when (mode) {
             RestoreMode.REPLACE -> {
+                repository.deleteAllRoutes()
                 driveDao.deleteAll()
                 ruleDao.deleteAll()
                 placeDao.deleteAll()
@@ -106,10 +109,15 @@ class BackupManager(
         for (rule in backup.rules) {
             ruleDao.insert(rule.copy(id = if (mode == RestoreMode.MERGE) rule.id else 0))
         }
+        val driveIdMap = HashMap<Long, Long>()
         for (drive in backup.drives) {
-            driveDao.insert(drive.copy(id = if (mode == RestoreMode.MERGE) drive.id else 0))
+            val newId = driveDao.insert(drive.copy(id = if (mode == RestoreMode.MERGE) drive.id else 0))
+            driveIdMap[drive.id] = newId
         }
-        userSettings.update { backup.settings }
+        repository.restoreRoutes(backup.routePoints, driveIdMap)
+        repository.restoreOdometer(backup.odometerReadings, replace = mode == RestoreMode.REPLACE)
+        // Car Bluetooth pairing is specific to this phone; keep it across restores.
+        userSettings.update { current -> backup.settings.copy(carBluetoothAddresses = current.carBluetoothAddresses) }
     }
 
     suspend fun saveReportCsvToFolder(fromMillis: Long, toMillis: Long, label: String): Result<String> {

@@ -45,17 +45,20 @@ fun DateTimePickerField(
     val display = remember(dateTime) {
         AndroidMileTrackTimeFormat.formatDateTime(context, dateTime, zoneId)
     }
-    Box(
-        modifier = modifier
-            .fillMaxWidth()
-            .clickable { showDatePicker = true },
-    ) {
+    // The text field consumes taps itself (even read-only), so a clickable on the parent never
+    // fires. A transparent overlay on top of the field catches the tap instead.
+    Box(modifier = modifier.fillMaxWidth()) {
         OutlinedTextField(
             value = display,
             onValueChange = {},
             readOnly = true,
             label = { Text(label) },
             modifier = Modifier.fillMaxWidth(),
+        )
+        Box(
+            modifier = Modifier
+                .matchParentSize()
+                .clickable { showDatePicker = true },
         )
     }
 

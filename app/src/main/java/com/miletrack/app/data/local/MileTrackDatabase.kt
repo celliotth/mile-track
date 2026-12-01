@@ -9,8 +9,14 @@ import androidx.room.migration.Migration
 import androidx.sqlite.db.SupportSQLiteDatabase
 
 @Database(
-    entities = [DriveEntity::class, PlaceEntity::class, RuleEntity::class],
-    version = 2,
+    entities = [
+        DriveEntity::class,
+        PlaceEntity::class,
+        RuleEntity::class,
+        DrivePointEntity::class,
+        OdometerReadingEntity::class,
+    ],
+    version = 4,
     exportSchema = false,
 )
 @TypeConverters(Converters::class)
@@ -18,6 +24,8 @@ abstract class MileTrackDatabase : RoomDatabase() {
     abstract fun driveDao(): DriveDao
     abstract fun placeDao(): PlaceDao
     abstract fun ruleDao(): RuleDao
+    abstract fun drivePointDao(): DrivePointDao
+    abstract fun odometerDao(): OdometerDao
 
     companion object {
         @Volatile
@@ -30,7 +38,7 @@ abstract class MileTrackDatabase : RoomDatabase() {
                     MileTrackDatabase::class.java,
                     "miletrack.db",
                 )
-                    .addMigrations(MIGRATION_1_2)
+                    .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4)
                     .fallbackToDestructiveMigration()
                     .build().also { instance = it }
             }
@@ -39,6 +47,39 @@ abstract class MileTrackDatabase : RoomDatabase() {
             override fun migrate(db: SupportSQLiteDatabase) {
                 db.execSQL(
                     "ALTER TABLE places ADD COLUMN formattedAddress TEXT NOT NULL DEFAULT ''",
+                )
+            }
+        }
+
+        /** v19: adds the GPS breadcrumb table used to draw driven routes. Keeps all existing data. */
+        private val MIGRATION_2_3 = object : Migration(2, 3) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL(
+                    "CREATE TABLE IF NOT EXISTS `drive_points` (" +
+                        "`id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, " +
+                        "`driveId` INTEGER NOT NULL, " +
+                        "`timestampMillis` INTEGER NOT NULL, " +
+                        "`latitude` REAL NOT NULL, " +
+                        "`longitude` REAL NOT NULL)",
+                )
+                db.execSQL(
+                    "CREATE INDEX IF NOT EXISTS `index_drive_points_driveId_timestampMillis` " +
+                        "ON `drive_points` (`driveId`, `timestampMillis`)",
+                )
+            }
+        }
+
+        /** v22: organization on trips and places, plus the odometer log. Keeps all existing data. */
+        private val MIGRATION_3_4 = object : Migration(3, 4) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE drives ADD COLUMN organization TEXT NOT NULL DEFAULT ''")
+                db.execSQL("ALTER TABLE places ADD COLUMN organization TEXT NOT NULL DEFAULT ''")
+                db.execSQL(
+                    "CREATE TABLE IF NOT EXISTS `odometer_readings` (" +
+                        "`id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, " +
+                        "`timestampMillis` INTEGER NOT NULL, " +
+                        "`reading` REAL NOT NULL, " +
+                        "`note` TEXT NOT NULL)",
                 )
             }
         }
