@@ -287,6 +287,20 @@ class DriveRepository(
 
     suspend fun savePlace(place: PlaceEntity): Long = placeDao.insert(place)
 
+    /** Saves changes to an existing place; its rules keep working, using the new radius. */
+    suspend fun updatePlace(place: PlaceEntity) {
+        placeDao.update(place)
+        for (rule in ruleDao.getAll().filter { it.placeId == place.id }) {
+            ruleDao.update(rule.copy(radiusMeters = place.radiusMeters))
+        }
+    }
+
+    /** Deletes a place and the classification rules that point at it. */
+    suspend fun deletePlace(place: PlaceEntity) {
+        ruleDao.deleteForPlace(place.id)
+        placeDao.delete(place)
+    }
+
     suspend fun exportCsv(fromMillis: Long, toMillis: Long, use24HourTime: Boolean = true): String {
         val rows = driveDao.getBetween(fromMillis, toMillis).map { it.toCsvRow() }
         return CsvExporter(ZoneId.systemDefault(), rateResolver(), use24HourTime).export(rows).csv

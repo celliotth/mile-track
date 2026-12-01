@@ -107,6 +107,8 @@ fun PlacesScreen() {
         BootMapCamera(center, zoom)
     }
     var showAdd by remember { mutableStateOf(false) }
+    var editingPlace by remember { mutableStateOf<PlaceEntity?>(null) }
+    var deletingPlace by remember { mutableStateOf<PlaceEntity?>(null) }
     var draftName by remember { mutableStateOf("") }
     var draftAddress by remember { mutableStateOf("") }
     var draftLat by remember { mutableStateOf<Double?>(null) }
@@ -267,6 +269,12 @@ fun PlacesScreen() {
                                         address = place.displayAddress(),
                                     )
                                 },
+                                onEdit = {
+                                    clearSaveCandidate()
+                                    editingPlace = place
+                                    showAdd = true
+                                },
+                                onDelete = { deletingPlace = place },
                             )
                         }
                     }
@@ -447,8 +455,10 @@ fun PlacesScreen() {
         initialAddress = draftAddress,
         initialLat = draftLat,
         initialLng = draftLng,
+        editingPlace = editingPlace,
         onDismiss = {
             showAdd = false
+            editingPlace = null
             draftName = ""
             draftAddress = ""
             draftLat = null
@@ -456,6 +466,7 @@ fun PlacesScreen() {
         },
         onSaved = {
             showAdd = false
+            editingPlace = null
             draftName = ""
             draftAddress = ""
             draftLat = null
@@ -463,6 +474,25 @@ fun PlacesScreen() {
             clearSaveCandidate()
         },
     )
+
+    deletingPlace?.let { place ->
+        androidx.compose.material3.AlertDialog(
+            onDismissRequest = { deletingPlace = null },
+            title = { Text("Delete ${place.name}?") },
+            text = { Text("Trips already recorded stay as they are. Rules for this place are removed.") },
+            confirmButton = {
+                androidx.compose.material3.TextButton(
+                    onClick = {
+                        deletingPlace = null
+                        scope.launch { container.repository.deletePlace(place) }
+                    },
+                ) { Text("Delete") }
+            },
+            dismissButton = {
+                androidx.compose.material3.TextButton(onClick = { deletingPlace = null }) { Text("Cancel") }
+            },
+        )
+    }
 }
 
 @Composable
@@ -471,6 +501,8 @@ private fun PlaceRow(
     useMetric: Boolean,
     onTap: () -> Unit,
     onDirections: () -> Unit,
+    onEdit: () -> Unit,
+    onDelete: () -> Unit,
 ) {
     var menuOpen by remember { mutableStateOf(false) }
     Card(
@@ -487,6 +519,9 @@ private fun PlaceRow(
             Column(modifier = Modifier.weight(1f)) {
                 Text(place.name, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
                 Text(place.displayAddress(), style = MaterialTheme.typography.bodyMedium)
+                if (place.organization.isNotBlank()) {
+                    Text(place.organization, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.primary)
+                }
                 Text(
                     "Radius: ${PlaceRadiusFormatter.sliderLabel(place.radiusMeters, useMetric)}",
                     style = MaterialTheme.typography.bodySmall,
@@ -498,6 +533,20 @@ private fun PlaceRow(
                     Icon(Icons.Default.MoreVert, contentDescription = "Place actions")
                 }
                 DropdownMenu(expanded = menuOpen, onDismissRequest = { menuOpen = false }) {
+                    DropdownMenuItem(
+                        text = { Text("Edit") },
+                        onClick = {
+                            menuOpen = false
+                            onEdit()
+                        },
+                    )
+                    DropdownMenuItem(
+                        text = { Text("Delete") },
+                        onClick = {
+                            menuOpen = false
+                            onDelete()
+                        },
+                    )
                     DropdownMenuItem(
                         text = { Text("Directions") },
                         onClick = {
