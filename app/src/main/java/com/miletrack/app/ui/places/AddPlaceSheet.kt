@@ -32,6 +32,7 @@ import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Slider
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.rememberModalBottomSheetState
@@ -53,7 +54,9 @@ import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
 import com.google.android.gms.location.LocationServices
 import com.miletrack.app.data.local.PlaceEntity
+import com.miletrack.app.domain.geocode.GeocodeKind
 import com.miletrack.app.domain.geocode.GeocodeResult
+import com.miletrack.app.ui.components.GeocodeSuggestionList
 import com.miletrack.app.domain.places.PlaceRadiusFormatter
 import com.miletrack.app.domain.places.PlaceRadiusPreset
 import com.miletrack.app.domain.places.PlaceSearchSelectionReducer
@@ -125,12 +128,22 @@ fun AddPlaceSheet(
     fun applyResult(hit: GeocodeResult) {
         searchJob?.cancel()
         selection = PlaceSearchSelectionReducer.applySearchResult(selection, hit)
+        if (name.isBlank() && hit.kind == GeocodeKind.BUSINESS && hit.title.isNotBlank()) {
+            name = hit.title
+        }
         suggestions = emptyList()
         searchAttempted = false
         searching = false
         mapZoom = 16.0
         mapEpoch++
         focusManager.clearFocus()
+    }
+
+    fun searchBias(): Pair<Double?, Double?> {
+        val lat = selection.latitude
+        val lng = selection.longitude
+        if (lat != null && lng != null) return lat to lng
+        return userLocation?.latitude to userLocation?.longitude
     }
 
     fun runSearch(text: String) {
@@ -141,10 +154,16 @@ fun AddPlaceSheet(
             return
         }
         searchJob?.cancel()
+        val (biasLat, biasLon) = searchBias()
         searchJob = scope.launch {
             searching = true
             searchAttempted = true
-            suggestions = container.addressSearchService.search(text)
+            suggestions = container.addressSearchService.search(
+                query = text,
+                biasLat = biasLat,
+                biasLon = biasLon,
+                maxResults = 8,
+            )
             searching = false
         }
     }
@@ -167,7 +186,7 @@ fun AddPlaceSheet(
             return@LaunchedEffect
         }
         searchJob = scope.launch {
-            delay(450)
+            delay(400)
             if (!selection.searchLocked) {
                 runSearch(selection.query)
             }
@@ -203,7 +222,7 @@ fun AddPlaceSheet(
                     selection = PlaceSearchSelectionReducer.onQueryEdited(selection, text)
                     searchAttempted = false
                 },
-                label = { Text("Search address or place name") },
+                label = { Text("Search an address or business") },
                 modifier = Modifier
                     .fillMaxWidth()
                     .padding(top = 8.dp),
@@ -233,7 +252,7 @@ fun AddPlaceSheet(
                             suggestions.isEmpty(),
                             selection.query.length,
                         ) -> Text("No results — try a shorter place name or check network for OpenStreetMap fallback")
-                        else -> Text("On-device geocoder, then OpenStreetMap (no API key)")
+                        else -> Text("Address, business, or place name")
                     }
                 },
             )
@@ -241,23 +260,19 @@ fun AddPlaceSheet(
             if (searching) {
                 CircularProgressIndicator(modifier = Modifier.padding(vertical = 8.dp))
             } else if (!selection.searchLocked && suggestions.isNotEmpty()) {
-                Column(
+                Surface(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(top = 4.dp)
-                        .background(MaterialTheme.colorScheme.surfaceVariant, MaterialTheme.shapes.medium)
-                        .padding(8.dp),
+                        .padding(top = 4.dp),
+                    shape = MaterialTheme.shapes.medium,
+                    color = MaterialTheme.colorScheme.surfaceVariant,
                 ) {
-                    suggestions.forEach { hit ->
-                        Text(
-                            hit.label,
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .clickable { applyResult(hit) }
-                                .padding(vertical = 10.dp),
-                            style = MaterialTheme.typography.bodySmall,
-                        )
-                    }
+                    GeocodeSuggestionList(
+                        suggestions = suggestions,
+                        useMetric = settings.useMetric,
+                        onPick = { applyResult(it) },
+                        modifier = Modifier.padding(8.dp),
+                    )
                 }
             }
 

@@ -1,5 +1,6 @@
 package com.miletrack.app.ui.components
 
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -7,6 +8,8 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.CheckCircle
+import androidx.compose.material.icons.filled.ExpandLess
+import androidx.compose.material.icons.filled.ExpandMore
 import androidx.compose.material.icons.filled.Warning
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -18,6 +21,11 @@ import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
@@ -90,26 +98,107 @@ fun PermissionHealthChecklist(
     modifier: Modifier = Modifier,
     showAutoResetHint: Boolean = true,
 ) {
+    var sessionExpanded by remember { mutableStateOf(false) }
+
+    LaunchedEffect(report.allOk) {
+        if (!report.allOk) {
+            sessionExpanded = true
+        }
+    }
+
+    val expanded = !report.allOk || sessionExpanded
+    val rows = if (!report.allOk) {
+        report.rows.sortedBy { it.ok }
+    } else {
+        report.rows
+    }
+
     SettingsSectionHeader(
         title = "Tracking health",
-        subtitle = "Live status — revisits system settings after you tap Fix",
+        subtitle = if (expanded) {
+            "Live status — revisits system settings after you tap Fix"
+        } else {
+            null
+        },
     )
-    SettingsSectionCard {
-        report.rows.forEach { row ->
-            PermissionHealthRowFull(row, onFix)
+
+    if (report.allOk && !expanded) {
+        Card(
+            modifier = modifier
+                .fillMaxWidth()
+                .clickable { sessionExpanded = true },
+            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant),
+        ) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 16.dp, vertical = 14.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Icon(
+                    Icons.Default.CheckCircle,
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.primary,
+                )
+                Text(
+                    "Tracking health: All good",
+                    modifier = Modifier
+                        .weight(1f)
+                        .padding(horizontal = 12.dp),
+                    style = MaterialTheme.typography.bodyLarge,
+                    fontWeight = FontWeight.Medium,
+                )
+                Icon(Icons.Default.ExpandMore, contentDescription = "Expand checklist")
+            }
         }
-        if (showAutoResetHint) {
-            Text(
-                "Tip: In app info, disable “Pause app activity if unused” so Android does not " +
-                    "auto-remove permissions when MileTrack is idle.",
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = Modifier.padding(top = 12.dp),
-            )
-            OutlinedButton(
-                onClick = { onFix(report.rows.first { it.id == com.miletrack.app.domain.health.HealthCheckId.BACKGROUND_LOCATION }) },
-                modifier = Modifier.padding(top = 8.dp),
-            ) { Text("Open app info") }
+    } else {
+        SettingsSectionCard {
+            if (report.allOk) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clickable { sessionExpanded = false }
+                        .padding(bottom = 4.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Icon(
+                        Icons.Default.CheckCircle,
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.primary,
+                    )
+                    Text(
+                        "Tracking health: All good",
+                        modifier = Modifier
+                            .weight(1f)
+                            .padding(horizontal = 12.dp),
+                        style = MaterialTheme.typography.titleSmall,
+                        fontWeight = FontWeight.SemiBold,
+                    )
+                    Icon(Icons.Default.ExpandLess, contentDescription = "Collapse checklist")
+                }
+            }
+            rows.forEach { row ->
+                PermissionHealthRowFull(row, onFix)
+            }
+            if (showAutoResetHint) {
+                Text(
+                    "Tip: In app info, disable “Pause app activity if unused” so Android does not " +
+                        "auto-remove permissions when MileTrack is idle.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.padding(top = 12.dp),
+                )
+                OutlinedButton(
+                    onClick = {
+                        onFix(
+                            report.rows.first {
+                                it.id == com.miletrack.app.domain.health.HealthCheckId.BACKGROUND_LOCATION
+                            },
+                        )
+                    },
+                    modifier = Modifier.padding(top = 8.dp),
+                ) { Text("Open app info") }
+            }
         }
     }
 }

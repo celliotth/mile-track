@@ -63,6 +63,7 @@ import com.miletrack.app.map.MapLocationHelper
 import com.miletrack.app.map.OsmdroidMapView
 import com.miletrack.app.ui.LocalAppContainer
 import com.miletrack.app.ui.LocalBottomBarInset
+import com.miletrack.app.ui.components.GeocodeSuggestionList
 import com.miletrack.app.ui.components.MapStatusBarScrim
 import com.miletrack.app.ui.health.RefreshPermissionHealthOnResume
 import com.miletrack.app.ui.places.AddPlaceSheet
@@ -119,6 +120,28 @@ fun PlacesScreen() {
     fun jumpTo(lat: Double, lon: Double, zoom: Double = 15.0) {
         mapCenter = GeoPoint(lat, lon)
         mapZoom = zoom
+    }
+
+    fun searchBias(): Pair<Double?, Double?> {
+        val center = mapCenter ?: userLocation
+        return center?.latitude to center?.longitude
+    }
+
+    fun runSearch(text: String) {
+        if (text.length < 3) {
+            searchSuggestions = emptyList()
+            return
+        }
+        searchJob?.cancel()
+        val (biasLat, biasLon) = searchBias()
+        searchJob = scope.launch {
+            searchSuggestions = container.addressSearchService.search(
+                query = text,
+                biasLat = biasLat,
+                biasLon = biasLon,
+                maxResults = 8,
+            )
+        }
     }
 
     val fabColor = MaterialTheme.colorScheme.primaryContainer
@@ -227,11 +250,11 @@ fun PlacesScreen() {
                             }
                             searchJob = scope.launch {
                                 delay(400)
-                                searchSuggestions = container.addressSearchService.search(text, 5)
+                                runSearch(text)
                             }
                         },
                         modifier = Modifier.fillMaxWidth(),
-                        placeholder = { Text("Search address…") },
+                        placeholder = { Text("Search an address or business") },
                         leadingIcon = { Icon(Icons.Default.Search, contentDescription = null) },
                         trailingIcon = {
                             if (searchQuery.isNotEmpty()) {
@@ -267,23 +290,17 @@ fun PlacesScreen() {
                         tonalElevation = 4.dp,
                         shadowElevation = 2.dp,
                     ) {
-                        Column(modifier = Modifier.padding(vertical = 4.dp)) {
-                            searchSuggestions.forEach { hit ->
-                                Text(
-                                    hit.label,
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .clickable {
-                                            jumpTo(hit.latitude, hit.longitude, 16.0)
-                                            searchQuery = hit.label
-                                            searchSuggestions = emptyList()
-                                            focusManager.clearFocus()
-                                        }
-                                        .padding(horizontal = 16.dp, vertical = 12.dp),
-                                    style = MaterialTheme.typography.bodyMedium,
-                                )
-                            }
-                        }
+                        GeocodeSuggestionList(
+                            suggestions = searchSuggestions,
+                            useMetric = settings.useMetric,
+                            onPick = { hit ->
+                                jumpTo(hit.latitude, hit.longitude, 16.0)
+                                searchQuery = hit.label
+                                searchSuggestions = emptyList()
+                                focusManager.clearFocus()
+                            },
+                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 4.dp),
+                        )
                     }
                 }
             }
