@@ -214,6 +214,10 @@ fun DriveListScreen(
                             TrackingNotificationHelper.dismissDriveComplete(appContext, drive.id)
                             scope.launch { container.repository.updateCategory(drive.id, DriveCategory.PERSONAL) }
                         },
+                        onVolunteer = {
+                            TrackingNotificationHelper.dismissDriveComplete(appContext, drive.id)
+                            scope.launch { container.repository.updateCategory(drive.id, DriveCategory.VOLUNTEER) }
+                        },
                         onDelete = {
                             TrackingNotificationHelper.dismissDriveComplete(appContext, drive.id)
                             scope.launch { container.repository.deleteDrive(drive.id) }
@@ -257,6 +261,7 @@ private fun DriveRow(
     onToggleSelect: () -> Unit,
     onBusiness: () -> Unit,
     onPersonal: () -> Unit,
+    onVolunteer: () -> Unit,
     onDelete: () -> Unit,
     onOpen: () -> Unit,
 ) {
@@ -316,6 +321,7 @@ private fun DriveRow(
                     ) {
                         TextButton(onClick = onPersonal) { Text("Personal") }
                         TextButton(onClick = onBusiness) { Text("Business") }
+                        TextButton(onClick = onVolunteer) { Text("Volunteer") }
                     }
                 }
             }

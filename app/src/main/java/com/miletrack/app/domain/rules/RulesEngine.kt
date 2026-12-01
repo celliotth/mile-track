@@ -43,6 +43,8 @@ class RulesEngine {
         config: WorkHoursConfig,
     ): DriveCategory? {
         if (!config.enabled) return category
+        // A place rule that says "volunteer" (e.g. the troop meeting hall) beats work hours.
+        if (category == DriveCategory.VOLUNTEER) return category
         val zdt = Instant.ofEpochMilli(startTimeMillis).atZone(config.zoneId)
         if (config.weekdaysOnly) {
             val day = zdt.dayOfWeek
@@ -69,7 +71,7 @@ class RulesEngine {
 
         for (place in places) {
             for (anchor in RuleAnchor.entries) {
-                for (category in listOf(DriveCategory.BUSINESS, DriveCategory.PERSONAL)) {
+                for (category in listOf(DriveCategory.BUSINESS, DriveCategory.PERSONAL, DriveCategory.VOLUNTEER)) {
                     var count = 0
                     for (i in history.indices) {
                         if (classifications[i] != category) continue

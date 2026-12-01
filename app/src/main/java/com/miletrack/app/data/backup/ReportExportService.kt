@@ -9,6 +9,7 @@ import com.miletrack.app.domain.backup.ReportVersioning
 import com.miletrack.app.domain.export.CsvDriveRow
 import com.miletrack.app.domain.export.CsvExporter
 import com.miletrack.app.domain.model.DriveCategory
+import com.miletrack.app.domain.model.MileageRates
 import kotlinx.coroutines.flow.first
 import java.time.Year
 import java.time.YearMonth
@@ -49,7 +50,9 @@ class ReportExportService(
             appendLine("Drive count,${summary.driveCount}")
             appendLine("Personal miles,${"%.2f".format(summary.personalMiles)}")
             appendLine("Business miles,${"%.2f".format(summary.businessMiles)}")
+            appendLine("Volunteer miles,${"%.2f".format(summary.volunteerMiles)}")
             appendLine("Deduction est.,${"%.2f".format(summary.deductionEstimate)}")
+            appendLine("Volunteer deduction est.,${"%.2f".format(summary.volunteerDeductionEstimate)}")
             appendLine()
             append(export.csv)
         }
@@ -62,10 +65,12 @@ class ReportExportService(
         val drives = driveDao.getBetween(from, to)
         var personal = 0.0
         var business = 0.0
+        var volunteer = 0.0
         for (d in drives) {
             when (d.category) {
                 DriveCategory.PERSONAL -> personal += d.distanceMiles
                 DriveCategory.BUSINESS -> business += d.distanceMiles
+                DriveCategory.VOLUNTEER -> volunteer += d.distanceMiles
                 DriveCategory.UNCLASSIFIED -> {}
             }
         }
@@ -86,7 +91,11 @@ class ReportExportService(
             appendLine("Drive count,${drives.size}")
             appendLine("Personal miles,${"%.2f".format(personal)}")
             appendLine("Business miles,${"%.2f".format(business)}")
+            appendLine("Volunteer miles,${"%.2f".format(volunteer)}")
             appendLine("Deduction est.,${"%.2f".format(business * settings.mileageRate)}")
+            appendLine(
+                "Volunteer deduction est.,${"%.2f".format(volunteer * MileageRates.CHARITABLE_PER_MILE)}",
+            )
             appendLine()
             append(export.csv)
         }

@@ -36,7 +36,7 @@ class DriveClassificationReceiver : BroadcastReceiver() {
             try {
                 val app = appContext as MileTrackApplication
                 app.repository.updateCategory(driveId, category)
-                val label = category.name.lowercase().replaceFirstChar { it.uppercase() }
+                val label = category.label
                 Handler(Looper.getMainLooper()).post {
                     Toast.makeText(appContext, "Drive marked $label", Toast.LENGTH_SHORT).show()
                 }

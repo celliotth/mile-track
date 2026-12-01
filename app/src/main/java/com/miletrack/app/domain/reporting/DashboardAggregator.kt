@@ -2,6 +2,7 @@ package com.miletrack.app.domain.reporting
 
 import com.miletrack.app.data.local.DriveEntity
 import com.miletrack.app.domain.model.DriveCategory
+import com.miletrack.app.domain.model.MileageRates
 import java.time.Instant
 import java.time.LocalDate
 import java.time.ZoneId
@@ -13,7 +14,11 @@ data class MileageTotals(
     val personalMiles: Double,
     val unclassifiedMiles: Double,
     val driveCount: Int,
+    /** Business miles × the user's business rate. */
     val deductionEstimate: Double,
+    val volunteerMiles: Double = 0.0,
+    /** Volunteer miles × the IRS charitable rate. */
+    val volunteerDeductionEstimate: Double = 0.0,
 )
 
 data class PeriodComparison(
@@ -27,7 +32,10 @@ data class SubPeriodBar(
     val businessMiles: Double,
     val personalMiles: Double,
     val unclassifiedMiles: Double,
-)
+    val volunteerMiles: Double = 0.0,
+) {
+    val totalMiles: Double get() = businessMiles + personalMiles + unclassifiedMiles + volunteerMiles
+}
 
 data class CategorySlice(
     val category: DriveCategory,
@@ -77,14 +85,16 @@ object DashboardAggregator {
         var personal = 0.0
         var business = 0.0
         var unclassified = 0.0
+        var volunteer = 0.0
         for (d in drives) {
             when (d.category) {
                 DriveCategory.PERSONAL -> personal += d.distanceMiles
                 DriveCategory.BUSINESS -> business += d.distanceMiles
+                DriveCategory.VOLUNTEER -> volunteer += d.distanceMiles
                 DriveCategory.UNCLASSIFIED -> unclassified += d.distanceMiles
             }
         }
-        val total = personal + business + unclassified
+        val total = personal + business + unclassified + volunteer
         return MileageTotals(
             totalMiles = total,
             businessMiles = business,
@@ -92,6 +102,8 @@ object DashboardAggregator {
             unclassifiedMiles = unclassified,
             driveCount = drives.size,
             deductionEstimate = business * mileageRate,
+            volunteerMiles = volunteer,
+            volunteerDeductionEstimate = volunteer * MileageRates.CHARITABLE_PER_MILE,
         )
     }
 
@@ -106,16 +118,16 @@ object DashboardAggregator {
         locale: Locale,
     ): List<SubPeriodBar> {
         val zone = period.zone
-        val buckets = linkedMapOf<String, Triple<Double, Double, Double>>()
+        val buckets = linkedMapOf<String, SubPeriodBar>()
 
         fun add(label: String, category: DriveCategory, miles: Double) {
-            val (b, p, u) = buckets.getOrDefault(label, Triple(0.0, 0.0, 0.0))
-            val next = when (category) {
-                DriveCategory.BUSINESS -> Triple(b + miles, p, u)
-                DriveCategory.PERSONAL -> Triple(b, p + miles, u)
-                DriveCategory.UNCLASSIFIED -> Triple(b, p, u + miles)
+            val bar = buckets.getOrDefault(label, SubPeriodBar(label, 0.0, 0.0, 0.0))
+            buckets[label] = when (category) {
+                DriveCategory.BUSINESS -> bar.copy(businessMiles = bar.businessMiles + miles)
+                DriveCategory.PERSONAL -> bar.copy(personalMiles = bar.personalMiles + miles)
+                DriveCategory.VOLUNTEER -> bar.copy(volunteerMiles = bar.volunteerMiles + miles)
+                DriveCategory.UNCLASSIFIED -> bar.copy(unclassifiedMiles = bar.unclassifiedMiles + miles)
             }
-            buckets[label] = next
         }
 
         for (d in drives) {
@@ -139,19 +151,18 @@ object DashboardAggregator {
 
         if (buckets.isEmpty() && period.kind == SummaryPeriodKind.DAY) {
             for (h in 0 until 24) {
-                buckets[PeriodRangeCalculator.subPeriodBucketLabel(period.kind, period.anchor, h, locale)] =
-                    Triple(0.0, 0.0, 0.0)
+                val label = PeriodRangeCalculator.subPeriodBucketLabel(period.kind, period.anchor, h, locale)
+                buckets[label] = SubPeriodBar(label, 0.0, 0.0, 0.0)
             }
         }
 
-        return buckets.map { (label, triple) ->
-            SubPeriodBar(label, triple.first, triple.second, triple.third)
-        }
+        return buckets.values.toList()
     }
 
     private fun categorySlices(totals: MileageTotals): List<CategorySlice> = listOf(
         CategorySlice(DriveCategory.BUSINESS, totals.businessMiles),
         CategorySlice(DriveCategory.PERSONAL, totals.personalMiles),
+        CategorySlice(DriveCategory.VOLUNTEER, totals.volunteerMiles),
         CategorySlice(DriveCategory.UNCLASSIFIED, totals.unclassifiedMiles),
     ).filter { it.miles > 0.0 }
 

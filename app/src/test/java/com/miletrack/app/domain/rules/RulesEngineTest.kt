@@ -74,4 +74,27 @@ class RulesEngineTest {
         assertEquals(1, suggestions.size)
         assertEquals(RuleAnchor.END, suggestions.first().anchor)
     }
+
+    @Test
+    fun workHoursDoNotOverrideVolunteerPlaceRule() {
+        val la = ZoneId.of("America/Los_Angeles")
+        val mondayTenAm = java.time.ZonedDateTime.of(2025, 6, 2, 10, 0, 0, 0, la)
+        val result = engine.applyWorkHours(
+            DriveCategory.VOLUNTEER,
+            mondayTenAm.toInstant().toEpochMilli(),
+            WorkHoursConfig(true, LocalTime.of(9, 0), LocalTime.of(17, 0), la),
+        )
+        assertEquals(DriveCategory.VOLUNTEER, result)
+    }
+
+    @Test
+    fun suggestsVolunteerRuleAfterRepeatedVolunteerTrips() {
+        val trip = RuleMatchInput(37.70, -122.50, 37.7801, -122.4001, 0, 1)
+        val suggestions = engine.suggestRules(
+            history = List(3) { trip },
+            classifications = List(3) { DriveCategory.VOLUNTEER },
+            places = listOf(office),
+        )
+        assertEquals(true, suggestions.any { it.category == DriveCategory.VOLUNTEER && it.anchor == RuleAnchor.END })
+    }
 }

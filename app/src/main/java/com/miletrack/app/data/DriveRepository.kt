@@ -20,6 +20,7 @@ import com.miletrack.app.domain.reporting.DashboardData
 import com.miletrack.app.domain.reporting.PeriodRangeCalculator
 import com.miletrack.app.domain.reporting.ReportingPeriod
 import com.miletrack.app.domain.model.DriveCategory
+import com.miletrack.app.domain.model.MileageRates
 import com.miletrack.app.domain.model.RuleAnchor
 import com.miletrack.app.domain.rules.ClassificationRule
 import com.miletrack.app.domain.rules.NamedPlace
@@ -191,10 +192,12 @@ class DriveRepository(
         var personal = 0.0
         var business = 0.0
         var unclassified = 0.0
+        var volunteer = 0.0
         for (d in drives) {
             when (d.category) {
                 DriveCategory.PERSONAL -> personal += d.distanceMiles
                 DriveCategory.BUSINESS -> business += d.distanceMiles
+                DriveCategory.VOLUNTEER -> volunteer += d.distanceMiles
                 DriveCategory.UNCLASSIFIED -> unclassified += d.distanceMiles
             }
         }
@@ -206,6 +209,8 @@ class DriveRepository(
             businessMiles = business,
             unclassifiedMiles = unclassified,
             deductionEstimate = business * settings.mileageRate,
+            volunteerMiles = volunteer,
+            volunteerDeductionEstimate = volunteer * MileageRates.CHARITABLE_PER_MILE,
         )
     }
 
@@ -214,7 +219,7 @@ class DriveRepository(
         val places = placeDao.getAll().map { it.toNamed() }
         if (places.isEmpty()) return emptyList()
         val drives = driveDao.getBetween(0, System.currentTimeMillis()).filter {
-            it.category == DriveCategory.BUSINESS || it.category == DriveCategory.PERSONAL
+            it.category != DriveCategory.UNCLASSIFIED
         }
         val history = drives.map {
             RuleMatchInput(
@@ -290,6 +295,8 @@ data class MonthSummary(
     val businessMiles: Double,
     val unclassifiedMiles: Double,
     val deductionEstimate: Double,
+    val volunteerMiles: Double = 0.0,
+    val volunteerDeductionEstimate: Double = 0.0,
 )
 
 private fun PlaceEntity.toNamed() = NamedPlace(id, name, latitude, longitude, radiusMeters)
