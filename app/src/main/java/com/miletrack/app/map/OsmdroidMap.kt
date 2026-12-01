@@ -162,23 +162,36 @@ fun OsmdroidMapView(
             mapView.overlays.add(
                 Marker(mapView).apply {
                     position = point
-                    title = "Selected"
+                    title = if (p.isDraft) "New place" else "Selected"
                     setAnchor(Marker.ANCHOR_CENTER, Marker.ANCHOR_BOTTOM)
                 },
             )
+            if (p.isDraft) {
+                mapView.overlays.add(
+                    Polygon().apply {
+                        points = Polygon.pointsAsCircle(point, 18.0)
+                        fillPaint.color = 0xE6FF6F00.toInt()
+                        outlinePaint.color = 0xFFFFFFFF.toInt()
+                        outlinePaint.strokeWidth = 4f
+                        outlinePaint.style = Paint.Style.STROKE
+                    },
+                )
+            }
             p.radiusMeters?.let { radius ->
                 mapView.overlays.add(
                     Polygon().apply {
                         points = Polygon.pointsAsCircle(point, radius)
-                        fillPaint.color = 0x4400897B
-                        outlinePaint.color = 0xFF00897B.toInt()
+                        fillPaint.color = if (p.isDraft) 0x33FF6F00 else 0x4400897B
+                        outlinePaint.color = if (p.isDraft) 0xFFFF6F00.toInt() else 0xFF00897B.toInt()
                         outlinePaint.strokeWidth = 3f
                         outlinePaint.style = Paint.Style.STROKE
                     },
                 )
             }
-            mapView.controller.animateTo(point)
-            mapView.controller.setZoom(zoomLevel.coerceIn(3.0, 20.0))
+            if (centerOn == null || centerOn.latitude == p.latitude && centerOn.longitude == p.longitude) {
+                mapView.controller.animateTo(point)
+                mapView.controller.setZoom(zoomLevel.coerceIn(3.0, 20.0))
+            }
         }
 
         route?.let { r ->

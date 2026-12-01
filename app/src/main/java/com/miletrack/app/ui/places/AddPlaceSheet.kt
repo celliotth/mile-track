@@ -57,6 +57,7 @@ import com.miletrack.app.data.local.PlaceEntity
 import com.miletrack.app.domain.geocode.GeocodeKind
 import com.miletrack.app.domain.geocode.GeocodeResult
 import com.miletrack.app.ui.components.GeocodeSuggestionList
+import com.miletrack.app.domain.places.PlaceLocationSource
 import com.miletrack.app.domain.places.PlaceRadiusFormatter
 import com.miletrack.app.domain.places.PlaceRadiusPreset
 import com.miletrack.app.domain.places.PlaceSearchSelectionReducer
@@ -91,22 +92,8 @@ fun AddPlaceSheet(
     val focusManager = LocalFocusManager.current
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
 
-    var name by remember(initialName) { mutableStateOf(initialName) }
-    val initialSelection = remember(initialLat, initialLng, initialAddress) {
-        when {
-            initialLat != null && initialLng != null -> PlaceSearchSelectionState(
-                query = initialAddress,
-                formattedAddress = initialAddress,
-                latitude = initialLat,
-                longitude = initialLng,
-                locationSource = com.miletrack.app.domain.places.PlaceLocationSource.MAP_PIN,
-                searchLocked = initialAddress.isNotBlank(),
-            )
-            initialAddress.isNotBlank() -> PlaceSearchSelectionState(query = initialAddress)
-            else -> PlaceSearchSelectionState()
-        }
-    }
-    var selection by remember { mutableStateOf(initialSelection) }
+    var name by remember { mutableStateOf(initialName) }
+    var selection by remember { mutableStateOf(PlaceSearchSelectionState()) }
     var radiusPreset by remember { mutableStateOf(PlaceRadiusPreset.MEDIUM) }
     var radiusMeters by remember {
         mutableDoubleStateOf(PlaceRadiusPreset.MEDIUM.defaultMeters() ?: 200.0)
@@ -168,10 +155,28 @@ fun AddPlaceSheet(
         }
     }
 
-    LaunchedEffect(visible) {
+    LaunchedEffect(visible, initialName, initialAddress, initialLat, initialLng) {
         if (!visible) return@LaunchedEffect
         userLocation = MapLocationHelper.lastKnownGeoPoint(context)
-        if (initialAddress.length >= 3 && !selection.searchLocked) {
+        name = initialName
+        selection = when {
+            initialLat != null && initialLng != null -> PlaceSearchSelectionState(
+                query = initialAddress.ifBlank { initialName },
+                formattedAddress = initialAddress.ifBlank { initialName },
+                latitude = initialLat,
+                longitude = initialLng,
+                locationSource = PlaceLocationSource.MAP_PIN,
+                searchLocked = true,
+            )
+            initialAddress.isNotBlank() -> PlaceSearchSelectionState(query = initialAddress)
+            else -> PlaceSearchSelectionState()
+        }
+        mapZoom = if (initialLat != null && initialLng != null) 16.0 else 15.0
+        mapEpoch++
+        suggestions = emptyList()
+        searchAttempted = false
+        saveAttempted = false
+        if (initialAddress.length >= 3 && initialLat == null && !selection.searchLocked) {
             runSearch(initialAddress)
         }
     }

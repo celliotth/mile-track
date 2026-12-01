@@ -8,7 +8,6 @@ import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.windowInsetsPadding
@@ -53,10 +52,14 @@ import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.unit.dp
+import com.miletrack.app.data.geocode.AddressGeocoder
 import com.miletrack.app.data.local.PlaceEntity
 import com.miletrack.app.domain.geocode.GeocodeResult
+import com.miletrack.app.domain.places.PlacePrefillFields
+import com.miletrack.app.domain.places.PlacePrefillMapper
 import com.miletrack.app.domain.places.PlaceRadiusFormatter
 import com.miletrack.app.map.MapLocationHelper
+import com.miletrack.app.map.MapPinPreview
 import com.miletrack.app.map.OsmdroidMapView
 import com.miletrack.app.ui.LocalAppContainer
 import com.miletrack.app.ui.LocalBottomBarInset
@@ -64,6 +67,7 @@ import com.miletrack.app.ui.components.GeocodeSuggestionList
 import com.miletrack.app.ui.components.MapStatusBarScrim
 import com.miletrack.app.ui.health.RefreshPermissionHealthOnResume
 import com.miletrack.app.ui.places.AddPlaceSheet
+import com.miletrack.app.ui.places.PlacesSaveCandidateCard
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -76,13 +80,17 @@ fun PlacesScreen() {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val focusManager = LocalFocusManager.current
+    val geocoder = remember { AddressGeocoder(context) }
     val settings by container.settingsRepository.settings.collectAsState(
         initial = com.miletrack.app.data.settings.UserSettings(),
     )
     val places by container.repository.places.collectAsState(initial = emptyList())
     var showAdd by remember { mutableStateOf(false) }
+    var draftName by remember { mutableStateOf("") }
+    var draftAddress by remember { mutableStateOf("") }
     var draftLat by remember { mutableStateOf<Double?>(null) }
     var draftLng by remember { mutableStateOf<Double?>(null) }
+    var saveCandidate by remember { mutableStateOf<PlacePrefillFields?>(null) }
     var userLocation by remember { mutableStateOf<GeoPoint?>(null) }
     var mapCenter by remember { mutableStateOf<GeoPoint?>(null) }
     var mapZoom by remember { mutableStateOf(14.5) }
@@ -114,6 +122,27 @@ fun PlacesScreen() {
         }
     }
 
+    fun clearSaveCandidate() {
+        saveCandidate = null
+    }
+
+    fun clearSearch() {
+        searchQuery = ""
+        searchSuggestions = emptyList()
+        searchJob?.cancel()
+        clearSaveCandidate()
+    }
+
+    fun commitSearchPick(hit: GeocodeResult) {
+        val prefill = PlacePrefillMapper.fromSearchResult(hit)
+        saveCandidate = prefill
+        searchQuery = hit.label
+        searchSuggestions = emptyList()
+        mapCenter = GeoPoint(prefill.latitude, prefill.longitude)
+        mapZoom = PlacePrefillMapper.SEARCH_RESULT_ZOOM
+        focusManager.clearFocus()
+    }
+
     fun jumpTo(lat: Double, lon: Double, zoom: Double = 15.0) {
         mapCenter = GeoPoint(lat, lon)
         mapZoom = zoom
@@ -141,10 +170,21 @@ fun PlacesScreen() {
         }
     }
 
+    fun openAddFromCandidate(candidate: PlacePrefillFields) {
+        draftName = candidate.name
+        draftAddress = candidate.formattedAddress
+        draftLat = candidate.latitude
+        draftLng = candidate.longitude
+        showAdd = true
+    }
+
     val fabColor = MaterialTheme.colorScheme.primaryContainer
     val fabContentColor = MaterialTheme.colorScheme.onPrimaryContainer
     val bottomBarInset = LocalBottomBarInset.current
     val sheetPeekHeight = 88.dp + bottomBarInset
+    val draftPin = saveCandidate?.let {
+        MapPinPreview(it.latitude, it.longitude, isDraft = true)
+    }
 
     BottomSheetScaffold(
         modifier = Modifier.fillMaxSize(),
@@ -161,7 +201,7 @@ fun PlacesScreen() {
             ) {
                 if (places.isEmpty()) {
                     Text(
-                        "No saved places yet. Tap + or long-press the map to add Home, Office, or client sites.",
+                        "No saved places yet. Search, long-press the map, or tap + to add Home, Office, or client sites.",
                         style = MaterialTheme.typography.bodyMedium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
@@ -178,6 +218,7 @@ fun PlacesScreen() {
                     ) {
                         items(places, key = { it.id }) { place ->
                             PlaceRow(place, settings.useMetric) {
+                                clearSaveCandidate()
                                 jumpTo(place.latitude, place.longitude, 16.0)
                             }
                         }
@@ -198,15 +239,26 @@ fun PlacesScreen() {
                 modifier = Modifier.fillMaxSize(),
                 mapInstanceKey = "places-main",
                 places = places,
+                pin = draftPin,
                 userLocation = userLocation,
                 centerOn = mapCenter,
                 zoomLevel = mapZoom,
-                fitPlacesBounds = places.isNotEmpty() && mapCenter == null,
+                fitPlacesBounds = places.isNotEmpty() && mapCenter == null && saveCandidate == null,
                 clipMapToRoundedRect = false,
                 onLongPress = { point ->
-                    draftLat = point.latitude
-                    draftLng = point.longitude
-                    showAdd = true
+                    scope.launch {
+                        val address = geocoder.resolve(point.latitude, point.longitude)
+                        val prefill = PlacePrefillMapper.fromReverseGeocodedPoint(
+                            point.latitude,
+                            point.longitude,
+                            address,
+                        )
+                        saveCandidate = prefill
+                        mapCenter = GeoPoint(prefill.latitude, prefill.longitude)
+                        mapZoom = PlacePrefillMapper.SEARCH_RESULT_ZOOM
+                        searchSuggestions = emptyList()
+                        focusManager.clearFocus()
+                    }
                 },
             )
 
@@ -230,6 +282,9 @@ fun PlacesScreen() {
                             searchJob?.cancel()
                             if (text.length < 3) {
                                 searchSuggestions = emptyList()
+                                if (searchQuery.isEmpty()) {
+                                    clearSaveCandidate()
+                                }
                                 return@OutlinedTextField
                             }
                             searchJob = scope.launch {
@@ -242,10 +297,7 @@ fun PlacesScreen() {
                         leadingIcon = { Icon(Icons.Default.Search, contentDescription = null) },
                         trailingIcon = {
                             if (searchQuery.isNotEmpty()) {
-                                IconButton(onClick = {
-                                    searchQuery = ""
-                                    searchSuggestions = emptyList()
-                                }) {
+                                IconButton(onClick = { clearSearch() }) {
                                     Icon(Icons.Default.Close, contentDescription = "Clear")
                                 }
                             }
@@ -255,12 +307,7 @@ fun PlacesScreen() {
                         keyboardActions = KeyboardActions(
                             onSearch = {
                                 focusManager.clearFocus()
-                                val first = searchSuggestions.firstOrNull()
-                                if (first != null) {
-                                    jumpTo(first.latitude, first.longitude, 16.0)
-                                    searchQuery = first.label
-                                    searchSuggestions = emptyList()
-                                }
+                                searchSuggestions.firstOrNull()?.let { commitSearchPick(it) }
                             },
                         ),
                     )
@@ -277,22 +324,28 @@ fun PlacesScreen() {
                         GeocodeSuggestionList(
                             suggestions = searchSuggestions,
                             useMetric = settings.useMetric,
-                            onPick = { hit ->
-                                jumpTo(hit.latitude, hit.longitude, 16.0)
-                                searchQuery = hit.label
-                                searchSuggestions = emptyList()
-                                focusManager.clearFocus()
-                            },
+                            onPick = { hit -> commitSearchPick(hit) },
                             modifier = Modifier.padding(horizontal = 12.dp, vertical = 4.dp),
                         )
                     }
                 }
             }
 
+            saveCandidate?.let { candidate ->
+                PlacesSaveCandidateCard(
+                    candidate = candidate,
+                    onSaveAsPlace = { openAddFromCandidate(candidate) },
+                    onDismiss = { clearSaveCandidate() },
+                    modifier = Modifier
+                        .align(Alignment.BottomCenter)
+                        .padding(horizontal = 16.dp, vertical = 12.dp),
+                )
+            }
+
             Column(
                 modifier = Modifier
                     .align(Alignment.BottomEnd)
-                    .padding(end = 16.dp, bottom = 16.dp),
+                    .padding(end = 16.dp, bottom = if (saveCandidate != null) 140.dp else 16.dp),
                 verticalArrangement = Arrangement.spacedBy(12.dp),
                 horizontalAlignment = Alignment.End,
             ) {
@@ -301,6 +354,7 @@ fun PlacesScreen() {
                         scope.launch {
                             val loc = MapLocationHelper.lastKnownGeoPoint(context) ?: return@launch
                             userLocation = loc
+                            clearSaveCandidate()
                             jumpTo(loc.latitude, loc.longitude, 15.0)
                         }
                     },
@@ -310,7 +364,14 @@ fun PlacesScreen() {
                     Icon(Icons.Default.MyLocation, contentDescription = "My location")
                 }
                 FloatingActionButton(
-                    onClick = { showAdd = true },
+                    onClick = {
+                        clearSaveCandidate()
+                        draftName = ""
+                        draftAddress = ""
+                        draftLat = null
+                        draftLng = null
+                        showAdd = true
+                    },
                     containerColor = fabColor,
                     contentColor = fabContentColor,
                 ) {
@@ -322,17 +383,24 @@ fun PlacesScreen() {
 
     AddPlaceSheet(
         visible = showAdd,
+        initialName = draftName,
+        initialAddress = draftAddress,
         initialLat = draftLat,
         initialLng = draftLng,
         onDismiss = {
             showAdd = false
+            draftName = ""
+            draftAddress = ""
             draftLat = null
             draftLng = null
         },
         onSaved = {
             showAdd = false
+            draftName = ""
+            draftAddress = ""
             draftLat = null
             draftLng = null
+            clearSaveCandidate()
         },
     )
 }
