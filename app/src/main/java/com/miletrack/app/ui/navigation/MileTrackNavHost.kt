@@ -1,0 +1,97 @@
+package com.miletrack.app.ui.navigation
+
+import androidx.compose.foundation.layout.padding
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.BarChart
+import androidx.compose.material.icons.filled.DirectionsCar
+import androidx.compose.material.icons.filled.Place
+import androidx.compose.material.icons.filled.Settings
+import androidx.compose.material3.Icon
+import androidx.compose.material3.NavigationBar
+import androidx.compose.material3.NavigationBarItem
+import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.ui.Modifier
+import androidx.navigation.NavType
+import androidx.navigation.compose.NavHost
+import androidx.navigation.compose.composable
+import androidx.navigation.compose.currentBackStackEntryAsState
+import androidx.navigation.compose.rememberNavController
+import androidx.navigation.navArgument
+import com.miletrack.app.ui.screens.DriveEditScreen
+import com.miletrack.app.ui.screens.DriveListScreen
+import com.miletrack.app.ui.screens.MonthlySummaryScreen
+import com.miletrack.app.ui.screens.PlacesScreen
+import com.miletrack.app.ui.screens.RulesScreen
+import com.miletrack.app.ui.screens.SettingsScreen
+
+@Composable
+fun MileTrackNavHost() {
+    val navController = rememberNavController()
+    val backStack by navController.currentBackStackEntryAsState()
+    val route = backStack?.destination?.route
+    val topLevel = setOf(Routes.DRIVES, Routes.SUMMARY, Routes.PLACES, Routes.SETTINGS)
+
+    Scaffold(
+        bottomBar = {
+            if (route in topLevel) {
+                NavigationBar {
+                    NavigationBarItem(
+                        selected = route == Routes.DRIVES,
+                        onClick = { navController.navigate(Routes.DRIVES) },
+                        icon = { Icon(Icons.Default.DirectionsCar, contentDescription = null) },
+                        label = { Text("Drives") },
+                    )
+                    NavigationBarItem(
+                        selected = route == Routes.SUMMARY,
+                        onClick = { navController.navigate(Routes.SUMMARY) },
+                        icon = { Icon(Icons.Default.BarChart, contentDescription = null) },
+                        label = { Text("Summary") },
+                    )
+                    NavigationBarItem(
+                        selected = route == Routes.PLACES,
+                        onClick = { navController.navigate(Routes.PLACES) },
+                        icon = { Icon(Icons.Default.Place, contentDescription = null) },
+                        label = { Text("Places") },
+                    )
+                    NavigationBarItem(
+                        selected = route == Routes.SETTINGS,
+                        onClick = { navController.navigate(Routes.SETTINGS) },
+                        icon = { Icon(Icons.Default.Settings, contentDescription = null) },
+                        label = { Text("Settings") },
+                    )
+                }
+            }
+        },
+    ) { padding ->
+        NavHost(
+            navController = navController,
+            startDestination = Routes.DRIVES,
+            modifier = Modifier.padding(padding),
+        ) {
+            composable(Routes.DRIVES) {
+                DriveListScreen(
+                    onAddManual = { navController.navigate(Routes.NEW_DRIVE) },
+                    onEditDrive = { navController.navigate(Routes.editDrive(it)) },
+                    onOpenRules = { navController.navigate(Routes.RULES) },
+                )
+            }
+            composable(Routes.SUMMARY) { MonthlySummaryScreen() }
+            composable(Routes.PLACES) { PlacesScreen() }
+            composable(Routes.RULES) { RulesScreen(onBack = { navController.popBackStack() }) }
+            composable(Routes.SETTINGS) { SettingsScreen() }
+            composable(Routes.NEW_DRIVE) {
+                DriveEditScreen(driveId = null, onDone = { navController.popBackStack() })
+            }
+            composable(
+                Routes.EDIT_DRIVE,
+                arguments = listOf(navArgument("driveId") { type = NavType.LongType }),
+            ) {
+                val id = it.arguments?.getLong("driveId") ?: 0L
+                DriveEditScreen(driveId = id, onDone = { navController.popBackStack() })
+            }
+        }
+    }
+}

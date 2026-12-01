@@ -1,0 +1,73 @@
+package com.miletrack.app.data.settings
+
+import android.content.Context
+import androidx.datastore.core.DataStore
+import androidx.datastore.preferences.core.Preferences
+import androidx.datastore.preferences.core.booleanPreferencesKey
+import androidx.datastore.preferences.core.doublePreferencesKey
+import androidx.datastore.preferences.core.edit
+import androidx.datastore.preferences.core.intPreferencesKey
+import androidx.datastore.preferences.core.stringPreferencesKey
+import androidx.datastore.preferences.preferencesDataStore
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.map
+import java.time.LocalTime
+import java.time.format.DateTimeFormatter
+
+private val Context.dataStore: DataStore<Preferences> by preferencesDataStore(name = "settings")
+
+data class UserSettings(
+    val useMetric: Boolean = false,
+    val stopTimeoutMinutes: Int = 5,
+    val mileageRate: Double = 0.67,
+    val workHoursEnabled: Boolean = false,
+    val workHoursStart: LocalTime = LocalTime.of(9, 0),
+    val workHoursEnd: LocalTime = LocalTime.of(17, 0),
+    val trackingEnabled: Boolean = true,
+)
+
+class UserSettingsRepository(private val context: Context) {
+    private val timeFmt = DateTimeFormatter.ofPattern("HH:mm")
+
+    val settings: Flow<UserSettings> = context.dataStore.data.map { prefs ->
+        UserSettings(
+            useMetric = prefs[Keys.USE_METRIC] ?: false,
+            stopTimeoutMinutes = prefs[Keys.STOP_TIMEOUT_MIN] ?: 5,
+            mileageRate = prefs[Keys.MILEAGE_RATE] ?: 0.67,
+            workHoursEnabled = prefs[Keys.WORK_HOURS_ENABLED] ?: false,
+            workHoursStart = parseTime(prefs[Keys.WORK_HOURS_START], LocalTime.of(9, 0)),
+            workHoursEnd = parseTime(prefs[Keys.WORK_HOURS_END], LocalTime.of(17, 0)),
+            trackingEnabled = prefs[Keys.TRACKING_ENABLED] ?: true,
+        )
+    }
+
+    suspend fun update(block: (UserSettings) -> UserSettings) {
+        val current = settingsReplay()
+        val next = block(current)
+        context.dataStore.edit { prefs ->
+            prefs[Keys.USE_METRIC] = next.useMetric
+            prefs[Keys.STOP_TIMEOUT_MIN] = next.stopTimeoutMinutes
+            prefs[Keys.MILEAGE_RATE] = next.mileageRate
+            prefs[Keys.WORK_HOURS_ENABLED] = next.workHoursEnabled
+            prefs[Keys.WORK_HOURS_START] = next.workHoursStart.format(timeFmt)
+            prefs[Keys.WORK_HOURS_END] = next.workHoursEnd.format(timeFmt)
+            prefs[Keys.TRACKING_ENABLED] = next.trackingEnabled
+        }
+    }
+
+    private suspend fun settingsReplay(): UserSettings = settings.first()
+
+    private fun parseTime(raw: String?, fallback: LocalTime): LocalTime =
+        runCatching { LocalTime.parse(raw, timeFmt) }.getOrDefault(fallback)
+
+    private object Keys {
+        val USE_METRIC = booleanPreferencesKey("use_metric")
+        val STOP_TIMEOUT_MIN = intPreferencesKey("stop_timeout_min")
+        val MILEAGE_RATE = doublePreferencesKey("mileage_rate")
+        val WORK_HOURS_ENABLED = booleanPreferencesKey("work_hours_enabled")
+        val WORK_HOURS_START = stringPreferencesKey("work_hours_start")
+        val WORK_HOURS_END = stringPreferencesKey("work_hours_end")
+        val TRACKING_ENABLED = booleanPreferencesKey("tracking_enabled")
+    }
+}

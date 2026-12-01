@@ -1,0 +1,47 @@
+package com.miletrack.app.domain.rules
+
+import com.miletrack.app.domain.model.DriveCategory
+import com.miletrack.app.domain.model.RuleAnchor
+import org.junit.Assert.assertEquals
+import org.junit.Test
+import java.time.LocalTime
+import java.time.ZoneId
+
+class RulesEngineTest {
+    private val engine = RulesEngine()
+
+  private val office = NamedPlace(1, "Office", 37.78, -122.40, 200.0)
+
+    @Test
+    fun matchesEndAtOfficeAsBusiness() {
+        val rules = listOf(
+            ClassificationRule(1, 1, "Office", RuleAnchor.END, DriveCategory.BUSINESS, 200.0, true, false),
+        )
+        val input = RuleMatchInput(37.70, -122.50, 37.7805, -122.4005, 0, 1)
+        val (category, ruleId) = engine.matchRule(input, rules, listOf(office))
+        assertEquals(DriveCategory.BUSINESS, category)
+        assertEquals(1L, ruleId)
+    }
+
+    @Test
+    fun workHoursOverride() {
+        val mondayNineAm = java.time.ZonedDateTime.of(2025, 6, 2, 10, 0, 0, 0, ZoneId.of("America/Los_Angeles"))
+        val result = engine.applyWorkHours(
+            null,
+            mondayNineAm.toInstant().toEpochMilli(),
+            WorkHoursConfig(true, LocalTime.of(9, 0), LocalTime.of(17, 0), ZoneId.of("America/Los_Angeles")),
+        )
+        assertEquals(DriveCategory.BUSINESS, result)
+    }
+
+    @Test
+    fun suggestsRuleAfterRepeats() {
+        val history = List(3) {
+            RuleMatchInput(37.7, -122.5, 37.7802, -122.4002, 0, 1)
+        }
+        val classifications = List(3) { DriveCategory.BUSINESS }
+        val suggestions = engine.suggestRules(history, classifications, listOf(office))
+        assertEquals(1, suggestions.size)
+        assertEquals(RuleAnchor.END, suggestions.first().anchor)
+    }
+}

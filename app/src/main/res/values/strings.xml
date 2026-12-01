@@ -1,0 +1,11 @@
+<resources>
+    <string name="app_name">MileTrack</string>
+    <string name="tracking_notification_title">Tracking drives</string>
+    <string name="tracking_notification_text">MileTrack is monitoring trips in the background.</string>
+    <string name="drive_complete_title">Drive recorded</string>
+    <string name="drive_complete_text">%1$.1f %2$s — classify this trip</string>
+    <string name="action_personal">Personal</string>
+    <string name="action_business">Business</string>
+    <string name="channel_tracking">Drive tracking</string>
+    <string name="channel_drive_complete">Trip classification</string>
+</resources>
