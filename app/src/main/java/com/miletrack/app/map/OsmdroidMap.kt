@@ -1,30 +1,34 @@
 package com.miletrack.app.map
 
 import android.graphics.Paint
-import android.view.MotionEvent
+import android.view.ViewGroup
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.platform.LocalLifecycleOwner
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import com.miletrack.app.data.local.PlaceEntity
 import org.osmdroid.events.MapEventsReceiver
 import org.osmdroid.tileprovider.tilesource.TileSourceFactory
+import org.osmdroid.util.BoundingBox
 import org.osmdroid.util.GeoPoint
 import org.osmdroid.views.MapView
 import org.osmdroid.views.overlay.MapEventsOverlay
@@ -42,10 +46,14 @@ data class RouteOverlay(
 @Composable
 fun OsmdroidMapView(
     modifier: Modifier = Modifier,
+    mapInstanceKey: String = "main",
     places: List<PlaceEntity> = emptyList(),
     route: RouteOverlay? = null,
+    pin: MapPinPreview? = null,
+    userLocation: GeoPoint? = null,
     centerOn: GeoPoint? = null,
-    initialZoom: Double = 13.0,
+    zoomLevel: Double = 14.5,
+    fitPlacesBounds: Boolean = false,
     onMapReady: ((MapView) -> Unit)? = null,
     onLongPress: ((GeoPoint) -> Unit)? = null,
     onTap: ((GeoPoint) -> Unit)? = null,
@@ -55,34 +63,49 @@ fun OsmdroidMapView(
     val lifecycleOwner = LocalLifecycleOwner.current
     var tileError by remember { mutableStateOf(false) }
 
-    val mapView = remember {
+    val mapView = remember(mapInstanceKey) {
         MapView(context).apply {
+            layoutParams = ViewGroup.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.MATCH_PARENT,
+            )
             setTileSource(TileSourceFactory.MAPNIK)
             setMultiTouchControls(true)
             isTilesScaledToDpi = true
-            controller.setZoom(initialZoom)
-            val start = centerOn ?: GeoPoint(39.8283, -98.5795) // US centroid fallback
+            isHorizontalMapRepetitionEnabled = false
+            isVerticalMapRepetitionEnabled = false
+            controller.setZoom(zoomLevel)
+            val start = centerOn ?: userLocation ?: GeoPoint(39.5, -98.35)
             controller.setCenter(start)
         }
     }
 
-    DisposableEffect(lifecycleOwner, mapView) {
+    fun resumeMap() {
+        mapView.onResume()
+        mapView.post {
+            mapView.layoutParams?.height = mapView.height.coerceAtLeast(1)
+            mapView.invalidate()
+        }
+    }
+
+    DisposableEffect(lifecycleOwner, mapView, mapInstanceKey) {
         val observer = LifecycleEventObserver { _, event ->
             when (event) {
-                Lifecycle.Event.ON_RESUME -> mapView.onResume()
+                Lifecycle.Event.ON_RESUME -> resumeMap()
                 Lifecycle.Event.ON_PAUSE -> mapView.onPause()
                 else -> Unit
             }
         }
         lifecycleOwner.lifecycle.addObserver(observer)
-        mapView.onResume()
+        resumeMap()
         onDispose {
             lifecycleOwner.lifecycle.removeObserver(observer)
             mapView.onPause()
+            mapView.onDetach()
         }
     }
 
-    DisposableEffect(places, route, centerOn, onLongPress, onTap) {
+    LaunchedEffect(centerOn, zoomLevel, pin, userLocation, places, fitPlacesBounds, route) {
         mapView.overlays.clear()
         if (onLongPress != null || onTap != null) {
             val receiver = object : MapEventsReceiver {
@@ -99,84 +122,125 @@ fun OsmdroidMapView(
             mapView.overlays.add(MapEventsOverlay(receiver))
         }
 
-        places.forEach { place ->
-            val point = GeoPoint(place.latitude, place.longitude)
-            val marker = Marker(mapView).apply {
-                position = point
-                title = place.name
-                snippet = place.displayAddress()
-                setAnchor(Marker.ANCHOR_CENTER, Marker.ANCHOR_BOTTOM)
-            }
-            mapView.overlays.add(marker)
-
-            val circle = Polygon().apply {
-                points = Polygon.pointsAsCircle(point, place.radiusMeters)
-                fillPaint.color = 0x331565C0
-                outlinePaint.color = 0xFF1565C0.toInt()
-                outlinePaint.strokeWidth = 2f
+        userLocation?.let { loc ->
+            val dot = Polygon().apply {
+                points = Polygon.pointsAsCircle(loc, 12.0)
+                fillPaint.color = 0xCC2196F3.toInt()
+                outlinePaint.color = 0xFFFFFFFF.toInt()
+                outlinePaint.strokeWidth = 3f
                 outlinePaint.style = Paint.Style.STROKE
             }
-            mapView.overlays.add(circle)
+            mapView.overlays.add(dot)
+        }
+
+        places.forEach { place ->
+            val point = GeoPoint(place.latitude, place.longitude)
+            mapView.overlays.add(
+                Marker(mapView).apply {
+                    position = point
+                    title = place.name
+                    snippet = place.displayAddress()
+                    setAnchor(Marker.ANCHOR_CENTER, Marker.ANCHOR_BOTTOM)
+                },
+            )
+            mapView.overlays.add(
+                Polygon().apply {
+                    points = Polygon.pointsAsCircle(point, place.radiusMeters)
+                    fillPaint.color = 0x331565C0
+                    outlinePaint.color = 0xFF1565C0.toInt()
+                    outlinePaint.strokeWidth = 2f
+                    outlinePaint.style = Paint.Style.STROKE
+                },
+            )
+        }
+
+        pin?.let { p ->
+            val point = GeoPoint(p.latitude, p.longitude)
+            mapView.overlays.add(
+                Marker(mapView).apply {
+                    position = point
+                    title = "Selected"
+                    setAnchor(Marker.ANCHOR_CENTER, Marker.ANCHOR_BOTTOM)
+                },
+            )
+            p.radiusMeters?.let { radius ->
+                mapView.overlays.add(
+                    Polygon().apply {
+                        points = Polygon.pointsAsCircle(point, radius)
+                        fillPaint.color = 0x4400897B
+                        outlinePaint.color = 0xFF00897B.toInt()
+                        outlinePaint.strokeWidth = 3f
+                        outlinePaint.style = Paint.Style.STROKE
+                    },
+                )
+            }
+            mapView.controller.animateTo(point)
+            mapView.controller.setZoom(zoomLevel.coerceIn(3.0, 20.0))
         }
 
         route?.let { r ->
-            val line = Polyline().apply {
-                setPoints(
-                    listOf(
-                        GeoPoint(r.startLat, r.startLon),
-                        GeoPoint(r.endLat, r.endLon),
-                    ),
-                )
-                outlinePaint.color = 0xFF00897B.toInt()
-                outlinePaint.strokeWidth = 8f
+            val start = GeoPoint(r.startLat, r.startLon)
+            val end = GeoPoint(r.endLat, r.endLon)
+            if (start.latitude != end.latitude || start.longitude != end.longitude) {
+                val line = Polyline().apply {
+                    setPoints(listOf(start, end))
+                    outlinePaint.color = 0xFF00897B.toInt()
+                    outlinePaint.strokeWidth = 8f
+                }
+                mapView.overlays.add(line)
+                mapView.post { mapView.zoomToBoundingBox(line.bounds, true, 80) }
             }
-            mapView.overlays.add(line)
-            val startMarker = Marker(mapView).apply {
-                position = GeoPoint(r.startLat, r.startLon)
+            mapView.overlays.add(Marker(mapView).apply {
+                position = start
                 title = "Start"
                 setAnchor(Marker.ANCHOR_CENTER, Marker.ANCHOR_BOTTOM)
-            }
-            val endMarker = Marker(mapView).apply {
-                position = GeoPoint(r.endLat, r.endLon)
+            })
+            mapView.overlays.add(Marker(mapView).apply {
+                position = end
                 title = "End"
                 setAnchor(Marker.ANCHOR_CENTER, Marker.ANCHOR_BOTTOM)
+            })
+        }
+
+        when {
+            fitPlacesBounds && places.isNotEmpty() -> {
+                val box = placesBoundingBox(places)
+                mapView.post { mapView.zoomToBoundingBox(box, true, 100) }
             }
-            mapView.overlays.add(startMarker)
-            mapView.overlays.add(endMarker)
-            mapView.post {
-                mapView.zoomToBoundingBox(line.bounds, true, 80)
+            centerOn != null -> {
+                mapView.controller.animateTo(centerOn)
+                mapView.controller.setZoom(zoomLevel.coerceIn(3.0, 20.0))
+            }
+            userLocation != null && pin == null && route == null && !fitPlacesBounds -> {
+                mapView.controller.animateTo(userLocation)
+                mapView.controller.setZoom(zoomLevel.coerceIn(3.0, 20.0))
             }
         }
 
-        centerOn?.let { mapView.controller.animateTo(it) }
-        mapView.invalidate()
+        resumeMap()
         onMapReady?.invoke(mapView)
-        onDispose { }
     }
 
-    Box(modifier = modifier) {
+    Box(
+        modifier = modifier.clip(RoundedCornerShape(12.dp)),
+    ) {
         AndroidView(
             modifier = Modifier.fillMaxSize(),
             factory = { mapView },
             update = { map ->
-                map.setOnTouchListener { _, event ->
-                    if (event.action == MotionEvent.ACTION_UP && map.tileProvider.tileSource == null) {
-                        tileError = true
-                    }
-                    false
-                }
+                resumeMap()
             },
         )
         if (tileError && showOfflineHint) {
             Surface(
                 modifier = Modifier
                     .align(Alignment.BottomCenter)
-                    .padding(16.dp),
+                    .padding(12.dp),
                 color = MaterialTheme.colorScheme.errorContainer,
                 shape = MaterialTheme.shapes.medium,
             ) {
                 Text(
-                    "Map tiles unavailable. Check network — MileTrack uses OpenStreetMap (no API key).",
+                    "Map tiles unavailable. Check network.",
                     modifier = Modifier.padding(12.dp),
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onErrorContainer,
@@ -184,4 +248,19 @@ fun OsmdroidMapView(
             }
         }
     }
+}
+
+private fun placesBoundingBox(places: List<PlaceEntity>): BoundingBox {
+    var minLat = places.first().latitude
+    var maxLat = minLat
+    var minLon = places.first().longitude
+    var maxLon = minLon
+    places.forEach { p ->
+        minLat = minOf(minLat, p.latitude)
+        maxLat = maxOf(maxLat, p.latitude)
+        minLon = minOf(minLon, p.longitude)
+        maxLon = maxOf(maxLon, p.longitude)
+    }
+    val pad = 0.01
+    return BoundingBox(maxLat + pad, maxLon + pad, minLat - pad, minLon - pad)
 }
