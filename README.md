@@ -18,6 +18,19 @@ On-device Android mileage tracker (MileIQ-style) for sideloading on two phones. 
 - Android **8.0+** (API 26+), tested target SDK 35
 - Android Studio or JDK 17 + Android SDK for local builds
 
+## Installing updates
+
+Every push is built by GitHub Actions (`.github/workflows/android-build.yml`):
+
+- All builds are signed with the same key (repo secret `DEBUG_KEYSTORE_BASE64`; backup copy at
+  `~/.android/miletrack-debug.keystore` on the Mint desktop), and `versionCode` is
+  `1000 + run number`, so **each new APK installs over the old one — no uninstall, trips kept.**
+- Builds of `main` are published under **Releases** as `MileTrack-<version>.apk`. Download it on the
+  phone and tap to install.
+- Builds of other branches are under **Actions → run → Artifacts** (a zip containing the APK).
+- Don't sideload a locally built APK over a GitHub one: local builds use a lower version number and a
+  different key unless you copy the keystore above.
+
 ## Build
 
 ```bash
