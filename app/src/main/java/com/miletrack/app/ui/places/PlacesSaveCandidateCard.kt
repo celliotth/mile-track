@@ -9,6 +9,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material3.Button
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -25,6 +26,7 @@ import com.miletrack.app.domain.places.PlacePrefillFields
 fun PlacesSaveCandidateCard(
     candidate: PlacePrefillFields,
     onSaveAsPlace: () -> Unit,
+    onDirections: () -> Unit,
     onDismiss: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
@@ -58,13 +60,24 @@ fun PlacesSaveCandidateCard(
                     Icon(Icons.Default.Close, contentDescription = "Dismiss")
                 }
             }
-            Button(
-                onClick = onSaveAsPlace,
+            Row(
                 modifier = Modifier
                     .fillMaxWidth()
                     .padding(top = 12.dp),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
             ) {
-                Text("Save as place")
+                OutlinedButton(
+                    onClick = onDirections,
+                    modifier = Modifier.weight(1f),
+                ) {
+                    Text("Directions")
+                }
+                Button(
+                    onClick = onSaveAsPlace,
+                    modifier = Modifier.weight(1f),
+                ) {
+                    Text("Save as place")
+                }
             }
         }
     }

@@ -5,6 +5,7 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -20,6 +21,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.MyLocation
+import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material3.BottomSheetDefaults
 import androidx.compose.material3.BottomSheetScaffold
@@ -30,6 +32,8 @@ import androidx.compose.material3.FloatingActionButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.SheetValue
 import androidx.compose.material3.Surface
@@ -66,6 +70,7 @@ import com.miletrack.app.ui.LocalBottomBarInset
 import com.miletrack.app.ui.components.GeocodeSuggestionList
 import com.miletrack.app.ui.components.MapStatusBarScrim
 import com.miletrack.app.ui.health.RefreshPermissionHealthOnResume
+import com.miletrack.app.ui.navigation.launchMapDirections
 import com.miletrack.app.ui.places.AddPlaceSheet
 import com.miletrack.app.ui.places.PlacesSaveCandidateCard
 import kotlinx.coroutines.Job
@@ -217,10 +222,22 @@ fun PlacesScreen() {
                         verticalArrangement = Arrangement.spacedBy(8.dp),
                     ) {
                         items(places, key = { it.id }) { place ->
-                            PlaceRow(place, settings.useMetric) {
-                                clearSaveCandidate()
-                                jumpTo(place.latitude, place.longitude, 16.0)
-                            }
+                            PlaceRow(
+                                place = place,
+                                useMetric = settings.useMetric,
+                                onTap = {
+                                    clearSaveCandidate()
+                                    jumpTo(place.latitude, place.longitude, 16.0)
+                                },
+                                onDirections = {
+                                    context.launchMapDirections(
+                                        place.latitude,
+                                        place.longitude,
+                                        label = place.name,
+                                        address = place.displayAddress(),
+                                    )
+                                },
+                            )
                         }
                     }
                 }
@@ -335,6 +352,14 @@ fun PlacesScreen() {
                 PlacesSaveCandidateCard(
                     candidate = candidate,
                     onSaveAsPlace = { openAddFromCandidate(candidate) },
+                    onDirections = {
+                        context.launchMapDirections(
+                            candidate.latitude,
+                            candidate.longitude,
+                            label = candidate.name,
+                            address = candidate.formattedAddress,
+                        )
+                    },
                     onDismiss = { clearSaveCandidate() },
                     modifier = Modifier
                         .align(Alignment.BottomCenter)
@@ -406,21 +431,47 @@ fun PlacesScreen() {
 }
 
 @Composable
-private fun PlaceRow(place: PlaceEntity, useMetric: Boolean, onTap: () -> Unit) {
+private fun PlaceRow(
+    place: PlaceEntity,
+    useMetric: Boolean,
+    onTap: () -> Unit,
+    onDirections: () -> Unit,
+) {
+    var menuOpen by remember { mutableStateOf(false) }
     Card(
-        modifier = Modifier
-            .fillMaxWidth()
-            .clickable(onClick = onTap),
+        modifier = Modifier.fillMaxWidth(),
         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant),
     ) {
-        Column(modifier = Modifier.padding(16.dp)) {
-            Text(place.name, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
-            Text(place.displayAddress(), style = MaterialTheme.typography.bodyMedium)
-            Text(
-                "Radius: ${PlaceRadiusFormatter.sliderLabel(place.radiusMeters, useMetric)}",
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .clickable(onClick = onTap)
+                .padding(start = 16.dp, end = 4.dp, top = 16.dp, bottom = 16.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Column(modifier = Modifier.weight(1f)) {
+                Text(place.name, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
+                Text(place.displayAddress(), style = MaterialTheme.typography.bodyMedium)
+                Text(
+                    "Radius: ${PlaceRadiusFormatter.sliderLabel(place.radiusMeters, useMetric)}",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+            Box {
+                IconButton(onClick = { menuOpen = true }) {
+                    Icon(Icons.Default.MoreVert, contentDescription = "Place actions")
+                }
+                DropdownMenu(expanded = menuOpen, onDismissRequest = { menuOpen = false }) {
+                    DropdownMenuItem(
+                        text = { Text("Directions") },
+                        onClick = {
+                            menuOpen = false
+                            onDirections()
+                        },
+                    )
+                }
+            }
         }
     }
 }
