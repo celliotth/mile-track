@@ -13,8 +13,8 @@ android {
         applicationId = "com.miletrack.app"
         minSdk = 26
         targetSdk = 35
-        versionCode = 16
-        versionName = "1.5.1-settings-switches"
+        versionCode = 17
+        versionName = "1.5.2-places-map-camera"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         vectorDrawables {
             useSupportLibrary = true

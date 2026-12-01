@@ -59,6 +59,8 @@ import androidx.compose.ui.unit.dp
 import com.miletrack.app.data.geocode.AddressGeocoder
 import com.miletrack.app.data.local.PlaceEntity
 import com.miletrack.app.domain.geocode.GeocodeResult
+import com.miletrack.app.data.settings.MapCameraPreferencesRepository
+import com.miletrack.app.domain.map.MapRecenterPolicy
 import com.miletrack.app.domain.places.PlacePrefillFields
 import com.miletrack.app.domain.places.PlacePrefillMapper
 import com.miletrack.app.domain.places.PlaceRadiusFormatter
@@ -78,6 +80,8 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import org.osmdroid.util.GeoPoint
 
+private data class BootMapCamera(val center: GeoPoint, val zoom: Double)
+
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun PlacesScreen() {
@@ -90,6 +94,18 @@ fun PlacesScreen() {
         initial = com.miletrack.app.data.settings.UserSettings(),
     )
     val places by container.repository.places.collectAsState(initial = emptyList())
+    val mapCameraRepo = container.mapCameraPreferencesRepository
+    val bootCamera = remember {
+        val saved = mapCameraRepo.readBlocking()
+        val fused = MapLocationHelper.lastKnownGeoPointBlocking(context)
+        val center = when {
+            saved != null -> saved.toGeoPoint()
+            fused != null -> fused
+            else -> GeoPoint(39.5, -98.35)
+        }
+        val zoom = saved?.zoom ?: MapCameraPreferencesRepository.DEFAULT_ZOOM
+        BootMapCamera(center, zoom)
+    }
     var showAdd by remember { mutableStateOf(false) }
     var draftName by remember { mutableStateOf("") }
     var draftAddress by remember { mutableStateOf("") }
@@ -98,7 +114,8 @@ fun PlacesScreen() {
     var saveCandidate by remember { mutableStateOf<PlacePrefillFields?>(null) }
     var userLocation by remember { mutableStateOf<GeoPoint?>(null) }
     var mapCenter by remember { mutableStateOf<GeoPoint?>(null) }
-    var mapZoom by remember { mutableStateOf(14.5) }
+    var mapZoom by remember { mutableStateOf(bootCamera.zoom) }
+    var animateCamera by remember { mutableStateOf(false) }
     var searchQuery by remember { mutableStateOf("") }
     var searchSuggestions by remember { mutableStateOf<List<GeocodeResult>>(emptyList()) }
     var searchJob by remember { mutableStateOf<Job?>(null) }
@@ -112,18 +129,26 @@ fun PlacesScreen() {
     RefreshPermissionHealthOnResume(container.permissionHealthMonitor)
 
     LaunchedEffect(Unit) {
-        val loc = MapLocationHelper.lastKnownGeoPoint(context)
-        userLocation = loc
-        if (places.isEmpty() && loc != null) {
-            mapCenter = loc
-            mapZoom = 14.5
-        }
-    }
-
-    LaunchedEffect(places.size) {
-        if (places.isNotEmpty()) {
-            mapZoom = 13.0
-            mapCenter = null
+        val fresh = MapLocationHelper.lastKnownGeoPoint(context)
+        userLocation = fresh
+        val shownCenter = mapCenter ?: bootCamera.center
+        if (fresh != null) {
+            if (MapRecenterPolicy.shouldRecenter(
+                    shownCenter.latitude,
+                    shownCenter.longitude,
+                    fresh.latitude,
+                    fresh.longitude,
+                )
+            ) {
+                mapCenter = fresh
+                mapZoom = MapCameraPreferencesRepository.DEFAULT_ZOOM
+                animateCamera = false
+            }
+            mapCameraRepo.save(
+                (mapCenter ?: fresh).latitude,
+                (mapCenter ?: fresh).longitude,
+                mapZoom,
+            )
         }
     }
 
@@ -145,12 +170,17 @@ fun PlacesScreen() {
         searchSuggestions = emptyList()
         mapCenter = GeoPoint(prefill.latitude, prefill.longitude)
         mapZoom = PlacePrefillMapper.SEARCH_RESULT_ZOOM
+        animateCamera = true
         focusManager.clearFocus()
     }
 
-    fun jumpTo(lat: Double, lon: Double, zoom: Double = 15.0) {
+    fun jumpTo(lat: Double, lon: Double, zoom: Double = 15.0, animate: Boolean = true) {
         mapCenter = GeoPoint(lat, lon)
         mapZoom = zoom
+        animateCamera = animate
+        scope.launch {
+            mapCameraRepo.save(lat, lon, zoom)
+        }
     }
 
     fun searchBias(): Pair<Double?, Double?> {
@@ -260,7 +290,11 @@ fun PlacesScreen() {
                 userLocation = userLocation,
                 centerOn = mapCenter,
                 zoomLevel = mapZoom,
-                fitPlacesBounds = places.isNotEmpty() && mapCenter == null && saveCandidate == null,
+                initialCenter = bootCamera.center,
+                initialZoom = bootCamera.zoom,
+                animateCamera = animateCamera,
+                followUserLocation = false,
+                fitPlacesBounds = false,
                 clipMapToRoundedRect = false,
                 onLongPress = { point ->
                     scope.launch {
@@ -273,6 +307,7 @@ fun PlacesScreen() {
                         saveCandidate = prefill
                         mapCenter = GeoPoint(prefill.latitude, prefill.longitude)
                         mapZoom = PlacePrefillMapper.SEARCH_RESULT_ZOOM
+                        animateCamera = true
                         searchSuggestions = emptyList()
                         focusManager.clearFocus()
                     }
@@ -380,7 +415,7 @@ fun PlacesScreen() {
                             val loc = MapLocationHelper.lastKnownGeoPoint(context) ?: return@launch
                             userLocation = loc
                             clearSaveCandidate()
-                            jumpTo(loc.latitude, loc.longitude, 15.0)
+                            jumpTo(loc.latitude, loc.longitude, 15.0, animate = true)
                         }
                     },
                     containerColor = fabColor,

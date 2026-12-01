@@ -27,6 +27,7 @@ class MileTrackApplication : Application() {
 
     val database by lazy { MileTrackDatabase.get(this) }
     val settingsRepository by lazy { UserSettingsRepository(this) }
+    val mapCameraPreferencesRepository by lazy { com.miletrack.app.data.settings.MapCameraPreferencesRepository(this) }
     val backupSettingsRepository by lazy { BackupSettingsRepository(this) }
     val safTreeStorage by lazy { SafTreeStorage(this) }
     val permissionHealthMonitor by lazy {

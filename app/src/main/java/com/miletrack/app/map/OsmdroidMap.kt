@@ -44,6 +44,9 @@ data class RouteOverlay(
     val endLon: Double,
 )
 
+private val DEFAULT_MAP_CENTER = GeoPoint(39.5, -98.35)
+private const val MAP_LOADING_BACKGROUND = 0xFF1C1C1E.toInt()
+
 @Composable
 fun OsmdroidMapView(
     modifier: Modifier = Modifier,
@@ -54,6 +57,10 @@ fun OsmdroidMapView(
     userLocation: GeoPoint? = null,
     centerOn: GeoPoint? = null,
     zoomLevel: Double = 14.5,
+    initialCenter: GeoPoint? = null,
+    initialZoom: Double? = null,
+    animateCamera: Boolean = true,
+    followUserLocation: Boolean = true,
     fitPlacesBounds: Boolean = false,
     onMapReady: ((MapView) -> Unit)? = null,
     onLongPress: ((GeoPoint) -> Unit)? = null,
@@ -65,21 +72,25 @@ fun OsmdroidMapView(
     val lifecycleOwner = LocalLifecycleOwner.current
     var tileError by remember { mutableStateOf(false) }
 
+    val bootCenter = initialCenter ?: centerOn ?: userLocation ?: DEFAULT_MAP_CENTER
+    val bootZoom = initialZoom ?: zoomLevel
+
     val mapView = remember(mapInstanceKey) {
         MapView(context).apply {
             layoutParams = ViewGroup.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT,
                 ViewGroup.LayoutParams.MATCH_PARENT,
             )
+            setBackgroundColor(MAP_LOADING_BACKGROUND)
             setTileSource(TileSourceFactory.MAPNIK)
             setMultiTouchControls(true)
             zoomController.setVisibility(CustomZoomButtonsController.Visibility.NEVER)
             isTilesScaledToDpi = true
             isHorizontalMapRepetitionEnabled = false
             isVerticalMapRepetitionEnabled = false
-            controller.setZoom(zoomLevel)
-            val start = centerOn ?: userLocation ?: GeoPoint(39.5, -98.35)
-            controller.setCenter(start)
+            setUseDataConnection(true)
+            controller.setZoom(bootZoom.coerceIn(3.0, 20.0))
+            controller.setCenter(bootCenter)
         }
     }
 
@@ -104,11 +115,10 @@ fun OsmdroidMapView(
         onDispose {
             lifecycleOwner.lifecycle.removeObserver(observer)
             mapView.onPause()
-            mapView.onDetach()
         }
     }
 
-    LaunchedEffect(centerOn, zoomLevel, pin, userLocation, places, fitPlacesBounds, route) {
+    LaunchedEffect(places, userLocation, pin, route, onLongPress, onTap) {
         mapView.overlays.clear()
         if (onLongPress != null || onTap != null) {
             val receiver = object : MapEventsReceiver {
@@ -188,10 +198,6 @@ fun OsmdroidMapView(
                     },
                 )
             }
-            if (centerOn == null || centerOn.latitude == p.latitude && centerOn.longitude == p.longitude) {
-                mapView.controller.animateTo(point)
-                mapView.controller.setZoom(zoomLevel.coerceIn(3.0, 20.0))
-            }
         }
 
         route?.let { r ->
@@ -218,22 +224,28 @@ fun OsmdroidMapView(
             })
         }
 
+        mapView.invalidate()
+    }
+
+    LaunchedEffect(centerOn, zoomLevel, fitPlacesBounds, places.size, userLocation, pin, route, followUserLocation) {
+        val zoom = zoomLevel.coerceIn(3.0, 20.0)
+        val animate = animateCamera
         when {
             centerOn != null -> {
-                mapView.controller.animateTo(centerOn)
-                mapView.controller.setZoom(zoomLevel.coerceIn(3.0, 20.0))
+                applyCamera(mapView, centerOn, zoom, animate)
             }
             fitPlacesBounds && places.isNotEmpty() -> {
                 val box = placesBoundingBox(places)
                 mapView.post { mapView.zoomToBoundingBox(box, true, 100) }
             }
-            userLocation != null && pin == null && route == null && !fitPlacesBounds -> {
-                mapView.controller.animateTo(userLocation)
-                mapView.controller.setZoom(zoomLevel.coerceIn(3.0, 20.0))
+            followUserLocation &&
+                userLocation != null &&
+                pin == null &&
+                route == null &&
+                !fitPlacesBounds -> {
+                applyCamera(mapView, userLocation, zoom, animate)
             }
         }
-
-        resumeMap()
         onMapReady?.invoke(mapView)
     }
 
@@ -246,9 +258,7 @@ fun OsmdroidMapView(
         AndroidView(
             modifier = Modifier.fillMaxSize(),
             factory = { mapView },
-            update = { map ->
-                resumeMap()
-            },
+            update = { },
         )
         if (tileError && showOfflineHint) {
             Surface(
@@ -267,6 +277,15 @@ fun OsmdroidMapView(
             }
         }
     }
+}
+
+private fun applyCamera(mapView: MapView, center: GeoPoint, zoom: Double, animate: Boolean) {
+    if (animate) {
+        mapView.controller.animateTo(center)
+    } else {
+        mapView.controller.setCenter(center)
+    }
+    mapView.controller.setZoom(zoom)
 }
 
 private fun placesBoundingBox(places: List<PlaceEntity>): BoundingBox {
