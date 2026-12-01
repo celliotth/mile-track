@@ -79,6 +79,8 @@ fun AddPlaceSheet(
     initialAddress: String = "",
     initialLat: Double? = null,
     initialLng: Double? = null,
+    /** When set, the sheet edits this place instead of adding a new one. */
+    editingPlace: PlaceEntity? = null,
     onDismiss: () -> Unit,
     onSaved: () -> Unit,
 ) {
@@ -156,9 +158,29 @@ fun AddPlaceSheet(
         }
     }
 
-    LaunchedEffect(visible, initialName, initialAddress, initialLat, initialLng) {
+    LaunchedEffect(visible, initialName, initialAddress, initialLat, initialLng, editingPlace) {
         if (!visible) return@LaunchedEffect
         userLocation = MapLocationHelper.lastKnownGeoPoint(context)
+        if (editingPlace != null) {
+            name = editingPlace.name
+            organization = editingPlace.organization
+            selection = PlaceSearchSelectionState(
+                query = editingPlace.displayAddress(),
+                formattedAddress = editingPlace.formattedAddress,
+                latitude = editingPlace.latitude,
+                longitude = editingPlace.longitude,
+                locationSource = PlaceLocationSource.MAP_PIN,
+                searchLocked = true,
+            )
+            radiusPreset = PlaceRadiusPreset.fromMeters(editingPlace.radiusMeters)
+            radiusMeters = editingPlace.radiusMeters
+            mapZoom = 16.0
+            mapEpoch++
+            suggestions = emptyList()
+            searchAttempted = false
+            saveAttempted = false
+            return@LaunchedEffect
+        }
         name = initialName
         selection = when {
             initialLat != null && initialLng != null -> PlaceSearchSelectionState(
@@ -213,7 +235,7 @@ fun AddPlaceSheet(
                 .verticalScroll(rememberScrollState())
                 .padding(horizontal = 20.dp, vertical = 8.dp),
         ) {
-            Text("New place", style = MaterialTheme.typography.headlineSmall)
+            Text(if (editingPlace != null) "Edit place" else "New place", style = MaterialTheme.typography.headlineSmall)
             OutlinedTextField(
                 value = name,
                 onValueChange = { name = it },
@@ -412,16 +434,20 @@ fun AddPlaceSheet(
                     saveAttempted = true
                     if (!hasCommittedPoint || name.isBlank() || lat == null || lng == null) return@Button
                     scope.launch {
-                        container.repository.savePlace(
-                            PlaceEntity(
-                                name = name.trim(),
-                                formattedAddress = selection.formattedAddress.ifBlank { selection.query }.trim(),
-                                latitude = lat,
-                                longitude = lng,
-                                radiusMeters = radiusMeters,
-                                organization = organization.trim(),
-                            ),
+                        val place = PlaceEntity(
+                            id = editingPlace?.id ?: 0,
+                            name = name.trim(),
+                            formattedAddress = selection.formattedAddress.ifBlank { selection.query }.trim(),
+                            latitude = lat,
+                            longitude = lng,
+                            radiusMeters = radiusMeters,
+                            organization = organization.trim(),
                         )
+                        if (editingPlace != null) {
+                            container.repository.updatePlace(place)
+                        } else {
+                            container.repository.savePlace(place)
+                        }
                         onSaved()
                         onDismiss()
                     }
