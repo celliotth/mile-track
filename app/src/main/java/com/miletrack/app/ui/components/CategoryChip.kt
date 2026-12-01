@@ -2,7 +2,13 @@ package com.miletrack.app.ui.components
 
 import androidx.compose.material3.AssistChip
 import androidx.compose.material3.AssistChipDefaults
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.luminance
+import androidx.compose.ui.unit.dp
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.graphics.Color
@@ -12,31 +18,37 @@ import com.miletrack.app.ui.theme.MilePersonal
 import com.miletrack.app.ui.theme.MileUnclassified
 import com.miletrack.app.ui.theme.MileVolunteer
 
+/**
+ * Category tag on trip cards. A plain badge rather than a disabled chip, with separate
+ * dark-mode colors: the original dark purple/green were unreadable on the dark background.
+ */
 @Composable
 fun CategoryChip(category: DriveCategory, modifier: androidx.compose.ui.Modifier = androidx.compose.ui.Modifier) {
-    val (label, container) = when (category) {
-        DriveCategory.BUSINESS -> "Business" to MileBusiness.copy(alpha = 0.15f)
-        DriveCategory.PERSONAL -> "Personal" to MilePersonal.copy(alpha = 0.15f)
-        DriveCategory.VOLUNTEER -> "Volunteer" to MileVolunteer.copy(alpha = 0.15f)
-        DriveCategory.UNCLASSIFIED -> "Unclassified" to MileUnclassified.copy(alpha = 0.12f)
+    val dark = MaterialTheme.colorScheme.background.luminance() < 0.5f
+    val textColor = when (category) {
+        DriveCategory.BUSINESS -> if (dark) Color(0xFFA5D6A7) else MileBusiness
+        DriveCategory.PERSONAL -> if (dark) Color(0xFFE1BEE7) else MilePersonal
+        DriveCategory.VOLUNTEER -> if (dark) Color(0xFF80DEEA) else MileVolunteer
+        DriveCategory.UNCLASSIFIED -> if (dark) Color(0xFFE0E0E0) else MileUnclassified
     }
-    val labelColor = when (category) {
+    val background = when (category) {
         DriveCategory.BUSINESS -> MileBusiness
         DriveCategory.PERSONAL -> MilePersonal
         DriveCategory.VOLUNTEER -> MileVolunteer
         DriveCategory.UNCLASSIFIED -> MileUnclassified
-    }
-    AssistChip(
-        onClick = {},
-        enabled = false,
+    }.copy(alpha = if (dark) 0.35f else 0.15f)
+    Surface(
         modifier = modifier,
-        label = { Text(label, color = labelColor) },
-        colors = AssistChipDefaults.assistChipColors(
-            disabledContainerColor = container,
-            disabledLabelColor = labelColor,
-        ),
-        border = null,
-    )
+        shape = RoundedCornerShape(8.dp),
+        color = background,
+    ) {
+        Text(
+            category.label,
+            color = textColor,
+            style = MaterialTheme.typography.labelLarge,
+            modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
+        )
+    }
 }
 
 @Composable
