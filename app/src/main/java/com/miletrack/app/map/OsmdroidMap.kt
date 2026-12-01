@@ -1,6 +1,7 @@
 package com.miletrack.app.map
 
 import android.graphics.Paint
+import android.view.View
 import android.view.ViewGroup
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
@@ -93,6 +94,12 @@ fun OsmdroidMapView(
             setUseDataConnection(true)
             controller.setZoom(bootZoom.coerceIn(3.0, 20.0))
             controller.setCenter(bootCenter)
+            // In a bottom sheet the map starts at zero size; camera moves made then are lost and
+            // osmdroid shows 0,0 (ocean off Africa). Re-apply once it has real dimensions.
+            whenSized {
+                controller.setZoom(bootZoom.coerceIn(3.0, 20.0))
+                controller.setCenter(bootCenter)
+            }
         }
     }
 
@@ -217,7 +224,7 @@ fun OsmdroidMapView(
                     outlinePaint.strokeJoin = Paint.Join.ROUND
                 }
                 mapView.overlays.add(line)
-                mapView.post { mapView.zoomToBoundingBox(line.bounds, true, 80) }
+                mapView.whenSized { mapView.zoomToBoundingBox(line.bounds, false, 80) }
             }
             mapView.overlays.add(Marker(mapView).apply {
                 position = start
@@ -243,7 +250,7 @@ fun OsmdroidMapView(
             }
             fitPlacesBounds && places.isNotEmpty() -> {
                 val box = placesBoundingBox(places)
-                mapView.post { mapView.zoomToBoundingBox(box, true, 100) }
+                mapView.whenSized { mapView.zoomToBoundingBox(box, false, 100) }
             }
             followUserLocation &&
                 userLocation != null &&
@@ -287,12 +294,46 @@ fun OsmdroidMapView(
 }
 
 private fun applyCamera(mapView: MapView, center: GeoPoint, zoom: Double, animate: Boolean) {
-    if (animate) {
-        mapView.controller.animateTo(center)
-    } else {
-        mapView.controller.setCenter(center)
+    val alreadySized = mapView.isSized()
+    mapView.whenSized {
+        mapView.controller.setZoom(zoom)
+        // Animating from an unsized map's bogus 0,0 position goes wrong; jump instead.
+        if (animate && alreadySized) {
+            mapView.controller.animateTo(center)
+        } else {
+            mapView.controller.setCenter(center)
+        }
     }
-    mapView.controller.setZoom(zoom)
+}
+
+private fun MapView.isSized(): Boolean = isLayoutOccurred && width > 0 && height > 0
+
+/** Runs [action] now if the map has been laid out with a real size, otherwise right after it is. */
+private fun MapView.whenSized(action: () -> Unit) {
+    if (isSized()) {
+        action()
+        return
+    }
+    addOnLayoutChangeListener(
+        object : View.OnLayoutChangeListener {
+            override fun onLayoutChange(
+                v: View,
+                left: Int,
+                top: Int,
+                right: Int,
+                bottom: Int,
+                oldLeft: Int,
+                oldTop: Int,
+                oldRight: Int,
+                oldBottom: Int,
+            ) {
+                if (v.width > 0 && v.height > 0) {
+                    v.removeOnLayoutChangeListener(this)
+                    v.post { action() }
+                }
+            }
+        },
+    )
 }
 
 private fun placesBoundingBox(places: List<PlaceEntity>): BoundingBox {
