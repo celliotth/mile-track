@@ -62,6 +62,8 @@ import com.miletrack.app.domain.places.PlaceRadiusFormatter
 import com.miletrack.app.map.MapLocationHelper
 import com.miletrack.app.map.OsmdroidMapView
 import com.miletrack.app.ui.LocalAppContainer
+import com.miletrack.app.ui.LocalBottomBarInset
+import com.miletrack.app.ui.components.MapStatusBarScrim
 import com.miletrack.app.ui.health.RefreshPermissionHealthOnResume
 import com.miletrack.app.ui.places.AddPlaceSheet
 import kotlinx.coroutines.Job
@@ -119,9 +121,15 @@ fun PlacesScreen() {
         mapZoom = zoom
     }
 
+    val fabColor = MaterialTheme.colorScheme.primaryContainer
+    val fabContentColor = MaterialTheme.colorScheme.onPrimaryContainer
+    val bottomBarInset = LocalBottomBarInset.current
+    val sheetPeekHeight = 88.dp + bottomBarInset
+
     BottomSheetScaffold(
+        modifier = Modifier.fillMaxSize(),
         scaffoldState = scaffoldState,
-        sheetPeekHeight = 72.dp,
+        sheetPeekHeight = sheetPeekHeight,
         sheetShape = RoundedCornerShape(topStart = 20.dp, topEnd = 20.dp),
         sheetContainerColor = MaterialTheme.colorScheme.surface,
         sheetDragHandle = { BottomSheetDefaults.DragHandle() },
@@ -129,8 +137,7 @@ fun PlacesScreen() {
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .windowInsetsPadding(WindowInsets.navigationBars)
-                    .padding(horizontal = 16.dp, vertical = 8.dp),
+                    .padding(horizontal = 16.dp, vertical = 12.dp),
             ) {
                 if (places.isEmpty()) {
                     Text(
@@ -143,7 +150,7 @@ fun PlacesScreen() {
                         "${places.size} saved place${if (places.size == 1) "" else "s"}",
                         style = MaterialTheme.typography.titleMedium,
                         fontWeight = FontWeight.SemiBold,
-                        modifier = Modifier.padding(bottom = 8.dp),
+                        modifier = Modifier.padding(bottom = 4.dp),
                     )
                     LazyColumn(
                         contentPadding = PaddingValues(bottom = 24.dp),
@@ -165,6 +172,8 @@ fun PlacesScreen() {
                 .fillMaxSize()
                 .padding(bottom = innerPadding.calculateBottomPadding()),
         ) {
+            MapStatusBarScrim(modifier = Modifier.align(Alignment.TopCenter))
+
             OsmdroidMapView(
                 modifier = Modifier.fillMaxSize(),
                 mapInstanceKey = "places-main",
@@ -279,31 +288,33 @@ fun PlacesScreen() {
                 }
             }
 
-            SmallFloatingActionButton(
-                onClick = {
-                    scope.launch {
-                        val loc = MapLocationHelper.lastKnownGeoPoint(context) ?: return@launch
-                        userLocation = loc
-                        jumpTo(loc.latitude, loc.longitude, 15.0)
-                    }
-                },
-                modifier = Modifier
-                    .align(Alignment.TopEnd)
-                    .windowInsetsPadding(WindowInsets.statusBars)
-                    .padding(top = 120.dp, end = 16.dp),
-                containerColor = MaterialTheme.colorScheme.primaryContainer,
-            ) {
-                Icon(Icons.Default.MyLocation, contentDescription = "My location")
-            }
-
-            FloatingActionButton(
-                onClick = { showAdd = true },
+            Column(
                 modifier = Modifier
                     .align(Alignment.BottomEnd)
                     .padding(end = 16.dp, bottom = 16.dp),
-                containerColor = MaterialTheme.colorScheme.primary,
+                verticalArrangement = Arrangement.spacedBy(12.dp),
+                horizontalAlignment = Alignment.End,
             ) {
-                Icon(Icons.Default.Add, contentDescription = "Add place")
+                SmallFloatingActionButton(
+                    onClick = {
+                        scope.launch {
+                            val loc = MapLocationHelper.lastKnownGeoPoint(context) ?: return@launch
+                            userLocation = loc
+                            jumpTo(loc.latitude, loc.longitude, 15.0)
+                        }
+                    },
+                    containerColor = fabColor,
+                    contentColor = fabContentColor,
+                ) {
+                    Icon(Icons.Default.MyLocation, contentDescription = "My location")
+                }
+                FloatingActionButton(
+                    onClick = { showAdd = true },
+                    containerColor = fabColor,
+                    contentColor = fabContentColor,
+                ) {
+                    Icon(Icons.Default.Add, contentDescription = "Add place")
+                }
             }
         }
     }

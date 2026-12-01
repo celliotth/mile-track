@@ -2,6 +2,7 @@ package com.miletrack.app.ui.navigation
 
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.padding
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.BarChart
 import androidx.compose.material.icons.filled.DirectionsCar
@@ -21,6 +22,7 @@ import androidx.navigation.compose.composable
 import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
 import androidx.navigation.navArgument
+import com.miletrack.app.ui.LocalBottomBarInset
 import com.miletrack.app.ui.screens.DriveEditScreen
 import com.miletrack.app.ui.screens.DriveListScreen
 import com.miletrack.app.ui.screens.MonthlySummaryScreen
@@ -68,11 +70,12 @@ fun MileTrackNavHost() {
             }
         },
     ) { padding ->
-        NavHost(
-            navController = navController,
-            startDestination = Routes.DRIVES,
-            modifier = Modifier.padding(padding),
-        ) {
+        CompositionLocalProvider(LocalBottomBarInset provides padding.calculateBottomPadding()) {
+            NavHost(
+                navController = navController,
+                startDestination = Routes.DRIVES,
+                modifier = Modifier.padding(padding),
+            ) {
             composable(Routes.DRIVES) {
                 DriveListScreen(
                     onAddManual = { navController.navigate(Routes.NEW_DRIVE) },
@@ -94,6 +97,7 @@ fun MileTrackNavHost() {
             ) {
                 val id = it.arguments?.getLong("driveId") ?: 0L
                 DriveEditScreen(driveId = id, onDone = { navController.popBackStack() })
+            }
             }
         }
     }
