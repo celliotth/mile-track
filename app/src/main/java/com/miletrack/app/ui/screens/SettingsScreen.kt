@@ -15,7 +15,6 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -47,6 +46,7 @@ import com.miletrack.app.ui.components.PermissionHealthChecklist
 import com.miletrack.app.ui.components.MileTrackScaffold
 import com.miletrack.app.ui.components.SettingsSectionCard
 import com.miletrack.app.ui.components.SettingsSectionHeader
+import com.miletrack.app.ui.components.SettingSwitchRow
 import com.miletrack.app.ui.components.TimePickerField
 import com.miletrack.app.ui.time.AndroidMileTrackTimeFormat
 import com.miletrack.app.ui.health.RefreshPermissionHealthOnResume
@@ -98,10 +98,11 @@ fun SettingsScreen() {
         }
     }
 
-    val lastBackupText = if (backupSettings.lastBackupTimeMillis > 0L) {
-        AndroidMileTrackTimeFormat.formatBackupTimestamp(context, backupSettings.lastBackupTimeMillis)
+    val lastBackupLine = if (backupSettings.lastBackupTimeMillis > 0L) {
+        val stamp = AndroidMileTrackTimeFormat.formatBackupTimestamp(context, backupSettings.lastBackupTimeMillis)
+        "Last backup: $stamp"
     } else {
-        "Never"
+        "Last backup: Never"
     }
 
     MileTrackScaffold(title = "Settings") { padding ->
@@ -136,15 +137,22 @@ fun SettingsScreen() {
 
             SettingsSectionHeader("Tracking")
             SettingsSectionCard {
-                RowToggle("Enable background tracking", settings.trackingEnabled) {
-                    val enabling = !settings.trackingEnabled
-                    persist { s -> s.copy(trackingEnabled = enabling) }
-                    if (enabling) DriveTrackingService.start(context)
-                    scope.launch { container.permissionHealthMonitor.refresh() }
-                }
-                RowToggle("Use metric units", settings.useMetric) {
-                    persist { s -> s.copy(useMetric = !s.useMetric) }
-                }
+                SettingSwitchRow(
+                    title = "Enable background tracking",
+                    subtitle = "Records drives while you are not in the app",
+                    checked = settings.trackingEnabled,
+                    onCheckedChange = { enabling ->
+                        persist { s -> s.copy(trackingEnabled = enabling) }
+                        if (enabling) DriveTrackingService.start(context)
+                        scope.launch { container.permissionHealthMonitor.refresh() }
+                    },
+                )
+                SettingSwitchRow(
+                    title = "Use metric units",
+                    subtitle = "Show distances in kilometers",
+                    checked = settings.useMetric,
+                    onCheckedChange = { useMetric -> persist { s -> s.copy(useMetric = useMetric) } },
+                )
                 OutlinedTextField(
                     value = stopMin,
                     onValueChange = { stopMin = it },
@@ -163,9 +171,12 @@ fun SettingsScreen() {
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     modifier = Modifier.padding(top = 8.dp),
                 )
-                RowToggle("Work-hours business rule", settings.workHoursEnabled) {
-                    persist { s -> s.copy(workHoursEnabled = !s.workHoursEnabled) }
-                }
+                SettingSwitchRow(
+                    title = "Work-hours business rule",
+                    subtitle = "Unclassified trips during work hours count as Business",
+                    checked = settings.workHoursEnabled,
+                    onCheckedChange = { enabled -> persist { s -> s.copy(workHoursEnabled = enabled) } },
+                )
                 TimePickerField(
                     label = "Work start",
                     time = settings.workHoursStart,
@@ -200,12 +211,8 @@ fun SettingsScreen() {
                     modifier = Modifier.fillMaxWidth().padding(top = 8.dp),
                 ) { Text("Choose backup folder") }
                 Text(
-                    "Last backup: $lastBackupText",
+                    lastBackupLine,
                     modifier = Modifier.padding(top = 8.dp),
-                    style = MaterialTheme.typography.bodySmall,
-                )
-                Text(
-                    backupSettings.lastBackupStatus,
                     style = MaterialTheme.typography.bodySmall,
                 )
                 Button(
@@ -223,16 +230,19 @@ fun SettingsScreen() {
                     onClick = { showRestoreDialog = true },
                     modifier = Modifier.fillMaxWidth().padding(top = 4.dp),
                 ) { Text("Restore from backup…") }
-                RowToggle(
-                    "Back up every night",
-                    backupSettings.nightlyBackupEnabled && backupSettings.backupFolderUri != null,
-                ) {
-                    if (backupSettings.backupFolderUri != null) {
-                        persistBackup { it.copy(nightlyBackupEnabled = !it.nightlyBackupEnabled) }
-                    } else {
-                        statusNote = "Choose a backup folder first"
-                    }
-                }
+                SettingSwitchRow(
+                    title = "Back up every night",
+                    subtitle = "Keeps the last 10 in Daily Backups",
+                    checked = backupSettings.nightlyBackupEnabled && backupSettings.backupFolderUri != null,
+                    enabled = backupSettings.backupFolderUri != null,
+                    onCheckedChange = { enabled ->
+                        if (backupSettings.backupFolderUri != null) {
+                            persistBackup { it.copy(nightlyBackupEnabled = enabled) }
+                        } else {
+                            statusNote = "Choose a backup folder first"
+                        }
+                    },
+                )
                 TimePickerField(
                     label = "Nightly backup time",
                     time = backupSettings.nightlyBackupTime,
@@ -248,12 +258,22 @@ fun SettingsScreen() {
                     "Daily JSON backups go to MileTrack/Daily Backups (10 kept). Monthly and yearly CSVs are never deleted.",
                     style = MaterialTheme.typography.bodySmall,
                 )
-                RowToggle("Auto monthly report (1st, prior month)", backupSettings.autoMonthlyReport) {
-                    persistBackup { it.copy(autoMonthlyReport = !it.autoMonthlyReport) }
-                }
-                RowToggle("Auto yearly report", backupSettings.autoYearlyReport) {
-                    persistBackup { it.copy(autoYearlyReport = !it.autoYearlyReport) }
-                }
+                SettingSwitchRow(
+                    title = "Auto monthly report",
+                    subtitle = "Saves last month's report on the 1st",
+                    checked = backupSettings.autoMonthlyReport,
+                    onCheckedChange = { on ->
+                        persistBackup { it.copy(autoMonthlyReport = on) }
+                    },
+                )
+                SettingSwitchRow(
+                    title = "Auto yearly report",
+                    subtitle = "Saves a yearly summary in January",
+                    checked = backupSettings.autoYearlyReport,
+                    onCheckedChange = { on ->
+                        persistBackup { it.copy(autoYearlyReport = on) }
+                    },
+                )
                 Button(
                     onClick = {
                         scope.launch {
@@ -356,17 +376,5 @@ fun SettingsScreen() {
                 modifier = Modifier.padding(vertical = 16.dp),
             ) { Text("Save settings") }
         }
-    }
-}
-
-@Composable
-private fun RowToggle(label: String, checked: Boolean, onToggle: () -> Unit) {
-    androidx.compose.foundation.layout.Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .padding(vertical = 4.dp),
-    ) {
-        Text(label, modifier = Modifier.weight(1f))
-        Switch(checked = checked, onCheckedChange = { onToggle() })
     }
 }
