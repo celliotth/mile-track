@@ -13,8 +13,8 @@ android {
         applicationId = "com.miletrack.app"
         minSdk = 26
         targetSdk = 35
-        versionCode = 19
-        versionName = "1.7.0-routes-quickstart"
+        versionCode = 20
+        versionName = "1.7.1-routes-quickstart"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         vectorDrawables {
             useSupportLibrary = true
