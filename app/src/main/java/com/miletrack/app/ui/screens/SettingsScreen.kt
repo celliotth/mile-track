@@ -1,5 +1,9 @@
 package com.miletrack.app.ui.screens
 
+import android.content.BroadcastReceiver
+import android.content.Context
+import android.content.Intent
+import android.content.IntentFilter
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -15,8 +19,10 @@ import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -24,6 +30,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
+import androidx.core.content.ContextCompat
 import com.miletrack.app.backup.AutoBackupWorker
 import com.miletrack.app.data.settings.BackupSettings
 import com.miletrack.app.data.settings.UserSettings
@@ -35,18 +42,18 @@ import com.miletrack.app.ui.LocalAppContainer
 import com.miletrack.app.ui.LocalBackupUiActions
 import com.miletrack.app.ui.LocalHealthActions
 import kotlinx.coroutines.flow.first
+import com.miletrack.app.domain.time.SystemTimeZone
 import com.miletrack.app.ui.components.PermissionHealthChecklist
 import com.miletrack.app.ui.components.MileTrackScaffold
 import com.miletrack.app.ui.components.SettingsSectionCard
 import com.miletrack.app.ui.components.SettingsSectionHeader
+import com.miletrack.app.ui.components.TimePickerField
+import com.miletrack.app.ui.time.AndroidMileTrackTimeFormat
 import com.miletrack.app.ui.health.RefreshPermissionHealthOnResume
 import com.miletrack.app.ui.theme.ThemeMode
 import kotlinx.coroutines.launch
-import java.time.Instant
 import java.time.Year
 import java.time.YearMonth
-import java.time.ZoneId
-import java.time.format.DateTimeFormatter
 
 @Composable
 fun SettingsScreen() {
@@ -62,12 +69,21 @@ fun SettingsScreen() {
     var statusNote by remember { mutableStateOf<String?>(null) }
     var stopMin by remember(settings.stopTimeoutMinutes) { mutableStateOf(settings.stopTimeoutMinutes.toString()) }
     var rate by remember(settings.mileageRate) { mutableStateOf(settings.mileageRate.toString()) }
-    val timeFmt = DateTimeFormatter.ofPattern("HH:mm")
-    var workStart by remember(settings.workHoursStart) { mutableStateOf(settings.workHoursStart.format(timeFmt)) }
-    var workEnd by remember(settings.workHoursEnd) { mutableStateOf(settings.workHoursEnd.format(timeFmt)) }
-    var nightlyTime by remember(backupSettings.nightlyBackupMinutes) {
-        mutableStateOf(backupSettings.nightlyBackupTime.format(timeFmt))
+    var tzRefresh by remember { mutableIntStateOf(0) }
+    DisposableEffect(context) {
+        val filter = IntentFilter().apply {
+            addAction(Intent.ACTION_TIMEZONE_CHANGED)
+            addAction(Intent.ACTION_TIME_CHANGED)
+        }
+        val receiver = object : BroadcastReceiver() {
+            override fun onReceive(c: Context?, i: Intent?) {
+                tzRefresh++
+            }
+        }
+        ContextCompat.registerReceiver(context, receiver, filter, ContextCompat.RECEIVER_NOT_EXPORTED)
+        onDispose { context.unregisterReceiver(receiver) }
     }
+    val timeZoneLabel = remember(tzRefresh) { SystemTimeZone.displayName() }
 
     RefreshPermissionHealthOnResume(container.permissionHealthMonitor)
 
@@ -83,9 +99,7 @@ fun SettingsScreen() {
     }
 
     val lastBackupText = if (backupSettings.lastBackupTimeMillis > 0L) {
-        val fmt = DateTimeFormatter.ofPattern("MMM d, yyyy HH:mm")
-            .withZone(ZoneId.systemDefault())
-        fmt.format(Instant.ofEpochMilli(backupSettings.lastBackupTimeMillis))
+        AndroidMileTrackTimeFormat.formatBackupTimestamp(context, backupSettings.lastBackupTimeMillis)
     } else {
         "Never"
     }
@@ -143,11 +157,27 @@ fun SettingsScreen() {
                     label = { Text("IRS mileage rate ($/mi)") },
                     modifier = Modifier.fillMaxWidth(),
                 )
+                Text(
+                    "Time zone: $timeZoneLabel",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.padding(top = 8.dp),
+                )
                 RowToggle("Work-hours business rule", settings.workHoursEnabled) {
                     persist { s -> s.copy(workHoursEnabled = !s.workHoursEnabled) }
                 }
-                OutlinedTextField(workStart, { workStart = it }, label = { Text("Work start (HH:mm)") }, modifier = Modifier.fillMaxWidth())
-                OutlinedTextField(workEnd, { workEnd = it }, label = { Text("Work end (HH:mm)") }, modifier = Modifier.fillMaxWidth())
+                TimePickerField(
+                    label = "Work start",
+                    time = settings.workHoursStart,
+                    onTimePicked = { picked -> persist { it.copy(workHoursStart = picked) } },
+                    modifier = Modifier.fillMaxWidth(),
+                )
+                TimePickerField(
+                    label = "Work end",
+                    time = settings.workHoursEnd,
+                    onTimePicked = { picked -> persist { it.copy(workHoursEnd = picked) } },
+                    modifier = Modifier.fillMaxWidth(),
+                )
             }
 
             SettingsSectionHeader("Backup & reports (Google Drive)")
@@ -203,28 +233,17 @@ fun SettingsScreen() {
                         statusNote = "Choose a backup folder first"
                     }
                 }
-                OutlinedTextField(
-                    value = nightlyTime,
-                    onValueChange = { nightlyTime = it },
-                    label = { Text("Nightly backup time (HH:mm)") },
+                TimePickerField(
+                    label = "Nightly backup time",
+                    time = backupSettings.nightlyBackupTime,
+                    onTimePicked = { picked ->
+                        persistBackup {
+                            it.copy(nightlyBackupMinutes = NightlyBackupSchedule.minutesSinceMidnight(picked))
+                        }
+                    },
                     modifier = Modifier.fillMaxWidth().padding(top = 4.dp),
                     enabled = backupSettings.backupFolderUri != null,
                 )
-                TextButton(
-                    onClick = {
-                        val parsed = runCatching {
-                            java.time.LocalTime.parse(nightlyTime, timeFmt)
-                        }.getOrNull()
-                        if (parsed != null) {
-                            persistBackup {
-                                it.copy(nightlyBackupMinutes = NightlyBackupSchedule.minutesSinceMidnight(parsed))
-                            }
-                        } else {
-                            statusNote = "Use HH:mm (e.g. 02:00)"
-                        }
-                    },
-                    enabled = backupSettings.backupFolderUri != null,
-                ) { Text("Apply nightly time") }
                 Text(
                     "Daily JSON backups go to MileTrack/Daily Backups (10 kept). Monthly and yearly CSVs are never deleted.",
                     style = MaterialTheme.typography.bodySmall,
@@ -289,7 +308,11 @@ fun SettingsScreen() {
                         scope.launch {
                             val to = System.currentTimeMillis()
                             val from = to - 30L * 24 * 60 * 60 * 1000
-                            val csv = container.repository.exportCsv(from, to)
+                            val csv = container.repository.exportCsv(
+                                from,
+                                to,
+                                AndroidMileTrackTimeFormat.is24Hour(context),
+                            )
                             val file = java.io.File(context.cacheDir, "miletrack-last-30-days.csv")
                             file.writeText(csv)
                             val uri = androidx.core.content.FileProvider.getUriForFile(
@@ -327,10 +350,6 @@ fun SettingsScreen() {
                         current.copy(
                             stopTimeoutMinutes = stopMin.toIntOrNull() ?: current.stopTimeoutMinutes,
                             mileageRate = rate.toDoubleOrNull() ?: current.mileageRate,
-                            workHoursStart = runCatching { java.time.LocalTime.parse(workStart, timeFmt) }
-                                .getOrDefault(current.workHoursStart),
-                            workHoursEnd = runCatching { java.time.LocalTime.parse(workEnd, timeFmt) }
-                                .getOrDefault(current.workHoursEnd),
                         )
                     }
                 },

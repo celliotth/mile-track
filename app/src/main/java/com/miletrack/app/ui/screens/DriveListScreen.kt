@@ -37,7 +37,9 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
+import com.miletrack.app.ui.time.AndroidMileTrackTimeFormat
 import com.miletrack.app.data.local.DriveEntity
 import com.miletrack.app.domain.model.DriveCategory
 import com.miletrack.app.ui.LocalAppContainer
@@ -47,9 +49,6 @@ import com.miletrack.app.ui.LocalHealthActions
 import com.miletrack.app.ui.components.PermissionHealthBanner
 import com.miletrack.app.ui.health.RefreshPermissionHealthOnResume
 import kotlinx.coroutines.launch
-import java.time.Instant
-import java.time.ZoneId
-import java.time.format.DateTimeFormatter
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -67,7 +66,6 @@ fun DriveListScreen(
     val healthActions = LocalHealthActions.current
     val drives by container.repository.drives.collectAsState(initial = emptyList())
     val scope = rememberCoroutineScope()
-    val dateFmt = DateTimeFormatter.ofPattern("MMM d · HH:mm")
     var mergeSelectMode by remember { mutableStateOf(false) }
     var selectedForMerge by remember { mutableStateOf(setOf<Long>()) }
 
@@ -156,7 +154,6 @@ fun DriveListScreen(
                     val selected = selectedForMerge.contains(drive.id)
                     DriveRow(
                         drive = drive,
-                        dateFmt = dateFmt,
                         mergeSelectMode = mergeSelectMode,
                         useMetric = settings.useMetric,
                         selectedForMerge = selected,
@@ -188,7 +185,6 @@ fun DriveListScreen(
 @Composable
 private fun DriveRow(
     drive: DriveEntity,
-    dateFmt: DateTimeFormatter,
     mergeSelectMode: Boolean,
     useMetric: Boolean,
     selectedForMerge: Boolean,
@@ -198,6 +194,7 @@ private fun DriveRow(
     onDelete: () -> Unit,
     onOpen: () -> Unit,
 ) {
+    val context = LocalContext.current
     val cardModifier = Modifier
         .fillMaxWidth()
         .padding(horizontal = 16.dp, vertical = 6.dp)
@@ -226,7 +223,6 @@ private fun DriveRow(
             },
         ) {
             Column(modifier = Modifier.padding(16.dp)) {
-                val start = Instant.ofEpochMilli(drive.startTimeMillis).atZone(ZoneId.systemDefault())
                 Row(
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically,
@@ -241,7 +237,10 @@ private fun DriveRow(
                         )
                     }
                 }
-                Text(dateFmt.format(start), style = MaterialTheme.typography.bodySmall)
+                Text(
+                    AndroidMileTrackTimeFormat.formatTripTimestamp(context, drive.startTimeMillis),
+                    style = MaterialTheme.typography.bodySmall,
+                )
                 Text(drive.startAddress, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.padding(top = 4.dp))
                 Text("→ ${drive.endAddress}", style = MaterialTheme.typography.bodyMedium)
                 if (!mergeSelectMode) {

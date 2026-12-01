@@ -37,6 +37,9 @@ class BackupManager(
         userSettings,
         repository,
         saf,
+        use24HourTime = {
+            android.text.format.DateFormat.is24HourFormat(context)
+        },
     ),
 ) {
     private val stampFmt = DateTimeFormatter.ofPattern("yyyy-MM-dd'T'HH-mm-ss'Z'")

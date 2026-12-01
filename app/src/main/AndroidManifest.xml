@@ -54,6 +54,15 @@
             android:foregroundServiceType="location" />
 
         <receiver
+            android:name=".system.SystemTimeChangeReceiver"
+            android:exported="false">
+            <intent-filter>
+                <action android:name="android.intent.action.TIMEZONE_CHANGED" />
+                <action android:name="android.intent.action.TIME_CHANGED" />
+            </intent-filter>
+        </receiver>
+
+        <receiver
             android:name=".tracking.BootCompletedReceiver"
             android:enabled="true"
             android:exported="false">

@@ -25,9 +25,12 @@ data class CsvExportResult(
 class CsvExporter(
     private val zoneId: ZoneId = ZoneId.systemDefault(),
     private val mileageRatePerMile: Double = 0.67,
+    private val use24HourTime: Boolean = true,
 ) {
     private val dateFmt = DateTimeFormatter.ofPattern("yyyy-MM-dd")
-    private val timeFmt = DateTimeFormatter.ofPattern("HH:mm")
+    private val timeFmt = DateTimeFormatter.ofPattern(
+        if (use24HourTime) "HH:mm" else "h:mm a",
+    )
 
     fun export(rows: List<CsvDriveRow>): CsvExportResult {
         var personal = 0.0

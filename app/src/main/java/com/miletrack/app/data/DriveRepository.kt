@@ -67,6 +67,7 @@ class DriveRepository(
                 enabled = true,
                 start = settings.workHoursStart,
                 end = settings.workHoursEnd,
+                zoneId = ZoneId.systemDefault(),
             )
             category = rulesEngine.applyWorkHours(category, completed.startTimeMillis, workConfig)
                 ?: category
@@ -129,7 +130,7 @@ class DriveRepository(
 
     suspend fun savePlace(place: PlaceEntity): Long = placeDao.insert(place)
 
-    suspend fun exportCsv(fromMillis: Long, toMillis: Long): String {
+    suspend fun exportCsv(fromMillis: Long, toMillis: Long, use24HourTime: Boolean = true): String {
         val settings = settingsRepository.settings.first()
         val rows = driveDao.getBetween(fromMillis, toMillis).map {
             CsvDriveRow(
@@ -142,7 +143,7 @@ class DriveRepository(
                 it.purposeNotes,
             )
         }
-        return CsvExporter(ZoneId.systemDefault(), settings.mileageRate).export(rows).csv
+        return CsvExporter(ZoneId.systemDefault(), settings.mileageRate, use24HourTime).export(rows).csv
     }
 
     suspend fun monthSummary(month: YearMonth): MonthSummary {

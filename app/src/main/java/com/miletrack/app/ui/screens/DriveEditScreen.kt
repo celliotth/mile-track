@@ -29,12 +29,12 @@ import com.miletrack.app.domain.model.DriveCategory
 import com.miletrack.app.map.OsmdroidMapView
 import com.miletrack.app.map.RouteOverlay
 import com.miletrack.app.ui.LocalAppContainer
+import com.miletrack.app.ui.components.DateTimePickerField
 import com.miletrack.app.ui.components.MileTrackScaffold
+import com.miletrack.app.domain.time.SystemTimeZone
 import com.miletrack.app.ui.places.AddPlaceSheet
 import kotlinx.coroutines.launch
 import java.time.LocalDateTime
-import java.time.ZoneId
-import java.time.format.DateTimeFormatter
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -47,9 +47,9 @@ fun DriveEditScreen(driveId: Long?, onDone: () -> Unit) {
     var endAddress by remember { mutableStateOf("") }
     var category by remember { mutableStateOf(DriveCategory.UNCLASSIFIED) }
     var expanded by remember { mutableStateOf(false) }
-    val dtFmt = DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm")
-    var startText by remember { mutableStateOf(dtFmt.format(LocalDateTime.now().minusHours(1))) }
-    var endText by remember { mutableStateOf(dtFmt.format(LocalDateTime.now())) }
+    val zone = SystemTimeZone.currentZoneId()
+    var startDateTime by remember { mutableStateOf(LocalDateTime.now().minusHours(1)) }
+    var endDateTime by remember { mutableStateOf(LocalDateTime.now()) }
     var startLat by remember { mutableDoubleStateOf(0.0) }
     var startLng by remember { mutableDoubleStateOf(0.0) }
     var endLat by remember { mutableDoubleStateOf(0.0) }
@@ -69,17 +69,13 @@ fun DriveEditScreen(driveId: Long?, onDone: () -> Unit) {
                 startLng = drive.startLongitude
                 endLat = drive.endLatitude
                 endLng = drive.endLongitude
-                startText = dtFmt.format(
-                    LocalDateTime.ofInstant(
-                        java.time.Instant.ofEpochMilli(drive.startTimeMillis),
-                        ZoneId.systemDefault(),
-                    ),
+                startDateTime = LocalDateTime.ofInstant(
+                    java.time.Instant.ofEpochMilli(drive.startTimeMillis),
+                    zone,
                 )
-                endText = dtFmt.format(
-                    LocalDateTime.ofInstant(
-                        java.time.Instant.ofEpochMilli(drive.endTimeMillis),
-                        ZoneId.systemDefault(),
-                    ),
+                endDateTime = LocalDateTime.ofInstant(
+                    java.time.Instant.ofEpochMilli(drive.endTimeMillis),
+                    zone,
                 )
             }
         }
@@ -104,8 +100,20 @@ fun DriveEditScreen(driveId: Long?, onDone: () -> Unit) {
                 )
             }
             OutlinedTextField(miles, { miles = it }, label = { Text("Miles") }, modifier = Modifier.fillMaxWidth())
-            OutlinedTextField(startText, { startText = it }, label = { Text("Start (yyyy-MM-dd HH:mm)") }, modifier = Modifier.fillMaxWidth())
-            OutlinedTextField(endText, { endText = it }, label = { Text("End (yyyy-MM-dd HH:mm)") }, modifier = Modifier.fillMaxWidth())
+            DateTimePickerField(
+                label = "Start",
+                dateTime = startDateTime,
+                onDateTimePicked = { startDateTime = it },
+                modifier = Modifier.fillMaxWidth(),
+                zoneId = zone,
+            )
+            DateTimePickerField(
+                label = "End",
+                dateTime = endDateTime,
+                onDateTimePicked = { endDateTime = it },
+                modifier = Modifier.fillMaxWidth(),
+                zoneId = zone,
+            )
             OutlinedTextField(startAddress, { startAddress = it }, label = { Text("Start address") }, modifier = Modifier.fillMaxWidth())
             if (hasRoute) {
                 OutlinedButton(onClick = { showSaveStartPlace = true }, modifier = Modifier.padding(vertical = 4.dp)) {
@@ -143,8 +151,8 @@ fun DriveEditScreen(driveId: Long?, onDone: () -> Unit) {
             Button(
                 onClick = {
                     scope.launch {
-                        val start = LocalDateTime.parse(startText, dtFmt).atZone(ZoneId.systemDefault()).toInstant().toEpochMilli()
-                        val end = LocalDateTime.parse(endText, dtFmt).atZone(ZoneId.systemDefault()).toInstant().toEpochMilli()
+                        val start = startDateTime.atZone(zone).toInstant().toEpochMilli()
+                        val end = endDateTime.atZone(zone).toInstant().toEpochMilli()
                         val entity = DriveEntity(
                             id = driveId ?: 0,
                             startTimeMillis = start,

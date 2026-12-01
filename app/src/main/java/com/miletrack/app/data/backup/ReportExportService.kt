@@ -19,6 +19,7 @@ class ReportExportService(
     private val userSettings: UserSettingsRepository,
     private val repository: DriveRepository,
     private val saf: SafTreeStorage,
+    private val use24HourTime: () -> Boolean = { true },
 ) {
   private fun monthlyPath(rootNames: List<String>) =
         BackupFolderLayout.resolve(rootNames).monthly
@@ -42,7 +43,7 @@ class ReportExportService(
                 it.purposeNotes,
             )
         }
-        val export = CsvExporter(zone, settings.mileageRate).export(drives)
+        val export = CsvExporter(zone, settings.mileageRate, use24HourTime()).export(drives)
         return buildString {
             appendLine("Monthly summary,$month")
             appendLine("Drive count,${summary.driveCount}")
@@ -79,7 +80,7 @@ class ReportExportService(
                 it.purposeNotes,
             )
         }
-        val export = CsvExporter(zone, settings.mileageRate).export(rows)
+        val export = CsvExporter(zone, settings.mileageRate, use24HourTime()).export(rows)
         return buildString {
             appendLine("Yearly summary,${year.value}")
             appendLine("Drive count,${drives.size}")

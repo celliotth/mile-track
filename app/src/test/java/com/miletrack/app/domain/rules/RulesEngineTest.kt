@@ -35,6 +35,36 @@ class RulesEngineTest {
     }
 
     @Test
+    fun workHoursRespectConfiguredZoneNotUtc() {
+        val la = ZoneId.of("America/Los_Angeles")
+        val utcInstant = java.time.ZonedDateTime.of(2025, 6, 2, 8, 0, 0, 0, ZoneId.of("UTC")).toInstant()
+        val businessInLa = engine.applyWorkHours(
+            null,
+            utcInstant.toEpochMilli(),
+            WorkHoursConfig(true, LocalTime.of(9, 0), LocalTime.of(17, 0), la),
+        )
+        assertEquals(DriveCategory.PERSONAL, businessInLa)
+        val afterStartInLa = engine.applyWorkHours(
+            null,
+            java.time.ZonedDateTime.of(2025, 6, 2, 10, 0, 0, 0, la).toInstant().toEpochMilli(),
+            WorkHoursConfig(true, LocalTime.of(9, 0), LocalTime.of(17, 0), la),
+        )
+        assertEquals(DriveCategory.BUSINESS, afterStartInLa)
+    }
+
+    @Test
+    fun workHoursOutsideWindowStaysPersonal() {
+        val zone = ZoneId.of("America/New_York")
+        val evening = java.time.ZonedDateTime.of(2025, 6, 3, 18, 30, 0, 0, zone)
+        val result = engine.applyWorkHours(
+            null,
+            evening.toInstant().toEpochMilli(),
+            WorkHoursConfig(true, LocalTime.of(9, 0), LocalTime.of(17, 0), zone),
+        )
+        assertEquals(DriveCategory.PERSONAL, result)
+    }
+
+    @Test
     fun suggestsRuleAfterRepeats() {
         val history = List(3) {
             RuleMatchInput(37.7, -122.5, 37.7802, -122.4002, 0, 1)
