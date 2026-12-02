@@ -4,6 +4,7 @@
     <string name="tracking_notification_text">MileTrack is watching for trips in the background.</string>
     <string name="drive_in_progress_title">Drive in progress</string>
     <string name="drive_in_progress_text">%1$.1f %2$s · %3$d min · started %4$s</string>
+    <string name="action_need_help">🆘 I need help</string>
     <string name="action_end_drive">End drive</string>
     <string name="action_not_a_drive">Not a drive</string>
     <string name="drive_complete_title">Drive recorded</string>

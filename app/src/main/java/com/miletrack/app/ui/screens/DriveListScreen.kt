@@ -8,6 +8,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
@@ -247,6 +248,26 @@ private fun ActiveDriveBanner(
         Column(Modifier.padding(16.dp)) {
             Text("Drive in progress", style = MaterialTheme.typography.titleMedium, fontWeight = androidx.compose.ui.text.font.FontWeight.Bold)
             Text("%.1f %s · %d min".format(distance, unit, minutes))
+            val context = LocalContext.current
+            androidx.compose.material3.Button(
+                onClick = {
+                    context.startActivity(com.miletrack.app.emergency.EmergencyAlertActivity.intent(context))
+                },
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(top = 12.dp)
+                    .height(64.dp),
+                colors = androidx.compose.material3.ButtonDefaults.buttonColors(
+                    containerColor = androidx.compose.ui.graphics.Color(0xFFB3261E),
+                    contentColor = androidx.compose.ui.graphics.Color.White,
+                ),
+            ) {
+                Text(
+                    "I need help",
+                    style = MaterialTheme.typography.titleLarge,
+                    fontWeight = androidx.compose.ui.text.font.FontWeight.Bold,
+                )
+            }
         }
     }
 }

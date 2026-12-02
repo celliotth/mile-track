@@ -12,6 +12,7 @@ import android.text.format.DateFormat
 import androidx.core.app.NotificationCompat
 import com.miletrack.app.R
 import com.miletrack.app.domain.model.DriveCategory
+import com.miletrack.app.emergency.EmergencyAlertActivity
 import com.miletrack.app.ui.MainActivity
 import java.util.concurrent.TimeUnit
 
@@ -70,12 +71,20 @@ object TrackingNotificationHelper {
         )
         val end = actionPendingIntent(context, DriveTrackingActionReceiver.ACTION_END_DRIVE, 10)
         val discard = actionPendingIntent(context, DriveTrackingActionReceiver.ACTION_NOT_A_DRIVE, 11)
+        val help = PendingIntent.getActivity(
+            context,
+            12,
+            EmergencyAlertActivity.intent(context),
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
+        )
         return baseBuilder(context)
             .setContentTitle(context.getString(R.string.drive_in_progress_title))
             .setContentText(text)
             .setStyle(NotificationCompat.BigTextStyle().bigText(text))
             .setSmallIcon(R.drawable.ic_notification_car)
             .setOnlyAlertOnce(true)
+            // First, so it's the left-most button when the notification is pulled down.
+            .addAction(0, context.getString(R.string.action_need_help), help)
             .addAction(0, context.getString(R.string.action_end_drive), end)
             .addAction(0, context.getString(R.string.action_not_a_drive), discard)
             .build()

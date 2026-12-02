@@ -45,6 +45,14 @@ fun MileTrackNavHost() {
         }
     }
 
+    val openSettings = DriveListFilterState.pendingOpenSettings
+    androidx.compose.runtime.LaunchedEffect(openSettings) {
+        if (openSettings) {
+            DriveListFilterState.pendingOpenSettings = false
+            navController.navigate(Routes.SETTINGS) { launchSingleTop = true }
+        }
+    }
+
     Scaffold(
         contentWindowInsets = WindowInsets(0, 0, 0, 0),
         bottomBar = {

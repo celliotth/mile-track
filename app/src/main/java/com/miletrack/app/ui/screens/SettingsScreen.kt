@@ -130,6 +130,8 @@ fun SettingsScreen() {
                 onFix = { row -> healthActions.onFix(row) },
             )
 
+            com.miletrack.app.ui.settings.EmergencySection()
+
             SettingsSectionHeader("Appearance")
             SettingsSectionCard {
                 Text("Theme", style = MaterialTheme.typography.bodyMedium)

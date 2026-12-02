@@ -37,6 +37,7 @@ class MainActivity : ComponentActivity() {
     companion object {
         const val EXTRA_OPEN_BACKUP_PICKER = "open_backup_picker"
         const val EXTRA_SHOW_UNCLASSIFIED = "show_unclassified"
+        const val EXTRA_OPEN_SETTINGS = "open_settings"
     }
 
     private val app get() = application as MileTrackApplication
@@ -133,6 +134,9 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun handleShowUnclassified(intent: Intent?) {
+        if (intent?.getBooleanExtra(EXTRA_OPEN_SETTINGS, false) == true) {
+            DriveListFilterState.pendingOpenSettings = true
+        }
         if (intent?.getBooleanExtra(EXTRA_SHOW_UNCLASSIFIED, false) == true) {
             DriveListFilterState.pendingCategory = com.miletrack.app.domain.model.DriveCategory.UNCLASSIFIED
         }
