@@ -10,7 +10,9 @@ permissions:
 
 jobs:
   build:
-    runs-on: ubuntu-latest
+    # CI_RUNS_ON (repository variable, JSON) picks the runner, e.g. ["self-hosted","unraid","build"].
+    # When it isn't set, GitHub's own runner is used.
+    runs-on: ${{ vars.CI_RUNS_ON && fromJSON(vars.CI_RUNS_ON) || 'ubuntu-latest' }}
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@v4
@@ -21,6 +23,18 @@ jobs:
           java-version: "17"
 
       - uses: gradle/actions/setup-gradle@v4
+
+      # GitHub's runners ship with the Android SDK and the gh CLI; a self-hosted runner may not.
+      - name: Android SDK and tools (self-hosted runner)
+        if: vars.CI_RUNS_ON != ''
+        uses: android-actions/setup-android@v3
+
+      - name: Install SDK packages (self-hosted runner)
+        if: vars.CI_RUNS_ON != ''
+        run: |
+          yes | sdkmanager --licenses > /dev/null || true
+          sdkmanager "platforms;android-35" "build-tools;35.0.0"
+          command -v gh >/dev/null || { echo "::error::The gh CLI is missing on this runner (needed to publish the release)."; exit 1; }
 
       # Every build is signed with the same key (repository secret DEBUG_KEYSTORE_BASE64), so a
       # new APK installs over the old one as an update instead of needing an uninstall.
