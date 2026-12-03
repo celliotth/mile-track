@@ -16,6 +16,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.testTag
 import androidx.navigation.NavType
 import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
@@ -59,24 +60,28 @@ fun MileTrackNavHost() {
             if (route in topLevel) {
                 NavigationBar {
                     NavigationBarItem(
+                        modifier = Modifier.testTag("nav_drives"),
                         selected = route == Routes.DRIVES,
                         onClick = { navController.navigate(Routes.DRIVES) },
                         icon = { Icon(Icons.Default.DirectionsCar, contentDescription = null) },
                         label = { Text("Drives") },
                     )
                     NavigationBarItem(
+                        modifier = Modifier.testTag("nav_summary"),
                         selected = route == Routes.SUMMARY,
                         onClick = { navController.navigate(Routes.SUMMARY) },
                         icon = { Icon(Icons.Default.BarChart, contentDescription = null) },
                         label = { Text("Summary") },
                     )
                     NavigationBarItem(
+                        modifier = Modifier.testTag("nav_places"),
                         selected = route == Routes.PLACES,
                         onClick = { navController.navigate(Routes.PLACES) },
                         icon = { Icon(Icons.Default.Place, contentDescription = null) },
                         label = { Text("Places") },
                     )
                     NavigationBarItem(
+                        modifier = Modifier.testTag("nav_settings"),
                         selected = route == Routes.SETTINGS,
                         onClick = { navController.navigate(Routes.SETTINGS) },
                         icon = { Icon(Icons.Default.Settings, contentDescription = null) },

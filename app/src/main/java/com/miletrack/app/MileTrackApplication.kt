@@ -22,7 +22,7 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 
-class MileTrackApplication : Application() {
+open class MileTrackApplication : Application() {
     private val appScope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
 
     val database by lazy { MileTrackDatabase.get(this) }
@@ -72,6 +72,11 @@ class MileTrackApplication : Application() {
             this,
             getSharedPreferences("osmdroid", MODE_PRIVATE),
         )
+        startBackgroundWork()
+    }
+
+    /** Notification channels and scheduled workers. Screenshot tests skip this (no WorkManager there). */
+    protected open fun startBackgroundWork() {
         TrackingNotificationHelper.ensureChannels(this)
         PermissionHealthAlert.ensureChannel(this)
         PermissionHealthWorker.schedule(this)

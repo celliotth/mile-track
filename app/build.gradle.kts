@@ -59,6 +59,16 @@ android {
         compose = true
         buildConfig = true
     }
+    testOptions {
+        unitTests {
+            isIncludeAndroidResources = true
+            all {
+                // ./gradlew testDebugUnitTest -Pscreenshots=true renders app screenshots to build/screenshots.
+                it.systemProperty("miletrack.screenshots", providers.gradleProperty("screenshots").getOrElse("false"))
+                it.systemProperty("miletrack.screenshotDir", layout.buildDirectory.dir("screenshots").get().asFile.path)
+            }
+        }
+    }
     packaging {
         resources {
             excludes += "/META-INF/{AL2.0,LGPL2.1}"
@@ -102,4 +112,6 @@ dependencies {
     testImplementation("org.jetbrains.kotlinx:kotlinx-coroutines-test:1.9.0")
     testImplementation("org.robolectric:robolectric:4.14.1")
     testImplementation("androidx.room:room-testing:2.6.1")
+    testImplementation(composeBom)
+    testImplementation("androidx.compose.ui:ui-test-junit4")
 }

@@ -1,0 +1,157 @@
+package com.miletrack.app.screenshots
+
+import android.graphics.Bitmap
+import androidx.activity.ComponentActivity
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.asAndroidBitmap
+import androidx.compose.ui.test.captureToImage
+import androidx.compose.ui.test.junit4.createAndroidComposeRule
+import androidx.compose.ui.test.onRoot
+import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.performClick
+import androidx.test.core.app.ApplicationProvider
+import com.miletrack.app.data.local.DriveEntity
+import com.miletrack.app.data.local.DrivePointEntity
+import com.miletrack.app.data.local.PlaceEntity
+import com.miletrack.app.data.local.RuleEntity
+import com.miletrack.app.domain.model.DriveCategory
+import com.miletrack.app.domain.model.RuleAnchor
+import com.miletrack.app.ui.AppContainer
+import com.miletrack.app.ui.BackupUiActions
+import com.miletrack.app.ui.HealthUiActions
+import com.miletrack.app.ui.LocalAppContainer
+import com.miletrack.app.ui.LocalBackupUiActions
+import com.miletrack.app.ui.LocalHealthActions
+import com.miletrack.app.ui.navigation.MileTrackNavHost
+import com.miletrack.app.ui.theme.MileTrackTheme
+import com.miletrack.app.ui.theme.ThemeMode
+import kotlinx.coroutines.runBlocking
+import org.junit.Assume.assumeTrue
+import org.junit.Before
+import org.junit.Rule
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
+import org.robolectric.annotation.GraphicsMode
+import java.io.File
+
+/**
+ * Renders the main tabs with sample trips, in light and dark, to build/screenshots.
+ * Only runs with -Pscreenshots=true (the UI screenshots workflow); skipped in normal test runs.
+ */
+@RunWith(RobolectricTestRunner::class)
+@GraphicsMode(GraphicsMode.Mode.NATIVE)
+@Config(sdk = [34], application = ScreenshotApp::class, qualifiers = "w393dp-h1100dp-xxhdpi")
+class AppScreenshotsTest {
+    @get:Rule
+    val compose = createAndroidComposeRule<ComponentActivity>()
+
+    private val app get() = ApplicationProvider.getApplicationContext<ScreenshotApp>()
+    private val outDir = File(System.getProperty("miletrack.screenshotDir") ?: "build/screenshots")
+
+    @Before
+    fun seed() {
+        assumeTrue(System.getProperty("miletrack.screenshots") == "true")
+        outDir.mkdirs()
+        runBlocking { SampleData.insert(app) }
+    }
+
+    @Test
+    fun lightTheme() = renderAll(ThemeMode.LIGHT, "light")
+
+    @Test
+    fun darkTheme() = renderAll(ThemeMode.DARK, "dark")
+
+    private fun renderAll(mode: ThemeMode, suffix: String) {
+        compose.setContent {
+            MileTrackTheme(themeMode = mode) {
+                Surface(modifier = Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
+                    CompositionLocalProvider(
+                        LocalAppContainer provides AppContainer(app),
+                        LocalHealthActions provides HealthUiActions({}, {}, {}, {}),
+                        LocalBackupUiActions provides BackupUiActions({}, {}),
+                    ) {
+                        MileTrackNavHost()
+                    }
+                }
+            }
+        }
+        listOf("drives", "summary", "places", "settings").forEach { tab ->
+            compose.onNodeWithTag("nav_$tab").performClick()
+            compose.waitForIdle()
+            Thread.sleep(300)
+            compose.mainClock.advanceTimeBy(1_000)
+            compose.waitForIdle()
+            val bitmap = compose.onRoot().captureToImage().asAndroidBitmap()
+            File(outDir, "${tab}_$suffix.png").outputStream().use {
+                bitmap.compress(Bitmap.CompressFormat.PNG, 100, it)
+            }
+        }
+    }
+}
+
+private object SampleData {
+    private const val HOUR = 3_600_000L
+
+    suspend fun insert(app: ScreenshotApp) {
+        val db = app.database
+        if (db.driveDao().getBetween(0, Long.MAX_VALUE).isNotEmpty()) return
+        val home = PlaceEntity(name = "Home", formattedAddress = "4680 E 145th St S, Bixby, OK", latitude = 35.9420, longitude = -95.9270, radiusMeters = 200.0)
+        val office = PlaceEntity(name = "BOK Tower", formattedAddress = "1 Williams Center, Tulsa, OK", latitude = 36.1560, longitude = -95.9910, radiusMeters = 400.0, organization = "Work")
+        val scouts = PlaceEntity(name = "Scout Resource Center", formattedAddress = "4295 S Garnett Rd, Tulsa, OK", latitude = 36.0980, longitude = -95.8540, radiusMeters = 100.0, organization = "Scouts")
+        val homeId = db.placeDao().insert(home)
+        val officeId = db.placeDao().insert(office)
+        val scoutsId = db.placeDao().insert(scouts)
+        db.ruleDao().insert(RuleEntity(placeId = officeId, anchor = RuleAnchor.END, category = DriveCategory.BUSINESS, radiusMeters = 400.0))
+        db.ruleDao().insert(RuleEntity(placeId = scoutsId, anchor = RuleAnchor.END, category = DriveCategory.VOLUNTEER, radiusMeters = 100.0))
+
+        val now = System.currentTimeMillis()
+        val trips = listOf(
+            Triple(home, office, DriveCategory.BUSINESS),
+            Triple(office, home, DriveCategory.UNCLASSIFIED),
+            Triple(home, scouts, DriveCategory.VOLUNTEER),
+            Triple(scouts, home, DriveCategory.PERSONAL),
+            Triple(home, office, DriveCategory.BUSINESS),
+            Triple(office, home, DriveCategory.BUSINESS),
+            Triple(home, scouts, DriveCategory.VOLUNTEER),
+            Triple(home, office, DriveCategory.PERSONAL),
+        )
+        val miles = listOf(20.8, 21.6, 14.2, 13.9, 20.5, 21.1, 14.4, 20.9)
+        trips.forEachIndexed { i, (from, to, category) ->
+            val start = now - (i * 26 + 3) * HOUR
+            val end = start + 35 * 60_000L
+            val id = db.driveDao().insert(
+                DriveEntity(
+                    startTimeMillis = start,
+                    endTimeMillis = end,
+                    startLatitude = from.latitude,
+                    startLongitude = from.longitude,
+                    endLatitude = to.latitude,
+                    endLongitude = to.longitude,
+                    startAddress = from.formattedAddress,
+                    endAddress = to.formattedAddress,
+                    distanceMiles = miles[i],
+                    category = category,
+                    organization = to.organization,
+                ),
+            )
+            val steps = 12
+            db.drivePointDao().insertAll(
+                (0..steps).map { s ->
+                    val f = s.toDouble() / steps
+                    DrivePointEntity(
+                        driveId = id,
+                        timestampMillis = start + (end - start) * s / steps,
+                        latitude = from.latitude + (to.latitude - from.latitude) * f,
+                        longitude = from.longitude + (to.longitude - from.longitude) * f,
+                    )
+                },
+            )
+        }
+    }
+}
