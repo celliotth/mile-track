@@ -72,6 +72,12 @@ fun DriveListScreen(
     val health by container.permissionHealthMonitor.report.collectAsState()
     val healthActions = LocalHealthActions.current
     val drives by container.repository.drives.collectAsState(initial = emptyList())
+    val savedPlaces by container.repository.places.collectAsState(initial = emptyList())
+    val placeLabels = remember(savedPlaces) {
+        savedPlaces.map {
+            com.miletrack.app.domain.places.PlaceLabelCandidate(it.name, it.latitude, it.longitude, it.radiusMeters)
+        }
+    }
     val activeDrive by ActiveDriveMonitor.active.collectAsState()
     val scope = rememberCoroutineScope()
     val appContext = LocalContext.current.applicationContext
@@ -195,6 +201,10 @@ fun DriveListScreen(
                     val selected = selectedForMerge.contains(drive.id)
                     DriveRow(
                         drive = drive,
+                        startLabel = com.miletrack.app.domain.places.SavedPlaceLabel
+                            .nameAt(drive.startLatitude, drive.startLongitude, placeLabels) ?: drive.startAddress,
+                        endLabel = com.miletrack.app.domain.places.SavedPlaceLabel
+                            .nameAt(drive.endLatitude, drive.endLongitude, placeLabels) ?: drive.endAddress,
                         mergeSelectMode = mergeSelectMode,
                         useMetric = settings.useMetric,
                         selectedForMerge = selected,
@@ -276,6 +286,8 @@ private fun ActiveDriveBanner(
 @Composable
 private fun DriveRow(
     drive: DriveEntity,
+    startLabel: String,
+    endLabel: String,
     mergeSelectMode: Boolean,
     useMetric: Boolean,
     selectedForMerge: Boolean,
@@ -333,8 +345,8 @@ private fun DriveRow(
                     AndroidMileTrackTimeFormat.formatTripTimestamp(context, drive.startTimeMillis),
                     style = MaterialTheme.typography.bodySmall,
                 )
-                Text(drive.startAddress, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.padding(top = 4.dp))
-                Text("→ ${drive.endAddress}", style = MaterialTheme.typography.bodyMedium)
+                Text(startLabel, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.padding(top = 4.dp))
+                Text("→ $endLabel", style = MaterialTheme.typography.bodyMedium)
                 if (drive.organization.isNotBlank()) {
                     Text(
                         drive.organization,
@@ -342,7 +354,9 @@ private fun DriveRow(
                         color = MaterialTheme.colorScheme.primary,
                     )
                 }
-                if (!mergeSelectMode) {
+                // Quick-pick buttons only for trips still waiting on a category; once a trip has one
+                // they were easy to bump by accident. Change it from the trip detail instead.
+                if (!mergeSelectMode && drive.category == DriveCategory.UNCLASSIFIED) {
                     Row(
                         modifier = Modifier.padding(top = 8.dp),
                         horizontalArrangement = Arrangement.spacedBy(8.dp),

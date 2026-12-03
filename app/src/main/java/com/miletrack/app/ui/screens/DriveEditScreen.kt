@@ -19,6 +19,7 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.SuggestionChip
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableDoubleStateOf
@@ -102,6 +103,15 @@ fun DriveEditScreen(driveId: Long?, onDone: () -> Unit) {
         }
     }
 
+    val savedPlaces by container.repository.places.collectAsState(initial = emptyList())
+    val placeLabels = remember(savedPlaces) {
+        savedPlaces.map {
+            com.miletrack.app.domain.places.PlaceLabelCandidate(it.name, it.latitude, it.longitude, it.radiusMeters)
+        }
+    }
+    val startPlaceName = com.miletrack.app.domain.places.SavedPlaceLabel.nameAt(startLat, startLng, placeLabels)
+    val endPlaceName = com.miletrack.app.domain.places.SavedPlaceLabel.nameAt(endLat, endLng, placeLabels)
+
     val hasRoute = (startLat != 0.0 || startLng != 0.0) && (endLat != 0.0 || endLng != 0.0)
 
     MileTrackScaffold(title = if (driveId == null) "Add drive" else "Trip detail") { padding ->
@@ -135,14 +145,24 @@ fun DriveEditScreen(driveId: Long?, onDone: () -> Unit) {
                 modifier = Modifier.fillMaxWidth(),
                 zoneId = zone,
             )
-            OutlinedTextField(startAddress, { startAddress = it }, label = { Text("Start address") }, modifier = Modifier.fillMaxWidth())
-            if (hasRoute) {
+            OutlinedTextField(
+                startAddress,
+                { startAddress = it },
+                label = { Text(startPlaceName?.let { "Start · $it" } ?: "Start address") },
+                modifier = Modifier.fillMaxWidth(),
+            )
+            if (hasRoute && startPlaceName == null) {
                 OutlinedButton(onClick = { showSaveStartPlace = true }, modifier = Modifier.padding(vertical = 4.dp)) {
                     Text("Save start as place")
                 }
             }
-            OutlinedTextField(endAddress, { endAddress = it }, label = { Text("End address") }, modifier = Modifier.fillMaxWidth())
-            if (hasRoute) {
+            OutlinedTextField(
+                endAddress,
+                { endAddress = it },
+                label = { Text(endPlaceName?.let { "End · $it" } ?: "End address") },
+                modifier = Modifier.fillMaxWidth(),
+            )
+            if (hasRoute && endPlaceName == null) {
                 OutlinedButton(onClick = { showSaveEndPlace = true }) { Text("Save end as place") }
             }
             OutlinedTextField(notes, { notes = it }, label = { Text("Purpose / notes") }, modifier = Modifier.fillMaxWidth())
