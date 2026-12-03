@@ -579,8 +579,21 @@ private fun BreakdownCard(data: DashboardData, units: Units) {
                 }
             }
         }
+        val used = CategoryDisplayOrder.filter { (byCat[it] ?: 0.0) > 0.0 }
+        val unused = CategoryDisplayOrder - used.toSet()
+        // A one-color bar can look broken, so say what it means.
+        Text(
+            if (used.size == 1) {
+                "All ${units.fmt(byCat[used.first()] ?: 0.0)} were ${used.first().label}"
+            } else {
+                used.joinToString("  ·  ") { c -> "${c.label} %.0f%%".format((byCat[c] ?: 0.0) / total * 100) }
+            },
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.padding(top = 6.dp),
+        )
         Column(Modifier.padding(top = 16.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
-            CategoryDisplayOrder.forEach { c ->
+            used.forEach { c ->
                 val miles = byCat[c] ?: 0.0
                 val share = (miles / total).toFloat()
                 val note = when (c) {
@@ -626,6 +639,14 @@ private fun BreakdownCard(data: DashboardData, units: Units) {
                     )
                 }
             }
+        }
+        if (unused.isNotEmpty()) {
+            Text(
+                "No " + unused.joinToString(", ") { it.label.lowercase() } + " miles this period.",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.padding(top = 12.dp),
+            )
         }
     }
 }
