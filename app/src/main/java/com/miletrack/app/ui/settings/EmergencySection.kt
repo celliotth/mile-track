@@ -74,9 +74,16 @@ fun EmergencySection() {
         return true
     }
 
+    // Android can refuse a permission without showing any prompt: after it was denied before, or
+    // (Android 13+) for texting/calling in an app installed from a downloaded APK, which stays
+    // blocked until "Allow restricted settings" is turned on. Explain the fix when that happens.
+    var showBlockedHelp by remember { mutableStateOf(false) }
     val permissionLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.RequestMultiplePermissions(),
-    ) { permissionTick++ }
+    ) { result ->
+        permissionTick++
+        if (result.values.any { granted -> !granted }) showBlockedHelp = true
+    }
 
     val pickContact = rememberLauncherForActivityResult(
         ActivityResultContracts.StartActivityForResult(),
@@ -92,6 +99,16 @@ fun EmergencySection() {
                 else -> "That contact's number doesn't look like a phone number."
             }
         }
+    }
+
+    // Read again when coming back from Android's app settings page.
+    val lifecycleOwner = androidx.lifecycle.compose.LocalLifecycleOwner.current
+    androidx.compose.runtime.DisposableEffect(lifecycleOwner) {
+        val observer = androidx.lifecycle.LifecycleEventObserver { _, event ->
+            if (event == androidx.lifecycle.Lifecycle.Event.ON_RESUME) permissionTick++
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
     }
 
     // Read again after a permission prompt closes.
@@ -241,6 +258,38 @@ fun EmergencySection() {
         note?.let {
             Text(it, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.padding(top = 8.dp))
         }
+    }
+
+    if (showBlockedHelp) {
+        AlertDialog(
+            onDismissRequest = { showBlockedHelp = false },
+            title = { Text("Android blocked this") },
+            text = {
+                Text(
+                    "Android didn't let MileTrack ask. This happens with apps installed from a download. " +
+                        "To fix it:\n\n" +
+                        "1. Tap Open app settings below.\n" +
+                        "2. Tap the ⋮ menu at the top right and choose \"Allow restricted settings\" " +
+                        "(confirm with your PIN or fingerprint). If you don't see it, skip this step.\n" +
+                        "3. Tap Permissions, then SMS (and Phone, for calling), and choose Allow.\n" +
+                        "4. Come back to MileTrack.",
+                )
+            },
+            confirmButton = {
+                TextButton(onClick = {
+                    showBlockedHelp = false
+                    runCatching {
+                        context.startActivity(
+                            Intent(
+                                android.provider.Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
+                                Uri.fromParts("package", context.packageName, null),
+                            ).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
+                        )
+                    }
+                }) { Text("Open app settings") }
+            },
+            dismissButton = { TextButton(onClick = { showBlockedHelp = false }) { Text("Not now") } },
+        )
     }
 
     if (showAddDialog) {
