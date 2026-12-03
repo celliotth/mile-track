@@ -66,8 +66,10 @@ android {
                 // ./gradlew testDebugUnitTest -Pscreenshots=true renders app screenshots to build/screenshots.
                 it.systemProperty("miletrack.screenshots", providers.gradleProperty("screenshots").getOrElse("false"))
                 it.systemProperty("miletrack.screenshotDir", layout.buildDirectory.dir("screenshots").get().asFile.path)
-                // The screenshot test needs the debug-only Compose test activity.
-                if (it.name.contains("Release")) it.exclude("**/screenshots/AppScreenshotsTest*")
+                // The screenshot test needs the debug-only Compose test activity,
+                // and is only run on request (-Pscreenshots=true), so normal builds skip it entirely.
+                val wantScreenshots = providers.gradleProperty("screenshots").getOrElse("false") == "true"
+                if (it.name.contains("Release") || !wantScreenshots) it.exclude("**/screenshots/AppScreenshotsTest*")
             }
         }
     }
