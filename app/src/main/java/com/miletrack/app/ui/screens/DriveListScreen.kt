@@ -36,6 +36,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
+import androidx.compose.material.icons.filled.AirlineSeatReclineNormal
 import androidx.compose.foundation.layout.size
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -185,7 +186,7 @@ fun DriveListScreen(
                         if (!passengerOn) {
                             androidx.compose.material3.IconButton(onClick = { askPassenger = true }) {
                                 Icon(
-                                    androidx.compose.material.icons.Icons.Default.AirlineSeatReclineNormal,
+                                    Icons.Default.AirlineSeatReclineNormal,
                                     contentDescription = "Passenger mode",
                                     tint = MaterialTheme.colorScheme.primary,
                                 )
@@ -382,7 +383,7 @@ private fun ActiveDriveBanner(
                 onClick = if (passenger) onTrackAnyway else onPassenger,
                 modifier = Modifier.fillMaxWidth().padding(top = 12.dp),
             ) {
-                Icon(androidx.compose.material.icons.Icons.Default.AirlineSeatReclineNormal, contentDescription = null)
+                Icon(Icons.Default.AirlineSeatReclineNormal, contentDescription = null)
                 androidx.compose.foundation.layout.Spacer(Modifier.width(8.dp))
                 Text(if (passenger) "I'm driving, save this trip" else "I'm a passenger, don't save")
             }
@@ -493,7 +494,7 @@ private fun DriveRow(
                     modifier = Modifier.align(Alignment.CenterHorizontally),
                 ) {
                     Icon(
-                        androidx.compose.material.icons.Icons.Default.AirlineSeatReclineNormal,
+                        Icons.Default.AirlineSeatReclineNormal,
                         contentDescription = null,
                         modifier = Modifier.size(18.dp),
                         tint = MaterialTheme.colorScheme.onSurfaceVariant,
