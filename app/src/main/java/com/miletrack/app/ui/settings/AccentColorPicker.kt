@@ -6,11 +6,10 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.ExperimentalLayoutApi
-import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Check
@@ -26,13 +25,11 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import com.miletrack.app.ui.theme.AccentColor
 import com.miletrack.app.ui.theme.LocalIsDarkTheme
 
 /** Settings › Appearance: the app's main color (buttons, selected tab, header glow, map pins). */
-@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun AccentColorPicker(selected: AccentColor, onSelect: (AccentColor) -> Unit) {
     val dark = LocalIsDarkTheme.current
@@ -43,54 +40,36 @@ fun AccentColorPicker(selected: AccentColor, onSelect: (AccentColor) -> Unit) {
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
-        FlowRow(
-            horizontalArrangement = Arrangement.spacedBy(10.dp),
-            verticalArrangement = Arrangement.spacedBy(10.dp),
-            modifier = Modifier.padding(top = 10.dp),
+        Row(
+            horizontalArrangement = Arrangement.SpaceBetween,
+            modifier = Modifier.fillMaxWidth().padding(top = 12.dp),
         ) {
             AccentColor.entries.forEach { accent ->
                 val color = if (dark) accent.dark else accent.light
                 val isOn = accent == selected
-                Column(
-                    horizontalAlignment = Alignment.CenterHorizontally,
+                Box(
+                    contentAlignment = Alignment.Center,
                     modifier = Modifier
-                        .width(64.dp)
-                        .clip(MaterialTheme.shapes.small)
+                        .size(34.dp)
+                        .clip(CircleShape)
+                        .background(color)
+                        .then(
+                            if (isOn) Modifier.border(3.dp, MaterialTheme.colorScheme.onSurface, CircleShape) else Modifier,
+                        )
                         .clickable(role = Role.RadioButton) { onSelect(accent) }
                         .semantics {
                             this.selected = isOn
-                            contentDescription = "${accent.label} app color"
-                        }
-                        .padding(vertical = 4.dp),
+                            contentDescription = accent.label + if (accent == AccentColor.ORANGE) " (default)" else ""
+                        },
                 ) {
-                    Box(
-                        contentAlignment = Alignment.Center,
-                        modifier = Modifier
-                            .size(40.dp)
-                            .clip(CircleShape)
-                            .background(color)
-                            .then(
-                                if (isOn) {
-                                    Modifier.border(3.dp, MaterialTheme.colorScheme.onSurface, CircleShape)
-                                } else {
-                                    Modifier
-                                },
-                            ),
-                    ) {
-                        if (isOn) {
-                            Icon(
-                                Icons.Default.Check,
-                                contentDescription = null,
-                                tint = if (dark) accent.onDark else Color.White,
-                            )
-                        }
+                    if (isOn) {
+                        Icon(
+                            Icons.Default.Check,
+                            contentDescription = null,
+                            tint = if (dark) accent.onDark else Color.White,
+                            modifier = Modifier.size(18.dp),
+                        )
                     }
-                    Text(
-                        accent.label + if (accent == AccentColor.ORANGE) "\n(default)" else "",
-                        style = MaterialTheme.typography.labelSmall,
-                        textAlign = TextAlign.Center,
-                        modifier = Modifier.padding(top = 4.dp),
-                    )
                 }
             }
         }
