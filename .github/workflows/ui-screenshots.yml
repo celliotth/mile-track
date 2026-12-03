@@ -23,12 +23,15 @@ jobs:
       - uses: gradle/actions/setup-gradle@v4
       - name: Render screenshots
         run: ./gradlew --no-daemon testDebugUnitTest -Pscreenshots=true --tests 'com.miletrack.app.screenshots.*'
+      - name: Show failures
+        if: failure()
+        run: grep -h -A12 "<failure" app/build/test-results/testDebugUnitTest/*.xml | head -80 || true
       - name: Attach to draft release
         if: always()
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          ls app/build/screenshots || exit 0
+          ls app/build/screenshots/*.png >/dev/null 2>&1 || exit 0
           tag="ui-screenshots-$(echo "$GITHUB_REF_NAME" | tr '/' '-')"
           cd app/build/screenshots
           for f in *.png; do mv "$f" "${GITHUB_SHA::7}_$f"; done

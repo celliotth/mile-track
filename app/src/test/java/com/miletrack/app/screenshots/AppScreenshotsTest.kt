@@ -76,6 +76,14 @@ class AppScreenshotsTest {
         }
     }
 
+    /** Draws the whole window into a bitmap (PixelCopy-based capture isn't available here). */
+    private fun captureWindow(): Bitmap {
+        val view = compose.activity.window.decorView
+        val bitmap = Bitmap.createBitmap(view.width, view.height, Bitmap.Config.ARGB_8888)
+        view.draw(android.graphics.Canvas(bitmap))
+        return bitmap
+    }
+
     private fun renderAll(mode: ThemeMode, suffix: String) {
         compose.mainClock.autoAdvance = false
         compose.setContent {
@@ -97,11 +105,14 @@ class AppScreenshotsTest {
             runCatching {
                 if (tab != "drives") compose.onNodeWithTag("nav_$tab").performClick()
                 settle()
-                val bitmap = compose.onRoot().captureToImage().asAndroidBitmap()
+                val bitmap = captureWindow()
                 File(outDir, "${tab}_$suffix.png").outputStream().use {
                     bitmap.compress(Bitmap.CompressFormat.PNG, 100, it)
                 }
-            }.onFailure { failures += "$tab: $it" }
+            }.onFailure {
+                it.printStackTrace()
+                failures += "$tab: $it"
+            }
         }
         if (failures.isNotEmpty()) throw AssertionError(failures.joinToString("\n"))
     }
