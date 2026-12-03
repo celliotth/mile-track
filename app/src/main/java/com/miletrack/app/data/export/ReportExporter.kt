@@ -31,12 +31,17 @@ class ReportExporter(private val repository: DriveRepository) {
         use24HourTime = use24HourTime,
     )
 
-    suspend fun bytes(report: MileageReport, format: ReportFormat, detail: ReportDetail): ByteArray =
+    suspend fun bytes(
+        report: MileageReport,
+        format: ReportFormat,
+        detail: ReportDetail,
+        colorOf: (com.miletrack.app.domain.model.DriveCategory) -> Int = ::defaultCategoryColor,
+    ): ByteArray =
         withContext(Dispatchers.Default) {
             when (format) {
                 ReportFormat.CSV -> MileageReportCsv.write(report, detail).toByteArray(Charsets.UTF_8)
                 ReportFormat.PDF -> ByteArrayOutputStream().use { out ->
-                    PdfReportRenderer(report, detail).writePdf(out)
+                    PdfReportRenderer(report, detail, colorOf).writePdf(out)
                     out.toByteArray()
                 }
             }

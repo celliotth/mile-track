@@ -149,6 +149,8 @@ fun SettingsScreen() {
                 }
             }
 
+            com.miletrack.app.ui.settings.CategoryColorsSection(settings) { transform -> persist(transform) }
+
             CollapsibleSettingsSection(
                 "Tracking",
                 summary = (if (settings.trackingEnabled) "On" else "Off") +

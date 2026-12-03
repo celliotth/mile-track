@@ -102,6 +102,9 @@ class MainActivity : ComponentActivity() {
         lifecycleScope.launch { app.permissionHealthMonitor.refresh() }
         setContent {
             val settings by app.settingsRepository.settings.collectAsState(initial = UserSettings())
+            androidx.compose.runtime.LaunchedEffect(settings.categoryColors) {
+                com.miletrack.app.ui.theme.CategoryPalette.overrides = settings.categoryColors
+            }
             MileTrackTheme(themeMode = settings.themeMode) {
                 Surface(modifier = Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
                     CompositionLocalProvider(

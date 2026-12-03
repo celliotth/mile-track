@@ -245,7 +245,7 @@ fun SummaryDashboardScreen(
                     exportBusy = true
                     runCatching {
                         val report = buildReport()
-                        pendingSave = exporter.bytes(report, exportFormat, exportDetail)
+                        pendingSave = exporter.bytes(report, exportFormat, exportDetail) { com.miletrack.app.ui.theme.CategoryPalette.argbFor(it) }
                         val name = report.fileName(exportFormat, exportDetail)
                         when (exportFormat) {
                             ReportFormat.PDF -> savePdf.launch(name)
@@ -262,7 +262,7 @@ fun SummaryDashboardScreen(
                     exportBusy = true
                     runCatching {
                         val report = buildReport()
-                        val bytes = exporter.bytes(report, exportFormat, exportDetail)
+                        val bytes = exporter.bytes(report, exportFormat, exportDetail) { com.miletrack.app.ui.theme.CategoryPalette.argbFor(it) }
                         val dir = File(context.cacheDir, "reports").apply { mkdirs() }
                         val file = File(dir, report.fileName(exportFormat, exportDetail))
                         withContext(Dispatchers.IO) { file.writeBytes(bytes) }

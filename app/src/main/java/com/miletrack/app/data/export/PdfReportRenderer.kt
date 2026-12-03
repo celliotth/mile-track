@@ -19,7 +19,11 @@ import java.util.Locale
  * Lays out a [MileageReport] as US Letter pages. The same drawing code feeds a real PDF
  * ([writePdf]) and bitmap previews ([drawPage]), so what you preview is what you get.
  */
-class PdfReportRenderer(private val report: MileageReport, private val detail: ReportDetail) {
+class PdfReportRenderer(
+    private val report: MileageReport,
+    private val detail: ReportDetail,
+    private val colorOf: (DriveCategory) -> Int = ::defaultCategoryColor,
+) {
 
     private class Block(val height: Float, val keepWithNext: Boolean = false, val draw: Canvas.(top: Float) -> Unit)
 
@@ -390,12 +394,7 @@ class PdfReportRenderer(private val report: MileageReport, private val detail: R
     private fun oneDecimal(v: Double) = "%.1f".format(v)
     private fun money(v: Double) = "$%,.2f".format(v)
 
-    private fun categoryColor(c: DriveCategory): Int = when (c) {
-        DriveCategory.BUSINESS -> 0xFF2FB36B.toInt()
-        DriveCategory.PERSONAL -> 0xFF9B5CF6.toInt()
-        DriveCategory.VOLUNTEER -> 0xFF1EA7E0.toInt()
-        DriveCategory.UNCLASSIFIED -> 0xFF9AA0A6.toInt()
-    }
+    private fun categoryColor(c: DriveCategory): Int = colorOf(c)
 
     companion object {
         const val PAGE_W = 612f
@@ -416,4 +415,11 @@ class PdfReportRenderer(private val report: MileageReport, private val detail: R
         private const val ACCENT_DEEP = 0xFFC24A00.toInt()
         private const val ACCENT_SOFT = 0xFFFFF1E6.toInt()
     }
+}
+
+fun defaultCategoryColor(c: DriveCategory): Int = when (c) {
+    DriveCategory.BUSINESS -> 0xFF2FB36B.toInt()
+    DriveCategory.PERSONAL -> 0xFF9B5CF6.toInt()
+    DriveCategory.VOLUNTEER -> 0xFF1EA7E0.toInt()
+    DriveCategory.UNCLASSIFIED -> 0xFF9AA0A6.toInt()
 }

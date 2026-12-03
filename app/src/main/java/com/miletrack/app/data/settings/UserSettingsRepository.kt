@@ -35,6 +35,8 @@ data class UserSettings(
     /** Join a new trip onto the previous one if the stop between them was shorter than this. 0 = off. */
     val joinStopsMinutes: Int = 10,
     val weeklyReminderEnabled: Boolean = true,
+    /** Colors the user picked per category (ARGB). Missing categories use the default color. */
+    val categoryColors: Map<com.miletrack.app.domain.model.DriveCategory, Long> = emptyMap(),
 )
 
 class UserSettingsRepository(private val context: Context) {
@@ -54,6 +56,7 @@ class UserSettingsRepository(private val context: Context) {
             carBluetoothAddresses = prefs[Keys.CAR_BT_ADDRESSES] ?: emptySet(),
             joinStopsMinutes = prefs[Keys.JOIN_STOPS_MIN] ?: 10,
             weeklyReminderEnabled = prefs[Keys.WEEKLY_REMINDER] ?: true,
+            categoryColors = parseColors(prefs[Keys.CATEGORY_COLORS]),
         )
     }
 
@@ -73,6 +76,8 @@ class UserSettingsRepository(private val context: Context) {
             prefs[Keys.CAR_BT_ADDRESSES] = next.carBluetoothAddresses
             prefs[Keys.JOIN_STOPS_MIN] = next.joinStopsMinutes
             prefs[Keys.WEEKLY_REMINDER] = next.weeklyReminderEnabled
+            prefs[Keys.CATEGORY_COLORS] = next.categoryColors.entries
+                .joinToString(";") { (c, argb) -> "${c.name}=${java.lang.Long.toHexString(argb)}" }
         }
     }
 
@@ -83,6 +88,14 @@ class UserSettingsRepository(private val context: Context) {
 
     private fun parseTheme(raw: String?): ThemeMode =
         runCatching { ThemeMode.valueOf(raw ?: ThemeMode.SYSTEM.name) }.getOrDefault(ThemeMode.SYSTEM)
+
+    private fun parseColors(raw: String?): Map<com.miletrack.app.domain.model.DriveCategory, Long> =
+        raw.orEmpty().split(';').mapNotNull { part ->
+            val (name, hex) = part.split('=').takeIf { it.size == 2 } ?: return@mapNotNull null
+            val cat = runCatching { com.miletrack.app.domain.model.DriveCategory.valueOf(name) }.getOrNull()
+            val argb = hex.toLongOrNull(16)
+            if (cat != null && argb != null) cat to argb else null
+        }.toMap()
 
     private object Keys {
         val USE_METRIC = booleanPreferencesKey("use_metric")
@@ -97,5 +110,6 @@ class UserSettingsRepository(private val context: Context) {
         val CAR_BT_ADDRESSES = stringSetPreferencesKey("car_bt_addresses")
         val JOIN_STOPS_MIN = intPreferencesKey("join_stops_min")
         val WEEKLY_REMINDER = booleanPreferencesKey("weekly_reminder")
+        val CATEGORY_COLORS = stringPreferencesKey("category_colors")
     }
 }
