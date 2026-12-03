@@ -26,7 +26,7 @@ data class SupportDiagnostics(
 
 object SupportEmail {
     /** Where support emails go. */
-    const val ADDRESS = ""
+    const val ADDRESS = "crcdigitalcoop@gmail.com"
 
     fun subject(topic: SupportTopic, d: SupportDiagnostics) =
         "MileTrack ${topic.subject} (v${d.appVersion})"
