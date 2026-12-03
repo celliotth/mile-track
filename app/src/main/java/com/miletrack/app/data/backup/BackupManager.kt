@@ -127,6 +127,13 @@ class BackupManager(
 
     suspend fun restore(json: String, mode: RestoreMode) {
         val backup = BackupCodec.decode(json)
+        if (mode == RestoreMode.MERGE) {
+            // Merge only adds what this phone is missing. Trips, places and settings already here
+            // keep any changes made since the backup (a category picked, a place renamed).
+            restoreMissingTrips(backup)
+            repository.restoreOdometer(backup.odometerReadings, replace = false)
+            return
+        }
         when (mode) {
             RestoreMode.REPLACE -> {
                 repository.deleteAllRoutes()
