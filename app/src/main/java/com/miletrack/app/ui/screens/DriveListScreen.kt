@@ -37,6 +37,7 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import com.miletrack.app.ui.time.AndroidMileTrackTimeFormat
@@ -407,11 +408,16 @@ private fun DriveRow(
     if (mergeSelectMode) {
         cardContent()
     } else {
+        // The card's width and how far it has actually been dragged. A quick sideways flick while
+        // scrolling counts as a "fling" and would dismiss the card from a few pixels of movement,
+        // so a delete only happens once the card has really been dragged most of the way across.
+        var cardWidth by remember { mutableStateOf(0) }
+        val stateHolder = remember { arrayOfNulls<androidx.compose.material3.SwipeToDismissBoxState>(1) }
         val state = rememberSwipeToDismissBoxState(
-            // Needs a deliberate, long swipe so scrolling past a trip doesn't delete it.
             positionalThreshold = { total -> total * 0.6f },
-            confirmValueChange = {
-                if (it == SwipeToDismissBoxValue.EndToStart) {
+            confirmValueChange = { value ->
+                val dragged = stateHolder[0]?.let { runCatching { kotlin.math.abs(it.requireOffset()) }.getOrNull() } ?: 0f
+                if (value == SwipeToDismissBoxValue.EndToStart && cardWidth > 0 && dragged >= cardWidth * 0.5f) {
                     onDelete()
                     true
                 } else {
@@ -419,7 +425,9 @@ private fun DriveRow(
                 }
             },
         )
+        stateHolder[0] = state
         SwipeToDismissBox(
+            modifier = Modifier.onSizeChanged { cardWidth = it.width },
             state = state,
             enableDismissFromStartToEnd = false,
             backgroundContent = {
