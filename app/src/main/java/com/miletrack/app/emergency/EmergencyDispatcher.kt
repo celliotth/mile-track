@@ -74,7 +74,23 @@ object EmergencyDispatcher {
             return listOf(DispatchStep(false, "This device can't send texts."))
         }
         if (!canSendSms(context)) {
-            return listOf(DispatchStep(false, "Texting isn't allowed for MileTrack. Turn it on in Settings → I need help."))
+            // Without the SMS permission, open the messaging app with the text and every contact
+            // filled in, so one tap on Send still gets it out (same idea as the dialer fallback).
+            val to = contacts.joinToString(";") { it.phone }
+            val intent = Intent(Intent.ACTION_SENDTO, Uri.parse("smsto:" + Uri.encode(to)))
+                .putExtra("sms_body", message)
+                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            val opened = runCatching { context.startActivity(intent) }.isSuccess
+            return listOf(
+                DispatchStep(
+                    false,
+                    if (opened) {
+                        "Texting isn't allowed for MileTrack, so your messaging app opened with the text ready. Tap Send."
+                    } else {
+                        "Texting isn't allowed for MileTrack. Turn it on in Settings → I need help."
+                    },
+                ),
+            )
         }
         val sms = smsManager(context)
         return contacts.map { contact ->

@@ -239,6 +239,23 @@ fun EmergencySection() {
                 onClick = { permissionLauncher.launch(missing.toTypedArray()) },
                 modifier = Modifier.padding(top = 4.dp),
             ) { Text("Allow $what") }
+            Text(
+                "If Android says \"App was denied access\", that's because MileTrack was installed from a " +
+                    "download. It's a one-time fix:",
+                style = MaterialTheme.typography.bodyMedium,
+                modifier = Modifier.padding(top = 12.dp),
+            )
+            BLOCKED_STEPS.forEachIndexed { i, step ->
+                Text(
+                    "${i + 1}. $step",
+                    style = MaterialTheme.typography.bodyMedium,
+                    modifier = Modifier.padding(top = 4.dp),
+                )
+            }
+            OutlinedButton(
+                onClick = { openAppInfo(context) },
+                modifier = Modifier.padding(top = 8.dp),
+            ) { Text("Open App info") }
         }
 
         OutlinedButton(
@@ -266,27 +283,16 @@ fun EmergencySection() {
             title = { Text("Android blocked this") },
             text = {
                 Text(
-                    "Android didn't let MileTrack ask. This happens with apps installed from a download. " +
-                        "To fix it:\n\n" +
-                        "1. Tap Open app settings below.\n" +
-                        "2. Tap the ⋮ menu at the top right and choose \"Allow restricted settings\" " +
-                        "(confirm with your PIN or fingerprint). If you don't see it, skip this step.\n" +
-                        "3. Tap Permissions, then SMS (and Phone, for calling), and choose Allow.\n" +
-                        "4. Come back to MileTrack.",
+                    "Android didn't let MileTrack ask, because it was installed from a download. " +
+                        "It's a one-time fix:\n\n" +
+                        BLOCKED_STEPS.mapIndexed { i, step -> "${i + 1}. $step" }.joinToString("\n"),
                 )
             },
             confirmButton = {
                 TextButton(onClick = {
                     showBlockedHelp = false
-                    runCatching {
-                        context.startActivity(
-                            Intent(
-                                android.provider.Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
-                                Uri.fromParts("package", context.packageName, null),
-                            ).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
-                        )
-                    }
-                }) { Text("Open app settings") }
+                    openAppInfo(context)
+                }) { Text("Open App info") }
             },
             dismissButton = { TextButton(onClick = { showBlockedHelp = false }) { Text("Not now") } },
         )
@@ -303,6 +309,26 @@ fun EmergencySection() {
                     false
                 }
             },
+        )
+    }
+}
+
+/** Steps to clear Android's restricted-settings block, in the order the screens appear. */
+private val BLOCKED_STEPS = listOf(
+    "Tap Open App info.",
+    "Tap the ⋮ menu at the top right, then \"Allow restricted settings\". Confirm with your PIN or " +
+        "fingerprint. (The menu item only appears after Android has said \"denied\" once.)",
+    "Tap Permissions, then SMS, then Allow. For calling, also tap Phone, then Allow.",
+    "Come back here. The red warning goes away when it worked.",
+)
+
+private fun openAppInfo(context: Context) {
+    runCatching {
+        context.startActivity(
+            Intent(
+                android.provider.Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
+                Uri.fromParts("package", context.packageName, null),
+            ).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
         )
     }
 }
