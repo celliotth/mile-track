@@ -118,10 +118,10 @@ fun OsmdroidMapView(
 
     LaunchedEffect(mapView, dark) {
         mapView.overlayManager.tilesOverlay.setColorFilter(if (dark) MapStyle.darkTiles else null)
-        mapView.overlayManager.tilesOverlay.setLoadingBackgroundColor(
-            if (dark) MAP_LOADING_BACKGROUND else 0xFFF2EFE9.toInt(),
-        )
-        mapView.overlayManager.tilesOverlay.setLoadingLineColor(if (dark) 0xFF2A2B30.toInt() else 0xFFE0DDD6.toInt())
+        // The dark filter also applies to the "loading" placeholder, so give it light colors in
+        // both modes; in dark mode the filter turns them dark.
+        mapView.overlayManager.tilesOverlay.setLoadingBackgroundColor(0xFFF2EFE9.toInt())
+        mapView.overlayManager.tilesOverlay.setLoadingLineColor(0xFFE6E2DA.toInt())
         mapView.setBackgroundColor(if (dark) MAP_LOADING_BACKGROUND else 0xFFF2EFE9.toInt())
         mapView.invalidate()
     }
