@@ -3,6 +3,10 @@ name: Build APK
 on:
   push:
     branches: ["**"]
+    # Screenshot-only changes don't need a new installable build.
+    paths-ignore:
+      - "app/src/test/java/com/miletrack/app/screenshots/**"
+      - ".github/workflows/ui-screenshots.yml"
   workflow_dispatch:
 
 permissions:

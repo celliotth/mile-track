@@ -67,7 +67,17 @@ class AppScreenshotsTest {
     @Test
     fun darkTheme() = renderAll(ThemeMode.DARK, "dark")
 
+    /** Lets Room, flows and recomposition catch up without waiting for "idle" (maps never are). */
+    private fun settle() {
+        repeat(15) {
+            Thread.sleep(100)
+            org.robolectric.Shadows.shadowOf(android.os.Looper.getMainLooper()).idle()
+            compose.mainClock.advanceTimeBy(250)
+        }
+    }
+
     private fun renderAll(mode: ThemeMode, suffix: String) {
+        compose.mainClock.autoAdvance = false
         compose.setContent {
             MileTrackTheme(themeMode = mode) {
                 Surface(modifier = Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
@@ -81,17 +91,19 @@ class AppScreenshotsTest {
                 }
             }
         }
+        settle()
+        val failures = mutableListOf<String>()
         listOf("drives", "summary", "places", "settings").forEach { tab ->
-            compose.onNodeWithTag("nav_$tab").performClick()
-            compose.waitForIdle()
-            Thread.sleep(300)
-            compose.mainClock.advanceTimeBy(1_000)
-            compose.waitForIdle()
-            val bitmap = compose.onRoot().captureToImage().asAndroidBitmap()
-            File(outDir, "${tab}_$suffix.png").outputStream().use {
-                bitmap.compress(Bitmap.CompressFormat.PNG, 100, it)
-            }
+            runCatching {
+                if (tab != "drives") compose.onNodeWithTag("nav_$tab").performClick()
+                settle()
+                val bitmap = compose.onRoot().captureToImage().asAndroidBitmap()
+                File(outDir, "${tab}_$suffix.png").outputStream().use {
+                    bitmap.compress(Bitmap.CompressFormat.PNG, 100, it)
+                }
+            }.onFailure { failures += "$tab: $it" }
         }
+        if (failures.isNotEmpty()) throw AssertionError(failures.joinToString("\n"))
     }
 }
 
