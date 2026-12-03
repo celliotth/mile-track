@@ -315,7 +315,7 @@ private fun TrendCard(data: DashboardData, units: Units) {
             val best = bars.maxByOrNull { it.totalMiles }
             if (best != null && best.totalMiles > 0) {
                 Text(
-                    "Peak ${best.label}",
+                    "Peak " + units.fmt(best.totalMiles),
                     style = MaterialTheme.typography.labelMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
@@ -382,16 +382,18 @@ private fun TrendCard(data: DashboardData, units: Units) {
                 }
             }
         }
+        // Labels sit under their points: first at the left edge, last at the right edge.
         val labelStep = if (bars.size > 7) 2 else 1
-        Row(Modifier.fillMaxWidth().padding(start = 22.dp, top = 6.dp)) {
+        Row(
+            Modifier.fillMaxWidth().padding(start = 22.dp, top = 6.dp),
+            horizontalArrangement = Arrangement.SpaceBetween,
+        ) {
             bars.forEachIndexed { i, bar ->
                 Text(
-                    if (i % labelStep == 0) bar.label else "",
+                    if (i % labelStep == 0 || i == bars.lastIndex) bar.label else "",
                     style = MaterialTheme.typography.labelSmall,
                     color = labelColor,
-                    textAlign = TextAlign.Center,
                     maxLines = 1,
-                    modifier = Modifier.weight(1f),
                 )
             }
         }

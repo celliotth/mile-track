@@ -217,6 +217,7 @@ fun FloatingNavBar(items: List<FloatingNavItem>, modifier: Modifier = Modifier) 
     Box(
         modifier = modifier
             .fillMaxWidth()
+            .background(scheme.background)
             .navigationBarsPadding()
             .padding(horizontal = 20.dp, vertical = 10.dp),
     ) {
