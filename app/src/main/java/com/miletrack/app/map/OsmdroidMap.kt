@@ -11,6 +11,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.ui.graphics.toArgb
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -75,6 +76,9 @@ fun OsmdroidMapView(
 ) {
     val context = LocalContext.current
     val lifecycleOwner = LocalLifecycleOwner.current
+    val dark = com.miletrack.app.ui.theme.LocalIsDarkTheme.current
+    val accent = androidx.compose.material3.MaterialTheme.colorScheme.primary.toArgb()
+    val accentSoft = (accent and 0x00FFFFFF) or 0x2E000000
     var tileError by remember { mutableStateOf(false) }
 
     val bootCenter = initialCenter ?: centerOn ?: route?.let { GeoPoint(it.startLat, it.startLon) }
@@ -112,6 +116,16 @@ fun OsmdroidMapView(
         }
     }
 
+    LaunchedEffect(mapView, dark) {
+        mapView.overlayManager.tilesOverlay.setColorFilter(if (dark) MapStyle.darkTiles else null)
+        mapView.overlayManager.tilesOverlay.setLoadingBackgroundColor(
+            if (dark) MAP_LOADING_BACKGROUND else 0xFFF2EFE9.toInt(),
+        )
+        mapView.overlayManager.tilesOverlay.setLoadingLineColor(if (dark) 0xFF2A2B30.toInt() else 0xFFE0DDD6.toInt())
+        mapView.setBackgroundColor(if (dark) MAP_LOADING_BACKGROUND else 0xFFF2EFE9.toInt())
+        mapView.invalidate()
+    }
+
     fun resumeMap() {
         mapView.onResume()
         mapView.post {
@@ -136,7 +150,7 @@ fun OsmdroidMapView(
         }
     }
 
-    LaunchedEffect(places, userLocation, pin, route, onLongPress, onTap) {
+    LaunchedEffect(places, userLocation, pin, route, onLongPress, onTap, accent) {
         mapView.overlays.clear()
         if (onLongPress != null || onTap != null) {
             val receiver = object : MapEventsReceiver {
@@ -171,14 +185,15 @@ fun OsmdroidMapView(
                     position = point
                     title = place.name
                     snippet = place.displayAddress()
+                    icon = MapStyle.pin(context, accent)
                     setAnchor(Marker.ANCHOR_CENTER, Marker.ANCHOR_BOTTOM)
                 },
             )
             mapView.overlays.add(
                 Polygon().apply {
                     points = Polygon.pointsAsCircle(point, place.radiusMeters)
-                    fillPaint.color = 0x331565C0
-                    outlinePaint.color = 0xFF1565C0.toInt()
+                    fillPaint.color = accentSoft
+                    outlinePaint.color = accent
                     outlinePaint.strokeWidth = 2f
                     outlinePaint.style = Paint.Style.STROKE
                 },
@@ -191,6 +206,7 @@ fun OsmdroidMapView(
                 Marker(mapView).apply {
                     position = point
                     title = if (p.isDraft) "New place" else "Selected"
+                    icon = MapStyle.pin(context, accent, 46f)
                     setAnchor(Marker.ANCHOR_CENTER, Marker.ANCHOR_BOTTOM)
                 },
             )
@@ -227,7 +243,7 @@ fun OsmdroidMapView(
             if (hasLine) {
                 val line = Polyline().apply {
                     setPoints(linePoints)
-                    outlinePaint.color = 0xFF00897B.toInt()
+                    outlinePaint.color = accent
                     outlinePaint.strokeWidth = 8f
                     outlinePaint.strokeCap = Paint.Cap.ROUND
                     outlinePaint.strokeJoin = Paint.Join.ROUND
@@ -243,11 +259,13 @@ fun OsmdroidMapView(
             mapView.overlays.add(Marker(mapView).apply {
                 position = start
                 title = "Start"
-                setAnchor(Marker.ANCHOR_CENTER, Marker.ANCHOR_BOTTOM)
+                icon = MapStyle.dot(context, accent)
+                setAnchor(Marker.ANCHOR_CENTER, Marker.ANCHOR_CENTER)
             })
             mapView.overlays.add(Marker(mapView).apply {
                 position = end
                 title = "End"
+                icon = MapStyle.pin(context, accent)
                 setAnchor(Marker.ANCHOR_CENTER, Marker.ANCHOR_BOTTOM)
             })
         }
