@@ -237,19 +237,14 @@ fun PlacesScreen() {
                     .fillMaxWidth()
                     .padding(horizontal = 16.dp, vertical = 12.dp),
             ) {
+                com.miletrack.app.ui.places.PlacesListHeader(places)
                 if (places.isEmpty()) {
                     Text(
-                        "No saved places yet. Search, long-press the map, or tap + to add Home, Office, or client sites.",
+                        "No saved places yet. Search, long-press the map, or tap + to add Home, Office, or client sites. Got a places file from a coworker? Tap Import.",
                         style = MaterialTheme.typography.bodyMedium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                 } else {
-                    Text(
-                        "${places.size} saved place${if (places.size == 1) "" else "s"}",
-                        style = MaterialTheme.typography.titleMedium,
-                        fontWeight = FontWeight.SemiBold,
-                        modifier = Modifier.padding(bottom = 4.dp),
-                    )
                     LazyColumn(
                         contentPadding = PaddingValues(bottom = 24.dp),
                         verticalArrangement = Arrangement.spacedBy(8.dp),

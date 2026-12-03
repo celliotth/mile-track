@@ -1,0 +1,190 @@
+package com.miletrack.app.ui.places
+
+import android.content.Intent
+import android.widget.Toast
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Download
+import androidx.compose.material.icons.filled.Share
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
+import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.RadioButton
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
+import androidx.core.content.FileProvider
+import com.miletrack.app.data.local.PlaceEntity
+import com.miletrack.app.domain.places.PlaceImportMerger
+import com.miletrack.app.domain.places.PlaceListShare
+import com.miletrack.app.ui.LocalAppContainer
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import java.io.File
+
+/**
+ * "N saved places" heading with Share list and Import list, so one person can set up a
+ * company's locations and everyone else loads the same file.
+ */
+@Composable
+fun PlacesListHeader(places: List<PlaceEntity>) {
+    val container = LocalAppContainer.current
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    var showShare by remember { mutableStateOf(false) }
+    var org by remember { mutableStateOf<String?>(null) }
+    var pending by remember { mutableStateOf<String?>(null) }
+
+    val orgs = remember(places) { places.map { it.organization.trim() }.filter { it.isNotBlank() }.distinct().sorted() }
+    fun chosen() = places.filter { org == null || it.organization.trim() == org }
+    fun fileName() = "MileTrack-Places" + (org?.let { "-" + it.replace(Regex("[^A-Za-z0-9]+"), "-").trim('-') } ?: "") + ".json"
+
+    val saveLauncher = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument(PlaceListShare.MIME)) { uri ->
+        val body = pending
+        pending = null
+        if (uri == null || body == null) return@rememberLauncherForActivityResult
+        scope.launch {
+            val ok = withContext(Dispatchers.IO) {
+                runCatching { context.contentResolver.openOutputStream(uri)?.use { it.write(body.toByteArray()) } != null }
+                    .getOrDefault(false)
+            }
+            Toast.makeText(context, if (ok) "Places list saved" else "Couldn't save the list", Toast.LENGTH_SHORT).show()
+            if (ok) showShare = false
+        }
+    }
+
+    val importLauncher = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        if (uri == null) return@rememberLauncherForActivityResult
+        scope.launch {
+            val message = runCatching {
+                val json = withContext(Dispatchers.IO) {
+                    context.contentResolver.openInputStream(uri)?.use { it.readBytes().decodeToString() }
+                } ?: error("Couldn't read that file.")
+                val incoming = PlaceListShare.decode(json)
+                val result = PlaceImportMerger.merge(places, incoming)
+                result.toAdd.forEach { container.repository.savePlace(it) }
+                buildString {
+                    append("Added ${result.toAdd.size} place${if (result.toAdd.size == 1) "" else "s"}")
+                    if (result.skipped > 0) append(", skipped ${result.skipped} you already have")
+                }
+            }.getOrElse { it.message ?: "Couldn't import that file." }
+            Toast.makeText(context, message, Toast.LENGTH_LONG).show()
+        }
+    }
+
+    Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth().padding(bottom = 4.dp)) {
+        Text(
+            if (places.isEmpty()) "Saved places" else "${places.size} saved place${if (places.size == 1) "" else "s"}",
+            style = MaterialTheme.typography.titleMedium,
+            fontWeight = FontWeight.SemiBold,
+            modifier = Modifier.weight(1f),
+        )
+        if (places.isNotEmpty()) TextButton(onClick = { org = null; showShare = true }) { Text("Share") }
+        TextButton(onClick = { importLauncher.launch(arrayOf("application/json", "application/octet-stream", "text/plain", "*/*")) }) {
+            Text("Import")
+        }
+    }
+
+    if (showShare) {
+        AlertDialog(
+            onDismissRequest = { showShare = false },
+            title = { Text("Share places list") },
+            text = {
+                Column(Modifier.verticalScroll(rememberScrollState())) {
+                    Text(
+                        "Makes a small file others can load with Import on their Places screen. " +
+                            "Only places are included, never trips.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                    if (orgs.isNotEmpty()) {
+                        Spacer(Modifier.height(12.dp))
+                        Text("Which places", style = MaterialTheme.typography.labelLarge)
+                        OrgOption("All ${places.size} places", org == null) { org = null }
+                        orgs.forEach { o ->
+                            val n = places.count { it.organization.trim() == o }
+                            OrgOption("$o ($n)", org == o) { org = o }
+                        }
+                    }
+                    Spacer(Modifier.height(16.dp))
+                    Button(
+                        onClick = {
+                            pending = PlaceListShare.encode(chosen(), org ?: "My places")
+                            saveLauncher.launch(fileName())
+                        },
+                        modifier = Modifier.fillMaxWidth(),
+                        shape = RoundedCornerShape(14.dp),
+                    ) {
+                        Icon(Icons.Default.Download, null)
+                        Spacer(Modifier.width(8.dp))
+                        Text("Save to phone")
+                    }
+                    Spacer(Modifier.height(8.dp))
+                    OutlinedButton(
+                        onClick = {
+                            scope.launch {
+                                val dir = File(context.cacheDir, "places").apply { mkdirs() }
+                                val file = File(dir, fileName())
+                                val body = PlaceListShare.encode(chosen(), org ?: "My places")
+                                withContext(Dispatchers.IO) { file.writeText(body) }
+                                val uri = FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", file)
+                                val send = Intent(Intent.ACTION_SEND).apply {
+                                    type = PlaceListShare.MIME
+                                    putExtra(Intent.EXTRA_STREAM, uri)
+                                    putExtra(Intent.EXTRA_SUBJECT, "MileTrack places" + (org?.let { ": $it" } ?: ""))
+                                    putExtra(
+                                        Intent.EXTRA_TEXT,
+                                        "Open MileTrack → Places → Import, and pick this file to add these places.",
+                                    )
+                                    addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                                }
+                                context.startActivity(Intent.createChooser(send, "Share places"))
+                                showShare = false
+                            }
+                        },
+                        modifier = Modifier.fillMaxWidth(),
+                        shape = RoundedCornerShape(14.dp),
+                    ) {
+                        Icon(Icons.Default.Share, null)
+                        Spacer(Modifier.width(8.dp))
+                        Text("Share or email")
+                    }
+                }
+            },
+            confirmButton = { TextButton(onClick = { showShare = false }) { Text("Cancel") } },
+        )
+    }
+}
+
+@Composable
+private fun OrgOption(label: String, selected: Boolean, onClick: () -> Unit) {
+    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.Start) {
+        RadioButton(selected = selected, onClick = onClick)
+        Text(label, style = MaterialTheme.typography.bodyMedium)
+    }
+}
