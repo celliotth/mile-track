@@ -111,8 +111,10 @@ fun DriveListScreen(
     }
 
     RefreshPermissionHealthOnResume(container.permissionHealthMonitor)
+    val snackbarHostState = remember { androidx.compose.material3.SnackbarHostState() }
 
     Scaffold(
+        snackbarHost = { androidx.compose.material3.SnackbarHost(snackbarHostState) },
         contentWindowInsets = WindowInsets(0, 0, 0, 0),
         containerColor = MaterialTheme.colorScheme.background,
         topBar = {
@@ -249,7 +251,19 @@ fun DriveListScreen(
                         },
                         onDelete = {
                             TrackingNotificationHelper.dismissDriveComplete(appContext, drive.id)
-                            scope.launch { container.repository.deleteDrive(drive.id) }
+                            scope.launch {
+                                container.safetyCopies?.takeNow()
+                                val deleted = container.repository.deleteDriveUndoable(drive.id) ?: return@launch
+                                val result = snackbarHostState.showSnackbar(
+                                    message = "Trip deleted",
+                                    actionLabel = "Undo",
+                                    withDismissAction = true,
+                                    duration = androidx.compose.material3.SnackbarDuration.Long,
+                                )
+                                if (result == androidx.compose.material3.SnackbarResult.ActionPerformed) {
+                                    container.repository.undoDelete(deleted)
+                                }
+                            }
                         },
                         onOpen = { onEditDrive(drive.id) },
                     )
@@ -394,6 +408,8 @@ private fun DriveRow(
         cardContent()
     } else {
         val state = rememberSwipeToDismissBoxState(
+            // Needs a deliberate, long swipe so scrolling past a trip doesn't delete it.
+            positionalThreshold = { total -> total * 0.6f },
             confirmValueChange = {
                 if (it == SwipeToDismissBoxValue.EndToStart) {
                     onDelete()

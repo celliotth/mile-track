@@ -283,6 +283,8 @@ fun SettingsScreen() {
 
             com.miletrack.app.ui.settings.CarBluetoothSection(settings) { transform -> persist(transform) }
 
+            com.miletrack.app.ui.settings.SafetyCopiesSection()
+
             CollapsibleSettingsSection(
                 "Backup & reports (Google Drive)",
                 summary = if (backupSettings.backupFolderUri == null) {

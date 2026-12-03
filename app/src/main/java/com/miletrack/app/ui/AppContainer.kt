@@ -24,6 +24,7 @@ data class AppContainer(
     val permissionHealthMonitor: PermissionHealthMonitor,
     val addressSearchService: AddressSearchService,
     val entitlements: EntitlementManager = EntitlementManager(),
+    val safetyCopies: com.miletrack.app.data.backup.SafetyCopies? = null,
 )
 
 fun AppContainer(application: MileTrackApplication) = AppContainer(
@@ -36,6 +37,7 @@ fun AppContainer(application: MileTrackApplication) = AppContainer(
     safTreeStorage = application.safTreeStorage,
     permissionHealthMonitor = application.permissionHealthMonitor,
     addressSearchService = application.addressSearchService,
+    safetyCopies = application.safetyCopies,
 )
 
 val LocalAppContainer = compositionLocalOf<AppContainer> {

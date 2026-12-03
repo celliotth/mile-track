@@ -51,6 +51,8 @@ open class MileTrackApplication : Application() {
             database.odometerDao(),
         )
     }
+    val safetyCopies by lazy { com.miletrack.app.data.backup.SafetyCopies(this, backupManager) }
+
     val backupManager by lazy {
         BackupManager(
             this,
@@ -85,5 +87,6 @@ open class MileTrackApplication : Application() {
         appScope.launch {
             AutoBackupWorker.reschedule(this@MileTrackApplication)
         }
+        appScope.launch { safetyCopies.takeIfDue() }
     }
 }

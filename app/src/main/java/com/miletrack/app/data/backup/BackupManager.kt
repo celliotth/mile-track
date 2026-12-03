@@ -92,6 +92,39 @@ class BackupManager(
         }
     }
 
+    /**
+     * Adds back trips from [backup] that aren't on the phone now (matched by id, or by the same
+     * start time and distance), with their routes. Places and rules missing now come back too.
+     * Nothing already on the phone is changed. Returns how many trips were added.
+     */
+    suspend fun restoreMissingTrips(backup: MileTrackBackupFile): Int {
+        val current = driveDao.getBetween(0, Long.MAX_VALUE)
+        val ids = current.map { it.id }.toSet()
+        val keys = current.map { it.startTimeMillis to Math.round(it.distanceMiles * 10) }.toSet()
+        val placesNow = placeDao.getAll()
+        for (place in backup.places) {
+            if (placesNow.none { it.id == place.id || (it.name == place.name && it.latitude == place.latitude) }) {
+                placeDao.insert(place.copy(id = 0))
+            }
+        }
+        val rulesNow = ruleDao.getAll()
+        val placesAfter = placeDao.getAll()
+        for (rule in backup.rules) {
+            val oldPlace = backup.places.firstOrNull { it.id == rule.placeId } ?: continue
+            val place = placesAfter.firstOrNull { it.name == oldPlace.name && it.latitude == oldPlace.latitude } ?: continue
+            if (rulesNow.none { it.placeId == place.id && it.anchor == rule.anchor }) {
+                ruleDao.insert(rule.copy(id = 0, placeId = place.id))
+            }
+        }
+        val idMap = HashMap<Long, Long>()
+        for (drive in backup.drives) {
+            if (drive.id in ids || (drive.startTimeMillis to Math.round(drive.distanceMiles * 10)) in keys) continue
+            idMap[drive.id] = driveDao.insert(drive.copy(id = 0))
+        }
+        repository.restoreRoutes(backup.routePoints, idMap)
+        return idMap.size
+    }
+
     suspend fun restore(json: String, mode: RestoreMode) {
         val backup = BackupCodec.decode(json)
         when (mode) {

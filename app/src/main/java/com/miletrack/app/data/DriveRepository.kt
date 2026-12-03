@@ -325,6 +325,21 @@ class DriveRepository(
         return secondId
     }
 
+    /** A deleted trip and its route, kept so Undo can put it back exactly. */
+    data class DeletedDrive(val drive: DriveEntity, val points: List<DrivePointEntity>)
+
+    suspend fun deleteDriveUndoable(id: Long): DeletedDrive? {
+        val drive = driveDao.getById(id) ?: return null
+        val points = drivePointDao.getForDrive(id)
+        deleteDrive(id)
+        return DeletedDrive(drive, points)
+    }
+
+    suspend fun undoDelete(deleted: DeletedDrive) {
+        driveDao.insert(deleted.drive)
+        if (deleted.points.isNotEmpty()) drivePointDao.insertAll(deleted.points)
+    }
+
     suspend fun deleteDrive(id: Long) {
         drivePointDao.deleteForDrive(id)
         driveDao.deleteById(id)
