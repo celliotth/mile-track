@@ -124,17 +124,20 @@ jobs:
       - uses: gradle/actions/setup-gradle@v4
 
       - name: Use Play upload key
+        id: key
         env:
           UPLOAD_KEYSTORE_BASE64: ${{ secrets.UPLOAD_KEYSTORE_BASE64 }}
           UPLOAD_KEYSTORE_PASSWORD: ${{ secrets.UPLOAD_KEYSTORE_PASSWORD }}
         run: |
           if [ -z "$UPLOAD_KEYSTORE_BASE64" ] || [ -z "$UPLOAD_KEYSTORE_PASSWORD" ]; then
-            echo "::error::Secrets UPLOAD_KEYSTORE_BASE64 / UPLOAD_KEYSTORE_PASSWORD are missing."
-            exit 1
+            echo "::warning::Secrets UPLOAD_KEYSTORE_BASE64 / UPLOAD_KEYSTORE_PASSWORD are missing; building an unsigned bundle."
+            echo "signed=false" >> "$GITHUB_OUTPUT"
+            exit 0
           fi
           echo "$UPLOAD_KEYSTORE_BASE64" | base64 -d > "$RUNNER_TEMP/upload.keystore"
           echo "MILETRACK_UPLOAD_KEYSTORE=$RUNNER_TEMP/upload.keystore" >> "$GITHUB_ENV"
           echo "MILETRACK_UPLOAD_PASSWORD=$UPLOAD_KEYSTORE_PASSWORD" >> "$GITHUB_ENV"
+          echo "signed=true" >> "$GITHUB_OUTPUT"
 
       - name: Build Play bundle
         run: ./gradlew --no-daemon bundlePlay
@@ -143,12 +146,18 @@ jobs:
         id: aab
         run: |
           aab=app/build/outputs/bundle/play/app-play.aab
-          jarsigner -verify "$aab" >/dev/null || { echo "::error::Bundle is not signed"; exit 1; }
-          keytool -printcert -jarfile "$aab" | grep -E "Owner|SHA256"
           # The Play build must not ask for SEND_SMS.
-          unzip -p "$aab" base/manifest/AndroidManifest.xml | strings | grep -q SEND_SMS && \
-            { echo "::error::Play bundle still declares SEND_SMS"; exit 1; }
-          file="MileTrack-${{ needs.build.outputs.version }}-play.aab"
+          if unzip -p "$aab" base/manifest/AndroidManifest.xml | strings | grep -q SEND_SMS; then
+            echo "::error::Play bundle still declares SEND_SMS"; exit 1
+          fi
+          suffix=play
+          if [ "${{ steps.key.outputs.signed }}" = "true" ]; then
+            jarsigner -verify "$aab" >/dev/null || { echo "::error::Bundle is not signed"; exit 1; }
+            keytool -printcert -jarfile "$aab" | grep -E "Owner|SHA256"
+          else
+            suffix=play-UNSIGNED
+          fi
+          file="MileTrack-${{ needs.build.outputs.version }}-${suffix}.aab"
           cp "$aab" "$file"
           echo "file=$file" >> "$GITHUB_OUTPUT"
 
@@ -156,6 +165,12 @@ jobs:
         with:
           name: MileTrack-${{ needs.build.outputs.version }}-play
           path: ${{ steps.aab.outputs.file }}
+
+      - name: Stop if the bundle isn't signed
+        if: steps.key.outputs.signed != 'true'
+        run: |
+          echo "::error::Add the UPLOAD_KEYSTORE_BASE64 and UPLOAD_KEYSTORE_PASSWORD secrets so Play bundles are signed."
+          exit 1
 
       # Put the .aab next to the APK on the release, so it can be downloaded as-is for the
       # first manual upload in Play Console.
