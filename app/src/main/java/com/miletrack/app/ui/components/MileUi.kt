@@ -38,25 +38,23 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.miletrack.app.ui.theme.LocalIsDarkTheme
-import com.miletrack.app.ui.theme.MileAmber
-import com.miletrack.app.ui.theme.MileOrange
-import com.miletrack.app.ui.theme.MileOrangeDeep
 
 /** The warm glow behind every screen's title, fading into the page background. */
 @Composable
 fun headerGlow(): Brush {
     val dark = LocalIsDarkTheme.current
+    val accent = com.miletrack.app.ui.theme.LocalAccent.current
     val bg = MaterialTheme.colorScheme.background
     return if (dark) {
         Brush.verticalGradient(
-            0f to MileOrangeDeep.copy(alpha = 0.26f),
-            0.55f to MileOrange.copy(alpha = 0.06f),
+            0f to accent.light.copy(alpha = 0.26f),
+            0.55f to accent.dark.copy(alpha = 0.06f),
             1f to bg,
         )
     } else {
         Brush.verticalGradient(
-            0f to MileAmber.copy(alpha = 0.16f),
-            0.6f to MileOrange.copy(alpha = 0.04f),
+            0f to accent.glowLight.copy(alpha = 0.16f),
+            0.6f to accent.dark.copy(alpha = 0.04f),
             1f to bg,
         )
     }

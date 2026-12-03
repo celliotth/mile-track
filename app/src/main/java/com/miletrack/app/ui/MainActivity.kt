@@ -105,7 +105,7 @@ class MainActivity : ComponentActivity() {
             androidx.compose.runtime.LaunchedEffect(settings.categoryColors) {
                 com.miletrack.app.ui.theme.CategoryPalette.overrides = settings.categoryColors
             }
-            MileTrackTheme(themeMode = settings.themeMode) {
+            MileTrackTheme(themeMode = settings.themeMode, accent = settings.accentColor) {
                 Surface(modifier = Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
                     CompositionLocalProvider(
                         LocalAppContainer provides AppContainer(app),

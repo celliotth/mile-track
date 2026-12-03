@@ -41,12 +41,13 @@ class ReportExporter(private val repository: DriveRepository) {
         format: ReportFormat,
         detail: ReportDetail,
         colorOf: (com.miletrack.app.domain.model.DriveCategory) -> Int = ::defaultCategoryColor,
+        accentArgb: Int = PdfReportRenderer.DEFAULT_ACCENT,
     ): ByteArray =
         withContext(Dispatchers.Default) {
             when (format) {
                 ReportFormat.CSV -> MileageReportCsv.write(report, detail).toByteArray(Charsets.UTF_8)
                 ReportFormat.PDF -> ByteArrayOutputStream().use { out ->
-                    PdfReportRenderer(report, detail, colorOf).writePdf(out)
+                    PdfReportRenderer(report, detail, colorOf, accentArgb).writePdf(out)
                     out.toByteArray()
                 }
             }

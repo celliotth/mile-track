@@ -28,6 +28,8 @@ data class UserSettings(
     val workHoursEnd: LocalTime = LocalTime.of(17, 0),
     val trackingEnabled: Boolean = true,
     val themeMode: ThemeMode = ThemeMode.SYSTEM,
+    /** The app's main color, picked in Settings › Appearance. */
+    val accentColor: com.miletrack.app.ui.theme.AccentColor = com.miletrack.app.ui.theme.AccentColor.ORANGE,
     /** Use the IRS business rate in effect on each trip's date instead of [mileageRate]. */
     val useIrsRates: Boolean = true,
     /** Bluetooth MAC addresses of the user's car(s); connecting starts a trip, disconnecting ends it. */
@@ -52,6 +54,7 @@ class UserSettingsRepository(private val context: Context) {
             workHoursEnd = parseTime(prefs[Keys.WORK_HOURS_END], LocalTime.of(17, 0)),
             trackingEnabled = prefs[Keys.TRACKING_ENABLED] ?: true,
             themeMode = parseTheme(prefs[Keys.THEME_MODE]),
+            accentColor = com.miletrack.app.ui.theme.AccentColor.parse(prefs[Keys.ACCENT_COLOR]),
             useIrsRates = prefs[Keys.USE_IRS_RATES] ?: true,
             carBluetoothAddresses = prefs[Keys.CAR_BT_ADDRESSES] ?: emptySet(),
             joinStopsMinutes = prefs[Keys.JOIN_STOPS_MIN] ?: 10,
@@ -72,6 +75,7 @@ class UserSettingsRepository(private val context: Context) {
             prefs[Keys.WORK_HOURS_END] = next.workHoursEnd.format(timeFmt)
             prefs[Keys.TRACKING_ENABLED] = next.trackingEnabled
             prefs[Keys.THEME_MODE] = next.themeMode.name
+            prefs[Keys.ACCENT_COLOR] = next.accentColor.name
             prefs[Keys.USE_IRS_RATES] = next.useIrsRates
             prefs[Keys.CAR_BT_ADDRESSES] = next.carBluetoothAddresses
             prefs[Keys.JOIN_STOPS_MIN] = next.joinStopsMinutes
@@ -106,6 +110,7 @@ class UserSettingsRepository(private val context: Context) {
         val WORK_HOURS_END = stringPreferencesKey("work_hours_end")
         val TRACKING_ENABLED = booleanPreferencesKey("tracking_enabled")
         val THEME_MODE = stringPreferencesKey("theme_mode")
+        val ACCENT_COLOR = stringPreferencesKey("accent_color")
         val USE_IRS_RATES = booleanPreferencesKey("use_irs_rates")
         val CAR_BT_ADDRESSES = stringSetPreferencesKey("car_bt_addresses")
         val JOIN_STOPS_MIN = intPreferencesKey("join_stops_min")

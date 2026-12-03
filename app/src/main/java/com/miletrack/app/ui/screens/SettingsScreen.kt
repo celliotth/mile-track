@@ -133,7 +133,7 @@ fun SettingsScreen() {
 
             com.miletrack.app.ui.settings.EmergencySection()
 
-            CollapsibleSettingsSection("Appearance", summary = "Theme: ${settings.themeMode.name.lowercase().replaceFirstChar { it.uppercase() }}") {
+            CollapsibleSettingsSection("Appearance", summary = "Theme: ${settings.themeMode.name.lowercase().replaceFirstChar { it.uppercase() }} · ${settings.accentColor.label}") {
                 Text("Theme", style = MaterialTheme.typography.bodyMedium)
                 androidx.compose.foundation.layout.Row(
                     modifier = Modifier.padding(top = 8.dp),
@@ -147,6 +147,10 @@ fun SettingsScreen() {
                         )
                     }
                 }
+                com.miletrack.app.ui.settings.AccentColorPicker(
+                    selected = settings.accentColor,
+                    onSelect = { accent -> persist { it.copy(accentColor = accent) } },
+                )
             }
 
             com.miletrack.app.ui.settings.CategoryColorsSection(settings) { transform -> persist(transform) }

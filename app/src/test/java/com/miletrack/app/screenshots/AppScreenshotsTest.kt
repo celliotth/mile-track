@@ -68,6 +68,15 @@ class AppScreenshotsTest {
     @Test
     fun darkTheme() = renderAll(ThemeMode.DARK, "dark")
 
+    /** A different app color picked in Settings. */
+    @Test
+    fun blueAccent() =
+        renderAll(ThemeMode.LIGHT, "light_blue", listOf("drives", "summary"), com.miletrack.app.ui.theme.AccentColor.BLUE)
+
+    @Test
+    fun greenAccentDark() =
+        renderAll(ThemeMode.DARK, "dark_green", listOf("drives", "settings"), com.miletrack.app.ui.theme.AccentColor.GREEN)
+
     /** Phones with bigger text: the tab bar labels must still fit. */
     @Test
     fun largeText() {
@@ -154,10 +163,11 @@ class AppScreenshotsTest {
         mode: ThemeMode,
         suffix: String,
         tabs: List<String> = listOf("drives", "summary", "places", "settings"),
+        accent: com.miletrack.app.ui.theme.AccentColor = com.miletrack.app.ui.theme.AccentColor.ORANGE,
     ) {
         compose.mainClock.autoAdvance = false
         compose.setContent {
-            MileTrackTheme(themeMode = mode) {
+            MileTrackTheme(themeMode = mode, accent = accent) {
                 Surface(modifier = Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
                     CompositionLocalProvider(
                         LocalAppContainer provides AppContainer(app),

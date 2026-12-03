@@ -23,7 +23,17 @@ class PdfReportRenderer(
     private val report: MileageReport,
     private val detail: ReportDetail,
     private val colorOf: (DriveCategory) -> Int = ::defaultCategoryColor,
+    /** The app color the user picked (ARGB); the PDF's header bar and highlights use it. */
+    accentArgb: Int = DEFAULT_ACCENT,
 ) {
+    private val ACCENT = accentArgb
+    private val ACCENT_DEEP = mix(accentArgb, 0xFF000000.toInt(), 0.25f)
+    private val ACCENT_SOFT = mix(accentArgb, 0xFFFFFFFF.toInt(), 0.90f)
+
+    private fun mix(a: Int, b: Int, t: Float): Int {
+        fun ch(shift: Int) = (((a shr shift) and 0xFF) * (1 - t) + ((b shr shift) and 0xFF) * t).toInt().coerceIn(0, 255)
+        return (0xFF shl 24) or (ch(16) shl 16) or (ch(8) shl 8) or ch(0)
+    }
 
     private class Block(val height: Float, val keepWithNext: Boolean = false, val draw: Canvas.(top: Float) -> Unit)
 
@@ -412,9 +422,7 @@ class PdfReportRenderer(
         private const val LINE = 0xFFD9DCE1.toInt()
         private const val LINE_SOFT = 0xFFEDEFF2.toInt()
         private const val STRIPE = 0xFFF6F7F9.toInt()
-        private const val ACCENT = 0xFFFF7A1A.toInt()
-        private const val ACCENT_DEEP = 0xFFC24A00.toInt()
-        private const val ACCENT_SOFT = 0xFFFFF1E6.toInt()
+        const val DEFAULT_ACCENT = 0xFFE85D04.toInt()
     }
 }
 

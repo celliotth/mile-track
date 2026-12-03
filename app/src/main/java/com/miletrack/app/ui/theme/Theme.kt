@@ -77,6 +77,9 @@ private val DarkColors = darkColorScheme(
 /** Whether the app is drawing its dark theme (some custom drawing needs to know). */
 val LocalIsDarkTheme = staticCompositionLocalOf { false }
 
+/** The accent color the user picked in Settings. */
+val LocalAccent = staticCompositionLocalOf { AccentColor.ORANGE }
+
 private val MileShapes = Shapes(
     extraSmall = RoundedCornerShape(8.dp),
     small = RoundedCornerShape(12.dp),
@@ -101,6 +104,7 @@ private val MileTypography = Typography().let { t ->
 @Composable
 fun MileTrackTheme(
     themeMode: ThemeMode = ThemeMode.SYSTEM,
+    accent: AccentColor = AccentColor.ORANGE,
     content: @Composable () -> Unit,
 ) {
     val systemDark = isSystemInDarkTheme()
@@ -109,7 +113,20 @@ fun MileTrackTheme(
         ThemeMode.LIGHT -> false
         ThemeMode.DARK -> true
     }
-    val colorScheme = if (darkTheme) DarkColors else LightColors
+    val colorScheme = if (darkTheme) {
+        DarkColors.copy(
+            primary = accent.dark,
+            onPrimary = accent.onDark,
+            primaryContainer = accent.darkContainer,
+            onPrimaryContainer = accent.onDarkContainer,
+        )
+    } else {
+        LightColors.copy(
+            primary = accent.light,
+            primaryContainer = accent.lightContainer,
+            onPrimaryContainer = accent.onLightContainer,
+        )
+    }
 
     val view = LocalView.current
     if (!view.isInEditMode) {
@@ -122,7 +139,7 @@ fun MileTrackTheme(
         }
     }
 
-    CompositionLocalProvider(LocalIsDarkTheme provides darkTheme) {
+    CompositionLocalProvider(LocalIsDarkTheme provides darkTheme, LocalAccent provides accent) {
         MaterialTheme(
             colorScheme = colorScheme,
             typography = MileTypography,

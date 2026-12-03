@@ -65,6 +65,7 @@ import com.miletrack.app.ui.components.MileHeader
 import com.miletrack.app.ui.components.SectionLabel
 import com.miletrack.app.ui.components.StatusPill
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
@@ -134,6 +135,7 @@ fun SummaryDashboardScreen(
     val units = Units(settings.useMetric)
 
     val exporter = remember(container) { ReportExporter(container.repository) }
+    val pdfAccent = com.miletrack.app.ui.theme.LocalAccent.current.light.toArgb()
     var showExport by remember { mutableStateOf(false) }
     var exportFormat by rememberSaveable { mutableStateOf(ReportFormat.PDF) }
     var exportDetail by rememberSaveable { mutableStateOf(ReportDetail.FULL) }
@@ -255,7 +257,7 @@ fun SummaryDashboardScreen(
                     exportBusy = true
                     runCatching {
                         val report = buildReport()
-                        pendingSave = exporter.bytes(report, exportFormat, exportDetail) { com.miletrack.app.ui.theme.CategoryPalette.argbFor(it) }
+                        pendingSave = exporter.bytes(report, exportFormat, exportDetail, { com.miletrack.app.ui.theme.CategoryPalette.argbFor(it) }, pdfAccent)
                         val name = report.fileName(exportFormat, exportDetail)
                         when (exportFormat) {
                             ReportFormat.PDF -> savePdf.launch(name)
@@ -272,7 +274,7 @@ fun SummaryDashboardScreen(
                     exportBusy = true
                     runCatching {
                         val report = buildReport()
-                        val bytes = exporter.bytes(report, exportFormat, exportDetail) { com.miletrack.app.ui.theme.CategoryPalette.argbFor(it) }
+                        val bytes = exporter.bytes(report, exportFormat, exportDetail, { com.miletrack.app.ui.theme.CategoryPalette.argbFor(it) }, pdfAccent)
                         val dir = File(context.cacheDir, "reports").apply { mkdirs() }
                         val file = File(dir, report.fileName(exportFormat, exportDetail))
                         withContext(Dispatchers.IO) { file.writeBytes(bytes) }

@@ -150,7 +150,14 @@ class BackupManager(
         repository.restoreRoutes(backup.routePoints, driveIdMap)
         repository.restoreOdometer(backup.odometerReadings, replace = mode == RestoreMode.REPLACE)
         // Car Bluetooth pairing is specific to this phone; keep it across restores.
-        userSettings.update { current -> backup.settings.copy(carBluetoothAddresses = current.carBluetoothAddresses) }
+        userSettings.update { current ->
+            backup.settings.copy(
+                carBluetoothAddresses = current.carBluetoothAddresses,
+                // Colors picked on this phone stay as they are.
+                categoryColors = current.categoryColors,
+                accentColor = current.accentColor,
+            )
+        }
     }
 
     suspend fun saveReportCsvToFolder(fromMillis: Long, toMillis: Long, label: String): Result<String> {
