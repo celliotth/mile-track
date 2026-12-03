@@ -38,6 +38,7 @@ import org.osmdroid.views.overlay.MapEventsOverlay
 import org.osmdroid.views.overlay.Marker
 import org.osmdroid.views.overlay.Polygon
 import org.osmdroid.views.overlay.Polyline
+import java.util.concurrent.atomic.AtomicBoolean
 
 data class RouteOverlay(
     val startLat: Double,
@@ -76,8 +77,13 @@ fun OsmdroidMapView(
     val lifecycleOwner = LocalLifecycleOwner.current
     var tileError by remember { mutableStateOf(false) }
 
-    val bootCenter = initialCenter ?: centerOn ?: userLocation ?: DEFAULT_MAP_CENTER
+    val bootCenter = initialCenter ?: centerOn ?: route?.let { GeoPoint(it.startLat, it.startLon) }
+        ?: userLocation ?: DEFAULT_MAP_CENTER
     val bootZoom = initialZoom ?: zoomLevel
+    // Set once a real camera move (fit to route, center on a spot) has been asked for. The boot
+    // re-apply below runs after layout and must not undo it: when the route fit ran first, the
+    // late boot step jumped a trip's map back to the middle of the US (Solomon River, Kansas).
+    val cameraClaimed = remember(mapInstanceKey) { AtomicBoolean(false) }
 
     val mapView = remember(mapInstanceKey) {
         MapView(context).apply {
@@ -98,8 +104,10 @@ fun OsmdroidMapView(
             // In a bottom sheet the map starts at zero size; camera moves made then are lost and
             // osmdroid shows 0,0 (ocean off Africa). Re-apply once it has real dimensions.
             whenSized {
-                controller.setZoom(bootZoom.coerceIn(3.0, 20.0))
-                controller.setCenter(bootCenter)
+                if (!cameraClaimed.get()) {
+                    controller.setZoom(bootZoom.coerceIn(3.0, 20.0))
+                    controller.setCenter(bootCenter)
+                }
             }
         }
     }
@@ -225,7 +233,12 @@ fun OsmdroidMapView(
                     outlinePaint.strokeJoin = Paint.Join.ROUND
                 }
                 mapView.overlays.add(line)
-                mapView.whenSized { mapView.zoomToBoundingBox(line.bounds, false, 80) }
+                cameraClaimed.set(true)
+                val bounds = line.bounds
+                mapView.whenSized { mapView.zoomToBoundingBox(bounds, false, 80) }
+            } else {
+                cameraClaimed.set(true)
+                applyCamera(mapView, start, 15.0, animate = false)
             }
             mapView.overlays.add(Marker(mapView).apply {
                 position = start
@@ -247,10 +260,12 @@ fun OsmdroidMapView(
         val animate = animateCamera
         when {
             centerOn != null -> {
+                cameraClaimed.set(true)
                 applyCamera(mapView, centerOn, zoom, animate)
             }
             fitPlacesBounds && places.isNotEmpty() -> {
                 val box = placesBoundingBox(places)
+                cameraClaimed.set(true)
                 mapView.whenSized { mapView.zoomToBoundingBox(box, false, 100) }
             }
             followUserLocation &&
@@ -258,6 +273,7 @@ fun OsmdroidMapView(
                 pin == null &&
                 route == null &&
                 !fitPlacesBounds -> {
+                cameraClaimed.set(true)
                 applyCamera(mapView, userLocation, zoom, animate)
             }
         }

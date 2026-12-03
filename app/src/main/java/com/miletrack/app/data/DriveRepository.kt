@@ -381,6 +381,71 @@ class DriveRepository(
         )
     }
 
+    /**
+     * Adds a rule the user made by hand: trips that start or end at [placeId] get [category].
+     * With [applyToPastTrips], unclassified trips already recorded there are classified too.
+     * Returns how many past trips it classified.
+     */
+    suspend fun addRule(
+        placeId: Long,
+        anchor: RuleAnchor,
+        category: DriveCategory,
+        applyToPastTrips: Boolean,
+    ): Int {
+        val place = placeDao.getAll().firstOrNull { it.id == placeId }?.toNamed() ?: return 0
+        val existing = ruleDao.getAll().firstOrNull { it.placeId == placeId && it.anchor == anchor }
+        val entity = RuleEntity(
+            id = existing?.id ?: 0,
+            placeId = placeId,
+            anchor = anchor,
+            category = category,
+            radiusMeters = place.radiusMeters,
+            enabled = true,
+            suggested = false,
+        )
+        val ruleId = ruleDao.insert(entity)
+        if (!applyToPastTrips) return 0
+        val rule = ClassificationRule(
+            id = ruleId,
+            placeId = placeId,
+            placeName = place.name,
+            anchor = anchor,
+            category = category,
+            radiusMeters = place.radiusMeters,
+            enabled = true,
+            suggested = false,
+        )
+        val unclassified = driveDao.getBetween(0, Long.MAX_VALUE)
+            .filter { it.category == DriveCategory.UNCLASSIFIED }
+        val byId = unclassified.associateBy { it.id }
+        val ids = rulesEngine.drivesMatchingRule(
+            rule,
+            place,
+            unclassified.map {
+                it.id to RuleMatchInput(
+                    it.startLatitude,
+                    it.startLongitude,
+                    it.endLatitude,
+                    it.endLongitude,
+                    it.startTimeMillis,
+                    it.endTimeMillis,
+                )
+            },
+        )
+        ids.forEach { id ->
+            byId[id]?.let { driveDao.update(it.copy(category = category, appliedRuleId = ruleId)) }
+        }
+        return ids.size
+    }
+
+    suspend fun setRuleEnabled(rule: RuleEntity, enabled: Boolean) {
+        ruleDao.update(rule.copy(enabled = enabled, suggested = false))
+    }
+
+    suspend fun deleteRule(rule: RuleEntity) {
+        ruleDao.delete(rule)
+    }
+
     private suspend fun maybeSuggestRules() {
         val suggestions = pendingRuleSuggestions()
         val existing = ruleDao.getAll()

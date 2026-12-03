@@ -37,6 +37,24 @@ class RulesEngine {
         return null to null
     }
 
+    /**
+     * Which of [drives] (id to trip) a new rule would classify: trips that start or end (per the
+     * rule's anchor) within the rule's radius of [place]. Used to apply a rule to past trips.
+     */
+    fun drivesMatchingRule(
+        rule: ClassificationRule,
+        place: NamedPlace,
+        drives: List<Pair<Long, RuleMatchInput>>,
+    ): List<Long> = drives.filter { (_, input) ->
+        val (lat, lon) = when (rule.anchor) {
+            RuleAnchor.START -> input.startLatitude to input.startLongitude
+            RuleAnchor.END -> input.endLatitude to input.endLongitude
+        }
+        // 0,0 means the trip has no recorded location.
+        (lat != 0.0 || lon != 0.0) &&
+            DistanceCalculator.haversineMeters(lat, lon, place.latitude, place.longitude) <= rule.radiusMeters
+    }.map { it.first }
+
     fun applyWorkHours(
         category: DriveCategory?,
         startTimeMillis: Long,

@@ -97,4 +97,25 @@ class RulesEngineTest {
         )
         assertEquals(true, suggestions.any { it.category == DriveCategory.VOLUNTEER && it.anchor == RuleAnchor.END })
     }
+
+    @Test
+    fun newRuleFindsPastTripsEndingAtThePlace() {
+        val rule = ClassificationRule(7, 1, "Office", RuleAnchor.END, DriveCategory.BUSINESS, 200.0, true, false)
+        val drives = listOf(
+            10L to RuleMatchInput(37.70, -122.50, 37.7805, -122.4005, 0, 1), // ends at office
+            11L to RuleMatchInput(37.7805, -122.4005, 37.70, -122.50, 0, 1), // starts at office
+            12L to RuleMatchInput(0.0, 0.0, 0.0, 0.0, 0, 1), // no location recorded
+        )
+        assertEquals(listOf(10L), engine.drivesMatchingRule(rule, office, drives))
+    }
+
+    @Test
+    fun startRuleMatchesOnlyTripsStartingThere() {
+        val rule = ClassificationRule(8, 1, "Office", RuleAnchor.START, DriveCategory.PERSONAL, 200.0, true, false)
+        val drives = listOf(
+            10L to RuleMatchInput(37.70, -122.50, 37.7805, -122.4005, 0, 1),
+            11L to RuleMatchInput(37.7805, -122.4005, 37.70, -122.50, 0, 1),
+        )
+        assertEquals(listOf(11L), engine.drivesMatchingRule(rule, office, drives))
+    }
 }
