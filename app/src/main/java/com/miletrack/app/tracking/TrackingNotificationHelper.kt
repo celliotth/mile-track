@@ -57,6 +57,7 @@ object TrackingNotificationHelper {
         useMetric: Boolean,
         startTimeMillis: Long,
         elapsedMillis: Long,
+        passenger: Boolean = false,
     ): Notification {
         val unit = if (useMetric) "km" else "mi"
         val distance = if (useMetric) distanceMiles * 1.60934 else distanceMiles
@@ -70,7 +71,12 @@ object TrackingNotificationHelper {
             started,
         )
         val end = actionPendingIntent(context, DriveTrackingActionReceiver.ACTION_END_DRIVE, 10)
-        val discard = actionPendingIntent(context, DriveTrackingActionReceiver.ACTION_NOT_A_DRIVE, 11)
+        // "Passenger" covers riding along and false starts: the trip isn't saved when it ends.
+        val passengerAction = if (passenger) {
+            actionPendingIntent(context, DriveTrackingActionReceiver.ACTION_PASSENGER_OFF, 13)
+        } else {
+            actionPendingIntent(context, DriveTrackingActionReceiver.ACTION_PASSENGER, 11)
+        }
         val help = PendingIntent.getActivity(
             context,
             12,
@@ -78,15 +84,17 @@ object TrackingNotificationHelper {
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
         )
         return baseBuilder(context)
-            .setContentTitle(context.getString(R.string.drive_in_progress_title))
-            .setContentText(text)
-            .setStyle(NotificationCompat.BigTextStyle().bigText(text))
+            .setContentTitle(
+                if (passenger) "Riding as a passenger" else context.getString(R.string.drive_in_progress_title),
+            )
+            .setContentText(if (passenger) "This ride won't be saved · $text" else text)
+            .setStyle(NotificationCompat.BigTextStyle().bigText(if (passenger) "This ride won't be saved · $text" else text))
             .setSmallIcon(R.drawable.ic_notification_car)
             .setOnlyAlertOnce(true)
             // First, so it's the left-most button when the notification is pulled down.
             .addAction(0, context.getString(R.string.action_need_help), help)
             .addAction(0, context.getString(R.string.action_end_drive), end)
-            .addAction(0, context.getString(R.string.action_not_a_drive), discard)
+            .addAction(0, if (passenger) "Save it after all" else "I'm a passenger", passengerAction)
             .build()
     }
 
