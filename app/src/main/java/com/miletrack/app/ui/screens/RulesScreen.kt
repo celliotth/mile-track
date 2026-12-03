@@ -47,13 +47,20 @@ import com.miletrack.app.domain.model.DriveCategory
 import com.miletrack.app.domain.model.RuleAnchor
 import com.miletrack.app.domain.rules.RuleSuggestion
 import com.miletrack.app.ui.LocalAppContainer
+import com.miletrack.app.ui.components.CategoryChip
 import kotlinx.coroutines.launch
 
 private val RULE_CATEGORIES = listOf(DriveCategory.BUSINESS, DriveCategory.PERSONAL, DriveCategory.VOLUNTEER)
 
 private fun RuleAnchor.phrase() = when (this) {
-    RuleAnchor.START -> "starts at"
-    RuleAnchor.END -> "ends at"
+    RuleAnchor.START -> "start at"
+    RuleAnchor.END -> "end at"
+}
+
+private enum class RuleSort(val label: String) {
+    PLACE("Place"),
+    CATEGORY("Category"),
+    NEWEST("Newest"),
 }
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -67,8 +74,16 @@ fun RulesScreen(onBack: () -> Unit) {
     val snackbar = remember { SnackbarHostState() }
     var suggestions by remember { mutableStateOf<List<RuleSuggestion>>(emptyList()) }
     var showAdd by remember { mutableStateOf(false) }
+    var sort by remember { mutableStateOf(RuleSort.PLACE) }
 
-    val activeRules = rules.filter { !it.suggested }
+    val activeRules = rules.filter { !it.suggested }.let { list ->
+        val placeName = { r: RuleEntity -> placeById[r.placeId]?.name?.lowercase() ?: "~" }
+        when (sort) {
+            RuleSort.PLACE -> list.sortedWith(compareBy({ placeName(it) }, { it.anchor }))
+            RuleSort.CATEGORY -> list.sortedWith(compareBy({ it.category.label }, { placeName(it) }, { it.anchor }))
+            RuleSort.NEWEST -> list.sortedByDescending { it.id }
+        }
+    }
     val savedSuggestions = rules.filter { it.suggested }
     // Live suggestions that aren't already a rule (on, off or saved as a suggestion).
     val newSuggestions = suggestions.filter { s ->
@@ -108,6 +123,20 @@ fun RulesScreen(onBack: () -> Unit) {
             item {
                 Text("Active rules", style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(top = 12.dp))
             }
+            if (activeRules.size > 1) {
+                item {
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                        Text("Sort:", style = MaterialTheme.typography.labelLarge)
+                        RuleSort.entries.forEach { option ->
+                            FilterChip(
+                                selected = sort == option,
+                                onClick = { sort = option },
+                                label = { Text(option.label) },
+                            )
+                        }
+                    }
+                }
+            }
             if (activeRules.isEmpty()) {
                 item {
                     Text(
@@ -137,8 +166,9 @@ fun RulesScreen(onBack: () -> Unit) {
                 }
                 items(newSuggestions, key = { "s-${it.place.id}-${it.anchor}-${it.category}" }) { s ->
                     SuggestionCard(
-                        text = "Trips that ${s.anchor.phrase()} ${s.place.name} → ${s.category.label} " +
+                        text = "Trips that ${s.anchor.phrase()} ${s.place.name} " +
                             "(you did this on ${s.matchingDriveCount} trips)",
+                        category = s.category,
                         onAccept = { scope.launch { container.repository.acceptSuggestion(s) } },
                         onDismiss = null,
                     )
@@ -146,7 +176,8 @@ fun RulesScreen(onBack: () -> Unit) {
                 items(savedSuggestions, key = { "ss-${it.id}" }) { rule ->
                     val name = placeById[rule.placeId]?.name ?: "a saved place"
                     SuggestionCard(
-                        text = "Trips that ${rule.anchor.phrase()} $name → ${rule.category.label}",
+                        text = "Trips that ${rule.anchor.phrase()} $name",
+                        category = rule.category,
                         onAccept = { scope.launch { container.repository.setRuleEnabled(rule, true) } },
                         onDismiss = { scope.launch { container.repository.deleteRule(rule) } },
                     )
@@ -190,11 +221,7 @@ private fun RuleCard(
                         "Trips that ${rule.anchor.phrase()} ${place?.name ?: "a deleted place"}",
                         style = MaterialTheme.typography.bodyLarge,
                     )
-                    Text(
-                        "→ ${rule.category.label}",
-                        style = MaterialTheme.typography.titleSmall,
-                        color = MaterialTheme.colorScheme.primary,
-                    )
+                    CategoryChip(rule.category, modifier = Modifier.padding(vertical = 4.dp))
                     place?.displayAddress()?.takeIf { it != place.name }?.let {
                         Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
@@ -207,10 +234,16 @@ private fun RuleCard(
 }
 
 @Composable
-private fun SuggestionCard(text: String, onAccept: () -> Unit, onDismiss: (() -> Unit)?) {
+private fun SuggestionCard(
+    text: String,
+    category: DriveCategory,
+    onAccept: () -> Unit,
+    onDismiss: (() -> Unit)?,
+) {
     Card(modifier = Modifier.fillMaxWidth()) {
         Column(modifier = Modifier.padding(12.dp)) {
             Text(text, style = MaterialTheme.typography.bodyLarge)
+            CategoryChip(category, modifier = Modifier.padding(vertical = 4.dp))
             Row {
                 Button(onClick = onAccept) { Text("Turn on") }
                 if (onDismiss != null) {

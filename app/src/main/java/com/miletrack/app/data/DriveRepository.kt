@@ -34,6 +34,8 @@ import com.miletrack.app.domain.rules.RuleMatchInput
 import com.miletrack.app.domain.rules.RuleSuggestion
 import com.miletrack.app.domain.rules.RulesEngine
 import com.miletrack.app.domain.rules.WorkHoursConfig
+import com.miletrack.app.domain.split.RoutePoint
+import com.miletrack.app.domain.split.TripSplit
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.first
 import java.time.YearMonth
@@ -276,6 +278,45 @@ class DriveRepository(
         drivePointDao.reassign(fromDriveId = b.id, toDriveId = a.id)
         driveDao.delete(b)
         driveDao.update(merged)
+    }
+
+    /**
+     * Splits a recorded trip at route point [index] into two trips: the first ends there and the
+     * second starts there, each keeping its part of the route. Miles divide by route distance.
+     * Returns the new (second) trip's id, or null if the trip can't be split.
+     */
+    suspend fun splitDrive(driveId: Long, index: Int): Long? {
+        val drive = driveDao.getById(driveId) ?: return null
+        val points = drivePointDao.getForDrive(driveId)
+        val route = points.map { RoutePoint(it.latitude, it.longitude, it.timestampMillis) }
+        if (!TripSplit.canSplit(route) || index !in TripSplit.splitRange(route)) return null
+        val plan = TripSplit.preview(route, index, drive.distanceMiles)
+        val at = points[index]
+        val splitAddress = geocoder.resolve(at.latitude, at.longitude)
+        val second = drive.copy(
+            id = 0,
+            startTimeMillis = at.timestampMillis,
+            startLatitude = at.latitude,
+            startLongitude = at.longitude,
+            startAddress = splitAddress,
+            distanceMiles = plan.secondMiles,
+            isManual = true,
+        )
+        val secondId = driveDao.insert(second)
+        // Points after the split move to the new trip; the split point itself belongs to both.
+        drivePointDao.reassignAfter(driveId, secondId, at.timestampMillis)
+        drivePointDao.insertAll(listOf(at.copy(id = 0, driveId = secondId)))
+        driveDao.update(
+            drive.copy(
+                endTimeMillis = at.timestampMillis,
+                endLatitude = at.latitude,
+                endLongitude = at.longitude,
+                endAddress = splitAddress,
+                distanceMiles = plan.firstMiles,
+                isManual = true,
+            ),
+        )
+        return secondId
     }
 
     suspend fun deleteDrive(id: Long) {

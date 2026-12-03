@@ -18,6 +18,11 @@ interface DrivePointDao {
     @Query("UPDATE drive_points SET driveId = :toDriveId WHERE driveId = :fromDriveId")
     suspend fun reassign(fromDriveId: Long, toDriveId: Long)
 
+    @Query(
+        "UPDATE drive_points SET driveId = :toDriveId WHERE driveId = :fromDriveId AND timestampMillis > :afterMillis",
+    )
+    suspend fun reassignAfter(fromDriveId: Long, toDriveId: Long, afterMillis: Long)
+
     @Query("DELETE FROM drive_points WHERE driveId = :driveId")
     suspend fun deleteForDrive(driveId: Long)
 
