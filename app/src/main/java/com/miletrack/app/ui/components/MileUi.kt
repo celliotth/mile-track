@@ -12,6 +12,7 @@ import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -232,8 +233,8 @@ fun FloatingNavBar(items: List<FloatingNavItem>, modifier: Modifier = Modifier) 
                 horizontalArrangement = Arrangement.SpaceEvenly,
                 verticalAlignment = Alignment.CenterVertically,
                 modifier = Modifier
-                    .height(64.dp)
-                    .padding(horizontal = 8.dp),
+                    .heightIn(min = 64.dp)
+                    .padding(horizontal = 8.dp, vertical = 6.dp),
             ) {
                 items.forEach { item ->
                     val fg = if (item.selected) scheme.primary else scheme.onSurfaceVariant
@@ -244,7 +245,7 @@ fun FloatingNavBar(items: List<FloatingNavItem>, modifier: Modifier = Modifier) 
                             .clip(RoundedCornerShape(24.dp))
                             .clickable(role = Role.Tab, onClick = item.onClick)
                             .testTag(item.testTag)
-                            .padding(vertical = 6.dp),
+                            .padding(vertical = 4.dp),
                     ) {
                         Box(
                             modifier = Modifier
@@ -257,6 +258,9 @@ fun FloatingNavBar(items: List<FloatingNavItem>, modifier: Modifier = Modifier) 
                         Text(
                             item.label,
                             fontSize = 11.sp,
+                            maxLines = 1,
+                            softWrap = false,
+                            modifier = Modifier.padding(top = 2.dp),
                             fontWeight = if (item.selected) FontWeight.Bold else FontWeight.Medium,
                             color = fg,
                         )

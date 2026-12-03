@@ -1,0 +1,44 @@
+package com.miletrack.app.data.export
+
+import com.miletrack.app.data.DriveRepository
+import com.miletrack.app.domain.export.MileageReport
+import com.miletrack.app.domain.export.MileageReportBuilder
+import com.miletrack.app.domain.export.MileageReportCsv
+import com.miletrack.app.domain.export.ReportDetail
+import com.miletrack.app.domain.export.ReportFormat
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+import java.io.ByteArrayOutputStream
+import java.time.ZoneId
+
+/** Builds report files (PDF or CSV, full or trips only) for a date range. */
+class ReportExporter(private val repository: DriveRepository) {
+
+    suspend fun build(
+        periodLabel: String,
+        fromMillis: Long,
+        toMillisExclusive: Long,
+        use24HourTime: Boolean,
+        zone: ZoneId = ZoneId.systemDefault(),
+    ): MileageReport = MileageReportBuilder.build(
+        periodLabel = periodLabel,
+        fromMillis = fromMillis,
+        toMillisExclusive = toMillisExclusive,
+        drives = repository.drivesBetween(fromMillis, toMillisExclusive),
+        places = repository.placeLabels(),
+        rates = repository.rateResolver(),
+        zone = zone,
+        use24HourTime = use24HourTime,
+    )
+
+    suspend fun bytes(report: MileageReport, format: ReportFormat, detail: ReportDetail): ByteArray =
+        withContext(Dispatchers.Default) {
+            when (format) {
+                ReportFormat.CSV -> MileageReportCsv.write(report, detail).toByteArray(Charsets.UTF_8)
+                ReportFormat.PDF -> ByteArrayOutputStream().use { out ->
+                    PdfReportRenderer(report, detail).writePdf(out)
+                    out.toByteArray()
+                }
+            }
+        }
+}

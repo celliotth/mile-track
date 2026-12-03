@@ -48,6 +48,7 @@ import com.miletrack.app.domain.emergency.EmergencySettings
 import com.miletrack.app.emergency.EmergencyDispatcher
 import com.miletrack.app.ui.components.SettingsSectionCard
 import com.miletrack.app.ui.components.SettingsSectionHeader
+import com.miletrack.app.ui.components.CollapsibleSettingsSection
 import kotlinx.coroutines.launch
 
 /** Settings → I need help: emergency contacts, what happens at zero, countdown length, test text. */
@@ -120,13 +121,17 @@ fun EmergencySection() {
         if (settings.action.calls && !canCall) add(Manifest.permission.CALL_PHONE)
     }
 
-    SettingsSectionHeader(
+    CollapsibleSettingsSection(
         "I need help",
-        "During a drive, the red \"I need help\" button (in the app and the drive notification) starts a " +
+        summary = when {
+            settings.contacts.isEmpty() -> "Not set up"
+            settings.contacts.size == 1 -> "On · ${settings.contacts.first().name.ifBlank { "1 contact" }}"
+            else -> "On · ${settings.contacts.size} contacts"
+        },
+        subtitle = "During a drive, the red \"I need help\" button (in the app and the drive notification) starts a " +
             "countdown with a huge False alarm button. If nobody taps it, MileTrack texts your location " +
             "and/or calls your emergency contact. It's a backup, not a replacement for calling 911.",
-    )
-    SettingsSectionCard {
+    ) {
         if (!hasTelephony) {
             Text(
                 "This device can't send texts or make calls, so \"I need help\" can't reach anyone from it.",

@@ -4,6 +4,8 @@ import com.miletrack.app.data.local.DriveEntity
 import com.miletrack.app.domain.model.DriveCategory
 import com.miletrack.app.domain.model.MileageRateResolver
 import com.miletrack.app.domain.model.MileageRates
+import com.miletrack.app.domain.places.PlaceLabelCandidate
+import com.miletrack.app.domain.places.SavedPlaceLabel
 import java.time.Instant
 import java.time.LocalDate
 import java.time.ZoneId
@@ -73,6 +75,7 @@ object DashboardAggregator {
         previousDrives: List<DriveEntity>,
         rates: MileageRateResolver,
         locale: Locale = Locale.getDefault(),
+        placeLabels: List<PlaceLabelCandidate> = emptyList(),
     ): DashboardData {
         val totals = totalsFor(drives, rates)
         val previousTotals = totalsFor(previousDrives, rates)
@@ -86,7 +89,7 @@ object DashboardAggregator {
             comparison = comparison,
             bars = subPeriodBars(period, drives, locale),
             categorySlices = categorySlices(totals),
-            insights = insights(period, drives, locale),
+            insights = insights(period, drives, locale, placeLabels),
         )
     }
 
@@ -131,7 +134,33 @@ object DashboardAggregator {
         locale: Locale,
     ): List<SubPeriodBar> {
         val zone = period.zone
+        val start = Instant.ofEpochMilli(period.fromMillis).atZone(zone).toLocalDate()
+        val endExclusive = Instant.ofEpochMilli(period.toMillis).atZone(zone).toLocalDate()
+
+        // Every slot in the period gets a bar, even empty ones, so the x-axis is a real timeline.
         val buckets = linkedMapOf<String, SubPeriodBar>()
+        when (period.kind) {
+            SummaryPeriodKind.DAY -> for (h in 0 until 24) {
+                val label = PeriodRangeCalculator.subPeriodBucketLabel(period.kind, start, h, locale)
+                buckets[label] = SubPeriodBar(label, 0.0, 0.0, 0.0)
+            }
+            SummaryPeriodKind.WEEK, SummaryPeriodKind.MONTH -> {
+                var d = start
+                while (d.isBefore(endExclusive)) {
+                    val label = PeriodRangeCalculator.subPeriodBucketLabel(period.kind, d, locale = locale)
+                    buckets.getOrPut(label) { SubPeriodBar(label, 0.0, 0.0, 0.0) }
+                    d = d.plusDays(1)
+                }
+            }
+            SummaryPeriodKind.QUARTER, SummaryPeriodKind.YEAR -> {
+                var d = start.withDayOfMonth(1)
+                while (d.isBefore(endExclusive)) {
+                    val label = PeriodRangeCalculator.subPeriodBucketLabel(period.kind, d, locale = locale)
+                    buckets.getOrPut(label) { SubPeriodBar(label, 0.0, 0.0, 0.0) }
+                    d = d.plusMonths(1)
+                }
+            }
+        }
 
         fun add(label: String, category: DriveCategory, miles: Double) {
             val bar = buckets.getOrDefault(label, SubPeriodBar(label, 0.0, 0.0, 0.0))
@@ -145,30 +174,9 @@ object DashboardAggregator {
 
         for (d in drives) {
             val zdt = Instant.ofEpochMilli(d.startTimeMillis).atZone(zone)
-            val label = when (period.kind) {
-                SummaryPeriodKind.DAY -> PeriodRangeCalculator.subPeriodBucketLabel(
-                    period.kind,
-                    zdt.toLocalDate(),
-                    zdt.hour,
-                    locale,
-                )
-                SummaryPeriodKind.WEEK ->
-                    PeriodRangeCalculator.subPeriodBucketLabel(period.kind, zdt.toLocalDate(), locale = locale)
-                SummaryPeriodKind.MONTH ->
-                    PeriodRangeCalculator.subPeriodBucketLabel(period.kind, zdt.toLocalDate(), locale = locale)
-                SummaryPeriodKind.QUARTER, SummaryPeriodKind.YEAR ->
-                    PeriodRangeCalculator.subPeriodBucketLabel(period.kind, zdt.toLocalDate(), locale = locale)
-            }
+            val label = PeriodRangeCalculator.subPeriodBucketLabel(period.kind, zdt.toLocalDate(), zdt.hour, locale)
             add(label, d.category, d.distanceMiles)
         }
-
-        if (buckets.isEmpty() && period.kind == SummaryPeriodKind.DAY) {
-            for (h in 0 until 24) {
-                val label = PeriodRangeCalculator.subPeriodBucketLabel(period.kind, period.anchor, h, locale)
-                buckets[label] = SubPeriodBar(label, 0.0, 0.0, 0.0)
-            }
-        }
-
         return buckets.values.toList()
     }
 
@@ -183,13 +191,15 @@ object DashboardAggregator {
         period: ReportingPeriod,
         drives: List<DriveEntity>,
         locale: Locale,
+        placeLabels: List<PlaceLabelCandidate>,
     ): DashboardInsights {
         if (drives.isEmpty()) {
             return DashboardInsights(emptyList(), null, null, null)
         }
         val destinations = drives
             .mapNotNull { drive ->
-                val address = drive.endAddress.takeIf { it.isNotBlank() }
+                val address = SavedPlaceLabel.nameAt(drive.endLatitude, drive.endLongitude, placeLabels)
+                    ?: drive.endAddress.takeIf { it.isNotBlank() }
                     ?: drive.startAddress.takeIf { it.isNotBlank() }
                 address?.let { it to drive.distanceMiles }
             }

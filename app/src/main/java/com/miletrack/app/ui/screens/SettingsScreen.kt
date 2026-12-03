@@ -48,6 +48,7 @@ import com.miletrack.app.ui.components.PermissionHealthChecklist
 import com.miletrack.app.ui.components.MileTrackScaffold
 import com.miletrack.app.ui.components.SettingsSectionCard
 import com.miletrack.app.ui.components.SettingsSectionHeader
+import com.miletrack.app.ui.components.CollapsibleSettingsSection
 import com.miletrack.app.ui.components.SettingSwitchRow
 import com.miletrack.app.ui.components.TimePickerField
 import com.miletrack.app.ui.time.AndroidMileTrackTimeFormat
@@ -132,8 +133,7 @@ fun SettingsScreen() {
 
             com.miletrack.app.ui.settings.EmergencySection()
 
-            SettingsSectionHeader("Appearance")
-            SettingsSectionCard {
+            CollapsibleSettingsSection("Appearance", summary = "Theme: ${settings.themeMode.name.lowercase().replaceFirstChar { it.uppercase() }}") {
                 Text("Theme", style = MaterialTheme.typography.bodyMedium)
                 androidx.compose.foundation.layout.Row(
                     modifier = Modifier.padding(top = 8.dp),
@@ -149,8 +149,11 @@ fun SettingsScreen() {
                 }
             }
 
-            SettingsSectionHeader("Tracking")
-            SettingsSectionCard {
+            CollapsibleSettingsSection(
+                "Tracking",
+                summary = (if (settings.trackingEnabled) "On" else "Off") +
+                    " · ${if (settings.useMetric) "Kilometers" else "Miles"} · trip ends after ${settings.stopTimeoutMinutes} min stopped",
+            ) {
                 SettingSwitchRow(
                     title = "Enable background tracking",
                     subtitle = "Records drives while you are not in the app",
@@ -186,8 +189,15 @@ fun SettingsScreen() {
                 )
             }
 
-            SettingsSectionHeader("Mileage rate", "Used for the business deduction estimate.")
-            SettingsSectionCard {
+            CollapsibleSettingsSection(
+                "Mileage rate",
+                summary = if (settings.useIrsRates) {
+                    "IRS rate ($%.3f/mi today)".format(com.miletrack.app.domain.model.IrsMileageRates.businessRateOn(java.time.LocalDate.now()))
+                } else {
+                    "Custom rate ($%.3f/mi)".format(settings.mileageRate)
+                },
+                subtitle = "Used for the business deduction estimate.",
+            ) {
                 com.miletrack.app.ui.settings.IrsRateRow(settings) { transform -> persist(transform) }
                 OutlinedTextField(
                     value = rate,
@@ -198,8 +208,7 @@ fun SettingsScreen() {
                 )
             }
 
-            SettingsSectionHeader("Reminders")
-            SettingsSectionCard {
+            CollapsibleSettingsSection("Reminders", summary = if (settings.weeklyReminderEnabled) "Weekly reminder on" else "Weekly reminder off") {
                 SettingSwitchRow(
                     title = "Weekly reminder",
                     subtitle = "Sunday evening nudge if any trips are unclassified",
@@ -208,8 +217,14 @@ fun SettingsScreen() {
                 )
             }
 
-            SettingsSectionHeader("Work hours")
-            SettingsSectionCard {
+            CollapsibleSettingsSection(
+                "Work hours",
+                summary = if (settings.workHoursEnabled) {
+                    "On · ${AndroidMileTrackTimeFormat.formatLocalTime(context, settings.workHoursStart)} – ${AndroidMileTrackTimeFormat.formatLocalTime(context, settings.workHoursEnd)}"
+                } else {
+                    "Off"
+                },
+            ) {
                 SettingSwitchRow(
                     title = "Work-hours business rule",
                     subtitle = "Unclassified trips during work hours count as Business",
@@ -230,8 +245,11 @@ fun SettingsScreen() {
                 )
             }
 
-            SettingsSectionHeader("Trip detection", "For troubleshooting when a drive isn't recorded.")
-            SettingsSectionCard {
+            CollapsibleSettingsSection(
+                "Trip detection",
+                summary = "Time zone and detection log, for troubleshooting",
+                subtitle = "For troubleshooting when a drive isn't recorded.",
+            ) {
                 Text(
                     "Time zone: $timeZoneLabel",
                     style = MaterialTheme.typography.bodySmall,
@@ -263,8 +281,15 @@ fun SettingsScreen() {
 
             com.miletrack.app.ui.settings.CarBluetoothSection(settings) { transform -> persist(transform) }
 
-            SettingsSectionHeader("Backup & reports (Google Drive)")
-            SettingsSectionCard {
+            CollapsibleSettingsSection(
+                "Backup & reports (Google Drive)",
+                summary = if (backupSettings.backupFolderUri == null) {
+                    "No backup folder chosen"
+                } else {
+                    lastBackupLine + if (backupSettings.nightlyBackupEnabled) " · nightly on" else ""
+                },
+                startExpanded = statusNote != null,
+            ) {
                 Text(
                     "Pick your Google Drive (My Drive) — MileTrack makes its own folder.",
                     style = MaterialTheme.typography.bodySmall,
@@ -393,8 +418,7 @@ fun SettingsScreen() {
                 )
             }
 
-            SettingsSectionHeader("Export")
-            SettingsSectionCard {
+            CollapsibleSettingsSection("Export", summary = "Last 30 days as a spreadsheet. For any month or year, use Export report on Summary.") {
                 androidx.compose.material3.Button(
                     onClick = {
                         scope.launch {
@@ -438,6 +462,7 @@ fun SettingsScreen() {
 
             com.miletrack.app.ui.settings.OdometerSection()
             com.miletrack.app.ui.settings.CombinedReportSection()
+            com.miletrack.app.ui.settings.SupportSection()
 
             androidx.compose.material3.Button(
                 onClick = {

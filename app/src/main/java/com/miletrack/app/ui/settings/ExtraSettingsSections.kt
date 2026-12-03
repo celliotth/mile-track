@@ -48,6 +48,7 @@ import com.miletrack.app.ui.LocalAppContainer
 import com.miletrack.app.ui.components.SettingSwitchRow
 import com.miletrack.app.ui.components.SettingsSectionCard
 import com.miletrack.app.ui.components.SettingsSectionHeader
+import com.miletrack.app.ui.components.CollapsibleSettingsSection
 import com.miletrack.app.ui.time.AndroidMileTrackTimeFormat
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -99,8 +100,14 @@ fun CarBluetoothSection(settings: UserSettings, persist: ((UserSettings) -> User
     val hasPermission = remember(refresh) { hasBluetoothPermission(context) }
     val devices = remember(refresh, hasPermission) { pairedDevices(context) }
 
-    SettingsSectionHeader("Car Bluetooth")
-    SettingsSectionCard {
+    CollapsibleSettingsSection(
+        "Car Bluetooth",
+        summary = when (settings.carBluetoothAddresses.size) {
+            0 -> "No car picked"
+            1 -> "1 car picked"
+            else -> "${settings.carBluetoothAddresses.size} cars picked"
+        },
+    ) {
         Text(
             "Pick your car. Trips start when your phone connects to it and end when it disconnects — " +
                 "the most reliable way to catch the whole drive.",
@@ -154,8 +161,10 @@ fun OdometerSection() {
     val readings by container.repository.odometerReadings.collectAsState(initial = emptyList())
     var showAdd by remember { mutableStateOf(false) }
 
-    SettingsSectionHeader("Odometer")
-    SettingsSectionCard {
+    CollapsibleSettingsSection(
+        "Odometer",
+        summary = readings.firstOrNull()?.let { "Last reading %,.0f".format(it.reading) } ?: "No readings logged",
+    ) {
         Text(
             "Log your odometer at the start and end of each year — tax preparers often ask. " +
                 "The yearly report includes them.",
@@ -255,8 +264,7 @@ fun CombinedReportSection() {
         }
     }
 
-    SettingsSectionHeader("Two phones")
-    SettingsSectionCard {
+    CollapsibleSettingsSection("Two phones", summary = "Combine another phone's trips into one yearly report") {
         Text(
             "Make one report from this phone's trips plus a backup file from your other phone. " +
                 "Nothing is imported; trips on both are listed once.",

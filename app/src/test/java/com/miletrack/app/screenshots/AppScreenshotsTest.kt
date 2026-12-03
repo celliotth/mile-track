@@ -12,6 +12,7 @@ import androidx.compose.ui.test.captureToImage
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.test.core.app.ApplicationProvider
 import com.miletrack.app.data.local.DriveEntity
@@ -67,6 +68,71 @@ class AppScreenshotsTest {
     @Test
     fun darkTheme() = renderAll(ThemeMode.DARK, "dark")
 
+    /** Phones with bigger text: the tab bar labels must still fit. */
+    @Test
+    fun largeText() {
+        org.robolectric.RuntimeEnvironment.setFontScale(1.3f)
+        renderAll(ThemeMode.DARK, "dark_bigtext", listOf("drives", "summary"))
+    }
+
+    /** Tall window so the whole Summary and Settings pages fit in one picture. */
+    @Test
+    @Config(qualifiers = "w393dp-h2600dp-xxhdpi")
+    fun fullPages() {
+        renderAll(ThemeMode.DARK, "dark_full", listOf("summary", "settings"))
+        compose.onNodeWithTag("nav_summary").performClick()
+        settle()
+        compose.onNodeWithText("Export report").performClick()
+        settle()
+        save("export_dialog_dark")
+    }
+
+    /** The PDF report pages, drawn exactly as they go into the PDF (at 2x). */
+    @Test
+    fun pdfReports() {
+        val repo = AppContainer(app).repository
+        val zone = java.time.ZoneId.systemDefault()
+        val month = java.time.YearMonth.now()
+        val from = month.atDay(1).atStartOfDay(zone).toInstant().toEpochMilli()
+        val to = month.plusMonths(1).atDay(1).atStartOfDay(zone).toInstant().toEpochMilli()
+        val all = runBlocking { repo.drivesBetween(0, Long.MAX_VALUE) }
+        // Repeat the sample trips across the month so the report runs onto a second page.
+        val drives = (0 until 6).flatMap { week ->
+            all.map { d ->
+                val shift = week * 5L * 86_400_000L
+                val start = from + ((d.startTimeMillis - from).mod(5L * 86_400_000L)) + shift
+                d.copy(id = 0, startTimeMillis = start, endTimeMillis = start + (d.endTimeMillis - d.startTimeMillis))
+            }
+        }.filter { it.startTimeMillis < to }
+        val places = runBlocking { repo.placeLabels() }
+        val report = com.miletrack.app.domain.export.MileageReportBuilder.build(
+            periodLabel = month.format(java.time.format.DateTimeFormatter.ofPattern("MMMM yyyy")),
+            fromMillis = from,
+            toMillisExclusive = to,
+            drives = drives.map { it.copy(purposeNotes = if (it.category == DriveCategory.VOLUNTEER) "Troop committee meeting" else "") },
+            places = places,
+            rates = com.miletrack.app.domain.model.MileageRateResolver.irs(zone),
+            zone = zone,
+        )
+        com.miletrack.app.domain.export.ReportDetail.entries.forEach { detail ->
+            val renderer = com.miletrack.app.data.export.PdfReportRenderer(report, detail)
+            (0 until minOf(renderer.pageCount, 2)).forEach { page ->
+                val bmp = Bitmap.createBitmap(1224, 1584, Bitmap.Config.ARGB_8888)
+                val canvas = android.graphics.Canvas(bmp)
+                canvas.scale(2f, 2f)
+                renderer.drawPage(canvas, page)
+                File(outDir, "pdf_${detail.name.lowercase()}_p${page + 1}.png").outputStream().use {
+                    bmp.compress(Bitmap.CompressFormat.PNG, 100, it)
+                }
+            }
+        }
+    }
+
+    private fun save(name: String) {
+        val bitmap = captureWindow()
+        File(outDir, "$name.png").outputStream().use { bitmap.compress(Bitmap.CompressFormat.PNG, 100, it) }
+    }
+
     /** Lets Room, flows and recomposition catch up without waiting for "idle" (maps never are). */
     private fun settle() {
         repeat(15) {
@@ -84,7 +150,11 @@ class AppScreenshotsTest {
         return bitmap
     }
 
-    private fun renderAll(mode: ThemeMode, suffix: String) {
+    private fun renderAll(
+        mode: ThemeMode,
+        suffix: String,
+        tabs: List<String> = listOf("drives", "summary", "places", "settings"),
+    ) {
         compose.mainClock.autoAdvance = false
         compose.setContent {
             MileTrackTheme(themeMode = mode) {
@@ -101,7 +171,7 @@ class AppScreenshotsTest {
         }
         settle()
         val failures = mutableListOf<String>()
-        listOf("drives", "summary", "places", "settings").forEach { tab ->
+        tabs.forEach { tab ->
             runCatching {
                 if (tab != "drives") compose.onNodeWithTag("nav_$tab").performClick()
                 settle()

@@ -347,11 +347,21 @@ class DriveRepository(
         return CsvExporter(ZoneId.systemDefault(), rateResolver(), use24HourTime).export(rows).csv
     }
 
+    /** Saved places reduced to what's needed to name a trip's start or end. */
+    suspend fun placeLabels(): List<com.miletrack.app.domain.places.PlaceLabelCandidate> =
+        placeDao.getAll().map {
+            com.miletrack.app.domain.places.PlaceLabelCandidate(it.name, it.latitude, it.longitude, it.radiusMeters)
+        }
+
+    /** Trips in a range, oldest first, for building a report. */
+    suspend fun drivesBetween(fromMillis: Long, toMillis: Long): List<DriveEntity> =
+        driveDao.getBetween(fromMillis, toMillis).sortedBy { it.startTimeMillis }
+
     suspend fun dashboardForPeriod(period: ReportingPeriod, locale: Locale = Locale.getDefault()): DashboardData {
         val drives = driveDao.getBetween(period.fromMillis, period.toMillis)
         val previous = PeriodRangeCalculator.previousPeriod(period, locale)
         val prevDrives = driveDao.getBetween(previous.fromMillis, previous.toMillis)
-        return DashboardAggregator.aggregate(period, drives, prevDrives, rateResolver(), locale)
+        return DashboardAggregator.aggregate(period, drives, prevDrives, rateResolver(), locale, placeLabels())
     }
 
     suspend fun monthSummary(month: YearMonth): MonthSummary {
