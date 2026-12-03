@@ -42,6 +42,7 @@ import androidx.compose.ui.unit.dp
 import com.miletrack.app.ui.time.AndroidMileTrackTimeFormat
 import com.miletrack.app.data.local.DriveEntity
 import com.miletrack.app.domain.model.DriveCategory
+import com.miletrack.app.ui.theme.color
 import com.miletrack.app.ui.LocalAppContainer
 import com.miletrack.app.ui.components.CategoryChip
 import com.miletrack.app.ui.components.MilesBadge
@@ -103,16 +104,20 @@ fun DriveListScreen(
 
     Scaffold(
         contentWindowInsets = WindowInsets(0, 0, 0, 0),
+        containerColor = MaterialTheme.colorScheme.background,
         topBar = {
-            TopAppBar(
-                title = {
-                    Text(
-                        when {
-                            mergeSelectMode -> "Select 2 trips to merge"
-                            categoryFilter != null -> "Trips · ${categoryFilter!!.name.lowercase()}"
-                            else -> "Trips"
-                        },
-                    )
+            val totalMiles = visibleDrives.sumOf { it.distanceMiles } * if (settings.useMetric) 1.60934 else 1.0
+            val unclassifiedCount = drives.count { it.category == DriveCategory.UNCLASSIFIED }
+            com.miletrack.app.ui.components.MileHeader(
+                title = when {
+                    mergeSelectMode -> "Pick 2 trips"
+                    categoryFilter != null -> categoryFilter!!.label
+                    else -> "Trips"
+                },
+                subtitle = when {
+                    mergeSelectMode -> "Tap two trips to merge them into one"
+                    else -> "${visibleDrives.size} trips · %.0f %s".format(totalMiles, if (settings.useMetric) "km" else "mi") +
+                        if (unclassifiedCount > 0 && categoryFilter == null) " · $unclassifiedCount to review" else ""
                 },
                 actions = {
                     if (mergeSelectMode) {
@@ -142,7 +147,12 @@ fun DriveListScreen(
         },
         floatingActionButton = {
             if (!mergeSelectMode) {
-                FloatingActionButton(onClick = onAddManual) {
+                FloatingActionButton(
+                    onClick = onAddManual,
+                    containerColor = MaterialTheme.colorScheme.primary,
+                    contentColor = MaterialTheme.colorScheme.onPrimary,
+                    shape = androidx.compose.foundation.shape.RoundedCornerShape(20.dp),
+                ) {
                     Icon(Icons.Default.Add, contentDescription = "Add drive")
                 }
             }
@@ -173,6 +183,7 @@ fun DriveListScreen(
                 modifier = Modifier
                     .fillMaxSize()
                     .padding(padding),
+                contentPadding = androidx.compose.foundation.layout.PaddingValues(top = 4.dp, bottom = 88.dp),
             ) {
                 item {
                     PermissionHealthBanner(
@@ -245,15 +256,25 @@ private fun ActiveDriveBanner(
     val unit = if (useMetric) "km" else "mi"
     val distance = if (useMetric) snapshot.distanceMiles * 1.60934 else snapshot.distanceMiles
     val minutes = TimeUnit.MILLISECONDS.toMinutes(snapshot.elapsedMillis()).coerceAtLeast(0)
-    Card(
-        modifier = Modifier
-            .fillMaxWidth()
-            .padding(horizontal = 16.dp, vertical = 8.dp),
-        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.primaryContainer),
+    com.miletrack.app.ui.components.GlassCard(
+        modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
+        highlighted = true,
     ) {
-        Column(Modifier.padding(16.dp)) {
-            Text("Drive in progress", style = MaterialTheme.typography.titleMedium, fontWeight = androidx.compose.ui.text.font.FontWeight.Bold)
-            Text("%.1f %s · %d min".format(distance, unit, minutes))
+        Column {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(
+                    "Drive in progress",
+                    style = MaterialTheme.typography.titleMedium,
+                    modifier = Modifier.weight(1f),
+                )
+                com.miletrack.app.ui.components.StatusPill("Live", MaterialTheme.colorScheme.primary, filled = true)
+            }
+            Text(
+                "%.1f %s".format(distance, unit),
+                style = MaterialTheme.typography.headlineMedium,
+                modifier = Modifier.padding(top = 4.dp),
+            )
+            Text("$minutes min so far", color = MaterialTheme.colorScheme.onSurfaceVariant)
             val context = LocalContext.current
             androidx.compose.material3.Button(
                 onClick = {
@@ -298,69 +319,56 @@ private fun DriveRow(
     val cardModifier = Modifier
         .fillMaxWidth()
         .padding(horizontal = 16.dp, vertical = 6.dp)
-        .then(
-            if (selectedForMerge) {
-                Modifier.border(
-                    width = 2.dp,
-                    color = MaterialTheme.colorScheme.primary,
-                    shape = RoundedCornerShape(12.dp),
-                )
-            } else {
-                Modifier
-            },
-        )
 
-  val cardContent = @Composable {
-        Card(
+    val cardContent = @Composable {
+        com.miletrack.app.ui.components.GlassCard(
             modifier = cardModifier,
-            onClick = {
-                if (mergeSelectMode) onToggleSelect() else onOpen()
-            },
-            colors = if (selectedForMerge) {
-                CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.primaryContainer)
-            } else {
-                CardDefaults.cardColors()
-            },
+            highlighted = selectedForMerge,
+            onClick = { if (mergeSelectMode) onToggleSelect() else onOpen() },
         ) {
-            Column(modifier = Modifier.padding(16.dp)) {
-                Row(
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically,
-                    modifier = Modifier.fillMaxWidth(),
-                ) {
-                    MilesBadge(drive.distanceMiles, useMetric)
-                    CategoryChip(drive.category)
-                    if (mergeSelectMode) {
-                        Text(
-                            if (selectedForMerge) "Selected" else "Tap to select",
-                            style = MaterialTheme.typography.labelSmall,
-                        )
-                    }
-                }
-                Text(
-                    AndroidMileTrackTimeFormat.formatTripTimestamp(context, drive.startTimeMillis),
-                    style = MaterialTheme.typography.bodySmall,
-                )
-                Text(startLabel, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.padding(top = 4.dp))
-                Text("→ $endLabel", style = MaterialTheme.typography.bodyMedium)
-                if (drive.organization.isNotBlank()) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                modifier = Modifier.fillMaxWidth(),
+            ) {
+                MilesBadge(drive.distanceMiles, useMetric)
+                Spacer(Modifier.weight(1f))
+                if (mergeSelectMode) {
                     Text(
-                        drive.organization,
-                        style = MaterialTheme.typography.labelMedium,
-                        color = MaterialTheme.colorScheme.primary,
+                        if (selectedForMerge) "Selected" else "Tap to select",
+                        style = MaterialTheme.typography.labelSmall,
+                        modifier = Modifier.padding(end = 8.dp),
                     )
                 }
-                // Quick-pick buttons only for trips still waiting on a category; once a trip has one
-                // they were easy to bump by accident. Change it from the trip detail instead.
-                if (!mergeSelectMode && drive.category == DriveCategory.UNCLASSIFIED) {
-                    Row(
-                        modifier = Modifier.padding(top = 8.dp),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    ) {
-                        TextButton(onClick = onPersonal) { Text("Personal") }
-                        TextButton(onClick = onBusiness) { Text("Business") }
-                        TextButton(onClick = onVolunteer) { Text("Volunteer") }
-                    }
+                com.miletrack.app.ui.components.StatusPill(
+                    if (drive.category == DriveCategory.UNCLASSIFIED) "To review" else drive.category.label,
+                    drive.category.color(),
+                )
+            }
+            TripRoute(
+                startLabel = startLabel,
+                endLabel = endLabel,
+                startTime = AndroidMileTrackTimeFormat.formatTripTimestamp(context, drive.startTimeMillis),
+                endTime = android.text.format.DateFormat.getTimeFormat(context).format(java.util.Date(drive.endTimeMillis)),
+                accent = drive.category.color(),
+            )
+            if (drive.organization.isNotBlank()) {
+                Text(
+                    drive.organization,
+                    style = MaterialTheme.typography.labelMedium,
+                    color = MaterialTheme.colorScheme.primary,
+                    modifier = Modifier.padding(top = 8.dp),
+                )
+            }
+            // Quick-pick buttons only for trips still waiting on a category; once a trip has one
+            // they were easy to bump by accident. Change it from the trip detail instead.
+            if (!mergeSelectMode && drive.category == DriveCategory.UNCLASSIFIED) {
+                Row(
+                    modifier = Modifier.fillMaxWidth().padding(top = 12.dp),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    QuickCategoryButton(DriveCategory.PERSONAL, onPersonal, Modifier.weight(1f))
+                    QuickCategoryButton(DriveCategory.BUSINESS, onBusiness, Modifier.weight(1f))
+                    QuickCategoryButton(DriveCategory.VOLUNTEER, onVolunteer, Modifier.weight(1f))
                 }
             }
         }
@@ -391,6 +399,73 @@ private fun DriveRow(
             },
         ) {
             cardContent()
+        }
+    }
+}
+
+@Composable
+private fun QuickCategoryButton(category: DriveCategory, onClick: () -> Unit, modifier: Modifier = Modifier) {
+    androidx.compose.material3.OutlinedButton(
+        onClick = onClick,
+        modifier = modifier,
+        contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 4.dp, vertical = 8.dp),
+        border = androidx.compose.foundation.BorderStroke(1.dp, category.color().copy(alpha = 0.6f)),
+        colors = androidx.compose.material3.ButtonDefaults.outlinedButtonColors(contentColor = category.color()),
+    ) { Text(category.label, maxLines = 1) }
+}
+
+/** Start and end of a trip on either side of a route line, like a boarding pass. */
+@Composable
+private fun TripRoute(
+    startLabel: String,
+    endLabel: String,
+    startTime: String,
+    endTime: String,
+    accent: androidx.compose.ui.graphics.Color,
+) {
+    val scheme = MaterialTheme.colorScheme
+    Column(Modifier.padding(top = 12.dp)) {
+        Row(Modifier.fillMaxWidth()) {
+            Column(Modifier.weight(1f).padding(end = 8.dp)) {
+                com.miletrack.app.ui.components.SectionLabel("From")
+                Text(startLabel, style = MaterialTheme.typography.titleSmall, maxLines = 2, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
+                Text(startTime, style = MaterialTheme.typography.bodySmall, color = scheme.onSurfaceVariant)
+            }
+            Column(Modifier.weight(1f).padding(start = 8.dp), horizontalAlignment = Alignment.End) {
+                com.miletrack.app.ui.components.SectionLabel("To")
+                Text(
+                    endLabel,
+                    style = MaterialTheme.typography.titleSmall,
+                    maxLines = 2,
+                    overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
+                    textAlign = androidx.compose.ui.text.style.TextAlign.End,
+                )
+                Text(endTime, style = MaterialTheme.typography.bodySmall, color = scheme.onSurfaceVariant)
+            }
+        }
+        val track = scheme.outlineVariant
+        androidx.compose.foundation.Canvas(
+            Modifier
+                .fillMaxWidth()
+                .padding(top = 10.dp)
+                .height(14.dp),
+        ) {
+            val y = size.height / 2
+            val r = size.height / 2.6f
+            drawLine(track, androidx.compose.ui.geometry.Offset(r, y), androidx.compose.ui.geometry.Offset(size.width - r, y), strokeWidth = 4f)
+            drawLine(
+                brush = androidx.compose.ui.graphics.Brush.horizontalGradient(
+                    listOf(accent.copy(alpha = 0.35f), accent),
+                ),
+                start = androidx.compose.ui.geometry.Offset(r, y),
+                end = androidx.compose.ui.geometry.Offset(size.width - r, y),
+                strokeWidth = 6f,
+                cap = androidx.compose.ui.graphics.StrokeCap.Round,
+            )
+            drawCircle(accent.copy(alpha = 0.35f), radius = r, center = androidx.compose.ui.geometry.Offset(r, y))
+            drawCircle(accent, radius = r * 0.55f, center = androidx.compose.ui.geometry.Offset(r, y))
+            drawCircle(accent, radius = r, center = androidx.compose.ui.geometry.Offset(size.width - r, y))
+            drawCircle(androidx.compose.ui.graphics.Color.White, radius = r * 0.4f, center = androidx.compose.ui.geometry.Offset(size.width - r, y))
         }
     }
 }

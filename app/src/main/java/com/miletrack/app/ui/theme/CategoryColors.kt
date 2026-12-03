@@ -5,18 +5,18 @@ import com.miletrack.app.domain.model.DriveCategory
 
 /** One color per category, used by trip tags, charts and legends so they always match. */
 fun DriveCategory.color(): Color = when (this) {
-    DriveCategory.BUSINESS -> Color(0xFF43A047) // green
-    DriveCategory.PERSONAL -> Color(0xFF8E24AA) // purple
-    DriveCategory.VOLUNTEER -> Color(0xFF00ACC1) // teal
-    DriveCategory.UNCLASSIFIED -> Color(0xFF9E9E9E) // gray
+    DriveCategory.BUSINESS -> Color(0xFF2FB36B) // green
+    DriveCategory.PERSONAL -> Color(0xFF9B5CF6) // violet
+    DriveCategory.VOLUNTEER -> Color(0xFF1EA7E0) // sky blue
+    DriveCategory.UNCLASSIFIED -> Color(0xFF9AA0A6) // gray
 }
 
 /** Readable text color for a category label on a dark background. */
 fun DriveCategory.lightTextColor(): Color = when (this) {
-    DriveCategory.BUSINESS -> Color(0xFFA5D6A7)
-    DriveCategory.PERSONAL -> Color(0xFFE1BEE7)
-    DriveCategory.VOLUNTEER -> Color(0xFF80DEEA)
-    DriveCategory.UNCLASSIFIED -> Color(0xFFE0E0E0)
+    DriveCategory.BUSINESS -> Color(0xFF8EE6B4)
+    DriveCategory.PERSONAL -> Color(0xFFD3BCFF)
+    DriveCategory.VOLUNTEER -> Color(0xFF9ADCF7)
+    DriveCategory.UNCLASSIFIED -> Color(0xFFE0E3E7)
 }
 
 /** Stacking and legend order everywhere. */

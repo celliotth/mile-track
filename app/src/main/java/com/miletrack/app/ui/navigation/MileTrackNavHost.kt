@@ -56,38 +56,33 @@ fun MileTrackNavHost() {
 
     Scaffold(
         contentWindowInsets = WindowInsets(0, 0, 0, 0),
+        containerColor = androidx.compose.material3.MaterialTheme.colorScheme.background,
         bottomBar = {
             if (route in topLevel) {
-                NavigationBar {
-                    NavigationBarItem(
-                        modifier = Modifier.testTag("nav_drives"),
-                        selected = route == Routes.DRIVES,
-                        onClick = { navController.navigate(Routes.DRIVES) },
-                        icon = { Icon(Icons.Default.DirectionsCar, contentDescription = null) },
-                        label = { Text("Drives") },
-                    )
-                    NavigationBarItem(
-                        modifier = Modifier.testTag("nav_summary"),
-                        selected = route == Routes.SUMMARY,
-                        onClick = { navController.navigate(Routes.SUMMARY) },
-                        icon = { Icon(Icons.Default.BarChart, contentDescription = null) },
-                        label = { Text("Summary") },
-                    )
-                    NavigationBarItem(
-                        modifier = Modifier.testTag("nav_places"),
-                        selected = route == Routes.PLACES,
-                        onClick = { navController.navigate(Routes.PLACES) },
-                        icon = { Icon(Icons.Default.Place, contentDescription = null) },
-                        label = { Text("Places") },
-                    )
-                    NavigationBarItem(
-                        modifier = Modifier.testTag("nav_settings"),
-                        selected = route == Routes.SETTINGS,
-                        onClick = { navController.navigate(Routes.SETTINGS) },
-                        icon = { Icon(Icons.Default.Settings, contentDescription = null) },
-                        label = { Text("Settings") },
-                    )
-                }
+                com.miletrack.app.ui.components.FloatingNavBar(
+                    items = listOf(
+                        Triple(Routes.DRIVES, "Drives", Icons.Default.DirectionsCar),
+                        Triple(Routes.SUMMARY, "Summary", Icons.Default.BarChart),
+                        Triple(Routes.PLACES, "Places", Icons.Default.Place),
+                        Triple(Routes.SETTINGS, "Settings", Icons.Default.Settings),
+                    ).map { (dest, label, icon) ->
+                        com.miletrack.app.ui.components.FloatingNavItem(
+                            label = label,
+                            icon = icon,
+                            selected = route == dest,
+                            testTag = "nav_${label.lowercase()}",
+                            onClick = {
+                                if (route != dest) {
+                                    navController.navigate(dest) {
+                                        popUpTo(Routes.DRIVES) { saveState = true }
+                                        launchSingleTop = true
+                                        restoreState = true
+                                    }
+                                }
+                            },
+                        )
+                    },
+                )
             }
         },
     ) { padding ->

@@ -123,7 +123,7 @@ fun SettingsScreen() {
                     "(build ${com.miletrack.app.BuildConfig.VERSION_CODE})",
                 style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = Modifier.padding(top = 8.dp, bottom = 4.dp),
+                modifier = Modifier.padding(top = 0.dp, bottom = 4.dp),
             )
             PermissionHealthChecklist(
                 report = health,
@@ -184,6 +184,10 @@ fun SettingsScreen() {
                     label = { Text("Join trips after stops shorter than (minutes, 0 = off)") },
                     modifier = Modifier.fillMaxWidth(),
                 )
+            }
+
+            SettingsSectionHeader("Mileage rate", "Used for the business deduction estimate.")
+            SettingsSectionCard {
                 com.miletrack.app.ui.settings.IrsRateRow(settings) { transform -> persist(transform) }
                 OutlinedTextField(
                     value = rate,
@@ -192,12 +196,42 @@ fun SettingsScreen() {
                     enabled = !settings.useIrsRates,
                     modifier = Modifier.fillMaxWidth(),
                 )
+            }
+
+            SettingsSectionHeader("Reminders")
+            SettingsSectionCard {
                 SettingSwitchRow(
                     title = "Weekly reminder",
                     subtitle = "Sunday evening nudge if any trips are unclassified",
                     checked = settings.weeklyReminderEnabled,
                     onCheckedChange = { on -> persist { s -> s.copy(weeklyReminderEnabled = on) } },
                 )
+            }
+
+            SettingsSectionHeader("Work hours")
+            SettingsSectionCard {
+                SettingSwitchRow(
+                    title = "Work-hours business rule",
+                    subtitle = "Unclassified trips during work hours count as Business",
+                    checked = settings.workHoursEnabled,
+                    onCheckedChange = { enabled -> persist { s -> s.copy(workHoursEnabled = enabled) } },
+                )
+                TimePickerField(
+                    label = "Work start",
+                    time = settings.workHoursStart,
+                    onTimePicked = { picked -> persist { it.copy(workHoursStart = picked) } },
+                    modifier = Modifier.fillMaxWidth(),
+                )
+                TimePickerField(
+                    label = "Work end",
+                    time = settings.workHoursEnd,
+                    onTimePicked = { picked -> persist { it.copy(workHoursEnd = picked) } },
+                    modifier = Modifier.fillMaxWidth(),
+                )
+            }
+
+            SettingsSectionHeader("Trip detection", "For troubleshooting when a drive isn't recorded.")
+            SettingsSectionCard {
                 Text(
                     "Time zone: $timeZoneLabel",
                     style = MaterialTheme.typography.bodySmall,
@@ -225,24 +259,6 @@ fun SettingsScreen() {
                         }
                     }
                 }
-                SettingSwitchRow(
-                    title = "Work-hours business rule",
-                    subtitle = "Unclassified trips during work hours count as Business",
-                    checked = settings.workHoursEnabled,
-                    onCheckedChange = { enabled -> persist { s -> s.copy(workHoursEnabled = enabled) } },
-                )
-                TimePickerField(
-                    label = "Work start",
-                    time = settings.workHoursStart,
-                    onTimePicked = { picked -> persist { it.copy(workHoursStart = picked) } },
-                    modifier = Modifier.fillMaxWidth(),
-                )
-                TimePickerField(
-                    label = "Work end",
-                    time = settings.workHoursEnd,
-                    onTimePicked = { picked -> persist { it.copy(workHoursEnd = picked) } },
-                    modifier = Modifier.fillMaxWidth(),
-                )
             }
 
             com.miletrack.app.ui.settings.CarBluetoothSection(settings) { transform -> persist(transform) }

@@ -96,14 +96,20 @@ fun RulesScreen(onBack: () -> Unit) {
 
     Scaffold(
         contentWindowInsets = WindowInsets(0, 0, 0, 0),
+        containerColor = MaterialTheme.colorScheme.background,
         topBar = {
-            TopAppBar(
-                title = { Text("Classification rules") },
-                navigationIcon = { TextButton(onClick = onBack) { Text("Back") } },
+            com.miletrack.app.ui.components.MileHeader(
+                title = "Rules",
+                subtitle = "Classify trips automatically by place",
+                leading = { TextButton(onClick = onBack, contentPadding = androidx.compose.foundation.layout.PaddingValues(0.dp)) { Text("‹ Back") } },
             )
         },
         floatingActionButton = {
-            ExtendedFloatingActionButton(onClick = { showAdd = true }) { Text("Add rule") }
+            ExtendedFloatingActionButton(
+                onClick = { showAdd = true },
+                containerColor = MaterialTheme.colorScheme.primary,
+                contentColor = MaterialTheme.colorScheme.onPrimary,
+            ) { Text("Add rule") }
         },
         snackbarHost = { SnackbarHost(snackbar) },
     ) { padding ->
@@ -213,8 +219,8 @@ private fun RuleCard(
     onToggle: (Boolean) -> Unit,
     onDelete: () -> Unit,
 ) {
-    Card(modifier = Modifier.fillMaxWidth()) {
-        Column(modifier = Modifier.padding(12.dp)) {
+    com.miletrack.app.ui.components.GlassCard(contentPadding = 14.dp) {
+        Column {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Column(modifier = Modifier.weight(1f)) {
                     Text(
@@ -240,8 +246,8 @@ private fun SuggestionCard(
     onAccept: () -> Unit,
     onDismiss: (() -> Unit)?,
 ) {
-    Card(modifier = Modifier.fillMaxWidth()) {
-        Column(modifier = Modifier.padding(12.dp)) {
+    com.miletrack.app.ui.components.GlassCard(contentPadding = 14.dp) {
+        Column {
             Text(text, style = MaterialTheme.typography.bodyLarge)
             CategoryChip(category, modifier = Modifier.padding(vertical = 4.dp))
             Row {
