@@ -138,6 +138,10 @@ fun SummaryDashboardScreen(
     var exportFormat by rememberSaveable { mutableStateOf(ReportFormat.PDF) }
     var exportDetail by rememberSaveable { mutableStateOf(ReportDetail.FULL) }
     var exportBusy by remember { mutableStateOf(false) }
+    var exportCategories by remember { mutableStateOf(DriveCategory.entries.toSet()) }
+    var exportOrg by remember { mutableStateOf<String?>(null) }
+    var organizations by remember { mutableStateOf(emptyList<String>()) }
+    LaunchedEffect(showExport) { if (showExport) organizations = exporter.organizations() }
     var pendingSave by remember { mutableStateOf<ByteArray?>(null) }
 
     suspend fun buildReport() = exporter.build(
@@ -146,6 +150,7 @@ fun SummaryDashboardScreen(
         toMillisExclusive = period.toMillis,
         use24HourTime = AndroidMileTrackTimeFormat.is24Hour(context),
         zone = zone,
+        filter = com.miletrack.app.domain.export.ReportFilter(exportCategories, exportOrg),
     )
 
     fun onSaveResult(uri: android.net.Uri?) {
@@ -238,6 +243,11 @@ fun SummaryDashboardScreen(
             format = exportFormat,
             detail = exportDetail,
             busy = exportBusy,
+            categories = exportCategories,
+            onCategories = { exportCategories = it },
+            organizations = organizations,
+            organization = exportOrg,
+            onOrganization = { exportOrg = it },
             onFormat = { exportFormat = it },
             onDetail = { exportDetail = it },
             onSave = {

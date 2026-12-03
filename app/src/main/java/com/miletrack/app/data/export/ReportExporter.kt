@@ -20,7 +20,9 @@ class ReportExporter(private val repository: DriveRepository) {
         toMillisExclusive: Long,
         use24HourTime: Boolean,
         zone: ZoneId = ZoneId.systemDefault(),
+        filter: com.miletrack.app.domain.export.ReportFilter = com.miletrack.app.domain.export.ReportFilter(),
     ): MileageReport = MileageReportBuilder.build(
+        filter = filter,
         periodLabel = periodLabel,
         fromMillis = fromMillis,
         toMillisExclusive = toMillisExclusive,
@@ -30,6 +32,9 @@ class ReportExporter(private val repository: DriveRepository) {
         zone = zone,
         use24HourTime = use24HourTime,
     )
+
+    /** Organizations and clients used on trips or saved places, for the report filter. */
+    suspend fun organizations(): List<String> = repository.distinctOrganizations()
 
     suspend fun bytes(
         report: MileageReport,

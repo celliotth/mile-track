@@ -79,4 +79,27 @@ class MileageReportTest {
     fun fileNameIsReadable() {
         assertEquals("MileTrack-Report-December-2026.pdf", report().fileName(ReportFormat.PDF, ReportDetail.FULL))
     }
+
+    @Test
+    fun businessOnlyFilterLeavesOutOtherTrips() {
+        val r = MileageReportBuilder.build(
+            periodLabel = "December 2026",
+            fromMillis = dec1,
+            toMillisExclusive = jan1,
+            drives = listOf(
+                drive(8, 20.0, DriveCategory.BUSINESS).copy(organization = "Acme"),
+                drive(9, 7.0, DriveCategory.BUSINESS).copy(organization = "Other Co"),
+                drive(30, 10.0, DriveCategory.VOLUNTEER),
+            ),
+            places = listOf(home),
+            rates = MileageRateResolver.fixed(0.70),
+            zone = zone,
+            filter = ReportFilter(setOf(DriveCategory.BUSINESS), organization = "acme"),
+        )
+        assertEquals(1, r.tripCount)
+        assertEquals(20.0, r.totalMiles, 0.001)
+        assertEquals(listOf(DriveCategory.BUSINESS), r.categories.map { it.category })
+        assertEquals("Business trips · acme", r.filterLabel)
+        assertEquals("MileTrack-Trips-December-2026-Business-acme.csv", r.fileName(ReportFormat.CSV, ReportDetail.TRIPS_ONLY))
+    }
 }

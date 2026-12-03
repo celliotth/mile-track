@@ -244,9 +244,15 @@ class DriveRepository(
 
     suspend fun deleteAllOdometer() = odometerDao.deleteAll()
 
-    suspend fun updateCategory(driveId: Long, category: DriveCategory) {
+    suspend fun updateCategory(driveId: Long, category: DriveCategory, organization: String? = null) {
         val drive = driveDao.getById(driveId) ?: return
-        driveDao.update(drive.copy(category = category, appliedRuleId = null))
+        driveDao.update(
+            drive.copy(
+                category = category,
+                appliedRuleId = null,
+                organization = organization?.trim() ?: drive.organization,
+            ),
+        )
         maybeSuggestRules()
     }
 

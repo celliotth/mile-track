@@ -54,7 +54,38 @@ data class ReportCategoryLine(
     val deduction: Double?,
 )
 
+/** Which trips go into a report: some categories, and optionally one organization or client. */
+data class ReportFilter(
+    val categories: Set<DriveCategory> = DriveCategory.entries.toSet(),
+    /** Only trips for this organization/client (matched ignoring case); null means all. */
+    val organization: String? = null,
+) {
+    val isEverything: Boolean get() = categories.size == DriveCategory.entries.size && organization == null
+
+    fun matches(d: DriveEntity): Boolean =
+        d.category in categories &&
+            (organization == null || d.organization.trim().equals(organization.trim(), ignoreCase = true))
+
+    /** e.g. "Business trips · Acme Corp", or null when the report has everything. */
+    fun label(): String? {
+        if (isEverything) return null
+        val cats = if (categories.size == DriveCategory.entries.size) {
+            "All trips"
+        } else {
+            DISPLAY.filter { it in categories }.joinToString(", ") { it.label } + " trips"
+        }
+        return listOfNotNull(cats, organization?.takeIf { it.isNotBlank() }).joinToString(" · ")
+    }
+
+    private companion object {
+        val DISPLAY = listOf(DriveCategory.BUSINESS, DriveCategory.PERSONAL, DriveCategory.VOLUNTEER, DriveCategory.UNCLASSIFIED)
+    }
+}
+
 data class MileageReport(
+    /** What the report was limited to, shown under the dates; null when it has every trip. */
+    val filterLabel: String? = null,
+    val includes: Set<DriveCategory> = DriveCategory.entries.toSet(),
     val periodLabel: String,
     val rangeLabel: String,
     val generatedLabel: String,
@@ -70,7 +101,8 @@ data class MileageReport(
     fun fileName(format: ReportFormat, detail: ReportDetail): String {
         val slug = periodLabel.replace(Regex("[^A-Za-z0-9]+"), "-").trim('-')
         val kind = if (detail == ReportDetail.FULL) "Report" else "Trips"
-        return "MileTrack-$kind-$slug.${format.extension}"
+        val extra = filterLabel?.let { "-" + it.replace(" trips", "").replace(Regex("[^A-Za-z0-9]+"), "-").trim('-') }.orEmpty()
+        return "MileTrack-$kind-$slug$extra.${format.extension}"
     }
 }
 
@@ -93,12 +125,13 @@ object MileageReportBuilder {
         use24HourTime: Boolean = false,
         now: Instant = Instant.now(),
         locale: Locale = Locale.US,
+        filter: ReportFilter = ReportFilter(),
     ): MileageReport {
         val dateFmt = DateTimeFormatter.ofPattern("EEE, MMM d, yyyy", locale)
         val rangeFmt = DateTimeFormatter.ofPattern("MMM d, yyyy", locale)
         val timeFmt = DateTimeFormatter.ofPattern(if (use24HourTime) "HH:mm" else "h:mm a", locale)
 
-        val trips = drives.sortedBy { it.startTimeMillis }.map { d ->
+        val trips = drives.filter { filter.matches(it) }.sortedBy { it.startTimeMillis }.map { d ->
             val start = Instant.ofEpochMilli(d.startTimeMillis).atZone(zone)
             val end = Instant.ofEpochMilli(d.endTimeMillis).atZone(zone)
             val fromName = SavedPlaceLabel.nameAt(d.startLatitude, d.startLongitude, places)
@@ -126,7 +159,7 @@ object MileageReportBuilder {
             )
         }
 
-        val categories = categoryOrder.map { c ->
+        val categories = categoryOrder.filter { it in filter.categories }.map { c ->
             val inCat = trips.filter { it.category == c }
             val ratesUsed = inCat.mapNotNull { it.ratePerMile }.toSortedSet()
             val rateLabel = when {
@@ -158,6 +191,8 @@ object MileageReportBuilder {
             "${rangeFmt.format(firstDay)} – ${rangeFmt.format(lastDay)}"
         }
         return MileageReport(
+            filterLabel = filter.label(),
+            includes = filter.categories,
             periodLabel = periodLabel,
             rangeLabel = range,
             generatedLabel = "Created " + DateTimeFormatter.ofPattern("MMM d, yyyy 'at' h:mm a", locale)
@@ -185,6 +220,7 @@ object MileageReportCsv {
             ReportDetail.FULL -> {
                 appendLine(row("MileTrack mileage report", report.periodLabel))
                 appendLine(row("Dates", report.rangeLabel))
+                report.filterLabel?.let { appendLine(row("Includes", it)) }
                 appendLine(row(report.generatedLabel))
                 appendLine()
                 appendLine(row("Category", "Trips", "Miles", "Rate", "Deduction"))

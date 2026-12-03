@@ -77,6 +77,16 @@ fun DriveListScreen(
             com.miletrack.app.domain.places.PlaceLabelCandidate(it.name, it.latitude, it.longitude, it.radiusMeters)
         }
     }
+    val organizations = remember(drives, savedPlaces) {
+        (drives.map { it.organization } + savedPlaces.map { it.organization })
+            .map { it.trim() }
+            .filter { it.isNotBlank() }
+            .groupingBy { it }
+            .eachCount()
+            .entries
+            .sortedByDescending { it.value } // most used first
+            .map { it.key }
+    }
     val activeDrive by ActiveDriveMonitor.active.collectAsState()
     val scope = rememberCoroutineScope()
     val appContext = LocalContext.current.applicationContext
@@ -213,6 +223,7 @@ fun DriveListScreen(
                         endLabel = com.miletrack.app.domain.places.SavedPlaceLabel
                             .nameAt(drive.endLatitude, drive.endLongitude, placeLabels) ?: drive.endAddress,
                         mergeSelectMode = mergeSelectMode,
+                        organizations = organizations,
                         useMetric = settings.useMetric,
                         selectedForMerge = selected,
                         onToggleSelect = {
@@ -224,17 +235,17 @@ fun DriveListScreen(
                                 selectedForMerge
                             }
                         },
-                        onBusiness = {
+                        onBusiness = { org ->
                             TrackingNotificationHelper.dismissDriveComplete(appContext, drive.id)
-                            scope.launch { container.repository.updateCategory(drive.id, DriveCategory.BUSINESS) }
+                            scope.launch { container.repository.updateCategory(drive.id, DriveCategory.BUSINESS, org) }
                         },
-                        onPersonal = {
+                        onPersonal = { org ->
                             TrackingNotificationHelper.dismissDriveComplete(appContext, drive.id)
-                            scope.launch { container.repository.updateCategory(drive.id, DriveCategory.PERSONAL) }
+                            scope.launch { container.repository.updateCategory(drive.id, DriveCategory.PERSONAL, org) }
                         },
-                        onVolunteer = {
+                        onVolunteer = { org ->
                             TrackingNotificationHelper.dismissDriveComplete(appContext, drive.id)
-                            scope.launch { container.repository.updateCategory(drive.id, DriveCategory.VOLUNTEER) }
+                            scope.launch { container.repository.updateCategory(drive.id, DriveCategory.VOLUNTEER, org) }
                         },
                         onDelete = {
                             TrackingNotificationHelper.dismissDriveComplete(appContext, drive.id)
@@ -306,12 +317,13 @@ private fun DriveRow(
     startLabel: String,
     endLabel: String,
     mergeSelectMode: Boolean,
+    organizations: List<String>,
     useMetric: Boolean,
     selectedForMerge: Boolean,
     onToggleSelect: () -> Unit,
-    onBusiness: () -> Unit,
-    onPersonal: () -> Unit,
-    onVolunteer: () -> Unit,
+    onBusiness: (String) -> Unit,
+    onPersonal: (String) -> Unit,
+    onVolunteer: (String) -> Unit,
     onDelete: () -> Unit,
     onOpen: () -> Unit,
 ) {
@@ -351,7 +363,11 @@ private fun DriveRow(
                 endTime = android.text.format.DateFormat.getTimeFormat(context).format(java.util.Date(drive.endTimeMillis)),
                 accent = drive.category.color(),
             )
-            if (drive.organization.isNotBlank()) {
+            val reviewing = !mergeSelectMode && drive.category == DriveCategory.UNCLASSIFIED
+            var org by androidx.compose.runtime.saveable.rememberSaveable(drive.id, drive.organization) {
+                mutableStateOf(drive.organization)
+            }
+            if (drive.organization.isNotBlank() && !reviewing) {
                 Text(
                     drive.organization,
                     style = MaterialTheme.typography.labelMedium,
@@ -361,14 +377,15 @@ private fun DriveRow(
             }
             // Quick-pick buttons only for trips still waiting on a category; once a trip has one
             // they were easy to bump by accident. Change it from the trip detail instead.
-            if (!mergeSelectMode && drive.category == DriveCategory.UNCLASSIFIED) {
+            if (reviewing) {
+                OrganizationField(org, { org = it }, organizations, Modifier.padding(top = 12.dp))
                 Row(
-                    modifier = Modifier.fillMaxWidth().padding(top = 12.dp),
+                    modifier = Modifier.fillMaxWidth().padding(top = 10.dp),
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
-                    QuickCategoryButton(DriveCategory.PERSONAL, onPersonal, Modifier.weight(1f))
-                    QuickCategoryButton(DriveCategory.BUSINESS, onBusiness, Modifier.weight(1f))
-                    QuickCategoryButton(DriveCategory.VOLUNTEER, onVolunteer, Modifier.weight(1f))
+                    QuickCategoryButton(DriveCategory.PERSONAL, { onPersonal(org) }, Modifier.weight(1f))
+                    QuickCategoryButton(DriveCategory.BUSINESS, { onBusiness(org) }, Modifier.weight(1f))
+                    QuickCategoryButton(DriveCategory.VOLUNTEER, { onVolunteer(org) }, Modifier.weight(1f))
                 }
             }
         }
@@ -399,6 +416,41 @@ private fun DriveRow(
             },
         ) {
             cardContent()
+        }
+    }
+}
+
+/** Optional organization/client box on a trip waiting for a category, with one-tap suggestions. */
+@Composable
+private fun OrganizationField(
+    value: String,
+    onValue: (String) -> Unit,
+    suggestions: List<String>,
+    modifier: Modifier = Modifier,
+) {
+    Column(modifier) {
+        androidx.compose.material3.OutlinedTextField(
+            value = value,
+            onValueChange = onValue,
+            singleLine = true,
+            label = { Text("Organization or client (optional)") },
+            modifier = Modifier.fillMaxWidth(),
+        )
+        val matches = suggestions
+            .filter { it != value && (value.isBlank() || it.contains(value.trim(), ignoreCase = true)) }
+            .take(6)
+        if (matches.isNotEmpty()) {
+            androidx.compose.foundation.lazy.LazyRow(
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                modifier = Modifier.padding(top = 6.dp),
+            ) {
+                items(matches.size) { i ->
+                    androidx.compose.material3.SuggestionChip(
+                        onClick = { onValue(matches[i]) },
+                        label = { Text(matches[i], maxLines = 1) },
+                    )
+                }
+            }
         }
     }
 }

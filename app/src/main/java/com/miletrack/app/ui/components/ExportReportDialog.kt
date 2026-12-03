@@ -26,6 +26,27 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.ExposedDropdownMenuBox
+import androidx.compose.material3.ExposedDropdownMenuDefaults
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.MenuAnchorType
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.draw.clip
+import com.miletrack.app.domain.model.DriveCategory
+import com.miletrack.app.ui.theme.CategoryDisplayOrder
+import com.miletrack.app.ui.theme.color
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.semantics.Role
@@ -37,12 +58,18 @@ import com.miletrack.app.domain.export.ReportFormat
  * Asks what kind of report to make (PDF or CSV, full or trip list) and whether to save it
  * to the phone or share it.
  */
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun ExportReportDialog(
     periodLabel: String,
     format: ReportFormat,
     detail: ReportDetail,
     busy: Boolean,
+    categories: Set<DriveCategory>,
+    onCategories: (Set<DriveCategory>) -> Unit,
+    organizations: List<String>,
+    organization: String?,
+    onOrganization: (String?) -> Unit,
     onFormat: (ReportFormat) -> Unit,
     onDetail: (ReportDetail) -> Unit,
     onSave: () -> Unit,
@@ -92,6 +119,38 @@ fun ExportReportDialog(
                         )
                     }
                 }
+                Spacer(Modifier.height(18.dp))
+                SectionLabel("Trips to include")
+                Text(
+                    "Sending it to an employer? Pick Business only.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.padding(top = 2.dp),
+                )
+                FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    modifier = Modifier.padding(top = 6.dp),
+                ) {
+                    CategoryDisplayOrder.forEach { c ->
+                        val on = c in categories
+                        FilterChip(
+                            selected = on,
+                            onClick = {
+                                val next = if (on) categories - c else categories + c
+                                if (next.isNotEmpty()) onCategories(next)
+                            },
+                            label = { Text(c.label) },
+                            leadingIcon = {
+                                Box(Modifier.size(10.dp).clip(CircleShape).background(c.color()))
+                            },
+                        )
+                    }
+                }
+                if (organizations.isNotEmpty()) {
+                    Spacer(Modifier.height(14.dp))
+                    SectionLabel("Organization or client")
+                    OrganizationPicker(organizations, organization, onOrganization)
+                }
                 Spacer(Modifier.height(20.dp))
                 Button(
                     onClick = onSave,
@@ -120,6 +179,36 @@ fun ExportReportDialog(
             TextButton(onClick = onDismiss) { Text("Cancel") }
         },
     )
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun OrganizationPicker(options: List<String>, selected: String?, onSelect: (String?) -> Unit) {
+    var open by remember { mutableStateOf(false) }
+    ExposedDropdownMenuBox(expanded = open, onExpandedChange = { open = it }, modifier = Modifier.padding(top = 6.dp)) {
+        OutlinedTextField(
+            value = selected ?: "All organizations and clients",
+            onValueChange = {},
+            readOnly = true,
+            singleLine = true,
+            trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(expanded = open) },
+            modifier = Modifier.fillMaxWidth().menuAnchor(MenuAnchorType.PrimaryNotEditable),
+        )
+        ExposedDropdownMenu(expanded = open, onDismissRequest = { open = false }) {
+            DropdownMenuItem(text = { Text("All organizations and clients") }, onClick = { onSelect(null); open = false })
+            options.forEach { org ->
+                DropdownMenuItem(text = { Text(org) }, onClick = { onSelect(org); open = false })
+            }
+        }
+    }
+    if (selected != null) {
+        Text(
+            "Only trips tagged $selected. The report shows how many trips and miles.",
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.padding(top = 4.dp),
+        )
+    }
 }
 
 @Composable

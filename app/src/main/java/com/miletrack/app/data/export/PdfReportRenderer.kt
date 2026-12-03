@@ -136,7 +136,8 @@ class PdfReportRenderer(
         val title = if (detail == ReportDetail.FULL) "Mileage Report" else "Trip Log"
         c.drawText(title, MARGIN, 68f, text(24f, INK, bold = true))
         c.drawText(report.periodLabel, MARGIN, 90f, text(13f, INK))
-        c.drawText(report.rangeLabel, MARGIN, 106f, text(10f, MUTED))
+        val range = report.rangeLabel + (report.filterLabel?.let { "   ·   $it" } ?: "")
+        c.drawText(range, MARGIN, 106f, text(10f, MUTED))
         val right = text(9f, MUTED).apply { textAlign = Paint.Align.RIGHT }
         c.drawText(report.generatedLabel, PAGE_W - MARGIN, 40f, right)
         c.drawLine(MARGIN, 120f, PAGE_W - MARGIN, 120f, stroke(LINE, 1f))
@@ -177,14 +178,14 @@ class PdfReportRenderer(
     }
 
     private fun summaryTiles(): Block {
-        val tiles = listOf(
-            "TOTAL DISTANCE" to miles(report.totalMiles),
-            "TRIPS" to report.tripCount.toString(),
-            "BUSINESS DEDUCTION" to money(report.businessDeduction),
-            "CHARITABLE DEDUCTION" to money(report.charitableDeduction),
-        )
+        val tiles = buildList {
+            add("TOTAL DISTANCE" to miles(report.totalMiles))
+            add("TRIPS" to report.tripCount.toString())
+            if (DriveCategory.BUSINESS in report.includes) add("BUSINESS DEDUCTION" to money(report.businessDeduction))
+            if (DriveCategory.VOLUNTEER in report.includes) add("CHARITABLE DEDUCTION" to money(report.charitableDeduction))
+        }
         val gap = 10f
-        val w = (CONTENT_W - gap * 3) / 4
+        val w = (CONTENT_W - gap * (tiles.size - 1)) / tiles.size
         val h = 58f
         return Block(h) { top ->
             tiles.forEachIndexed { i, (label, value) ->
