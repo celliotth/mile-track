@@ -37,6 +37,10 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.width
+import androidx.compose.material.icons.filled.Delete
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
@@ -412,17 +416,32 @@ private fun DriveRow(
         // scrolling counts as a "fling" and would dismiss the card from a few pixels of movement,
         // so a delete only happens once the card has really been dragged most of the way across.
         var cardWidth by remember { mutableStateOf(0) }
+        var askDelete by remember { mutableStateOf(false) }
+        if (askDelete) {
+            androidx.compose.material3.AlertDialog(
+                onDismissRequest = { askDelete = false },
+                title = { Text("Delete this trip?") },
+                text = { Text("${if (useMetric) "%.1f km".format(drive.distanceMiles * 1.60934) else "%.1f mi".format(drive.distanceMiles)} on ${java.text.SimpleDateFormat("MMM d, h:mm a", java.util.Locale.getDefault()).format(java.util.Date(drive.startTimeMillis))}") },
+                confirmButton = {
+                    androidx.compose.material3.TextButton(onClick = { askDelete = false; onDelete() }) {
+                        Text("Delete", color = MaterialTheme.colorScheme.error)
+                    }
+                },
+                dismissButton = {
+                    androidx.compose.material3.TextButton(onClick = { askDelete = false }) { Text("Cancel") }
+                },
+            )
+        }
         val stateHolder = remember { arrayOfNulls<androidx.compose.material3.SwipeToDismissBoxState>(1) }
         val state = rememberSwipeToDismissBoxState(
             positionalThreshold = { total -> total * 0.6f },
             confirmValueChange = { value ->
                 val dragged = stateHolder[0]?.let { runCatching { kotlin.math.abs(it.requireOffset()) }.getOrNull() } ?: 0f
                 if (value == SwipeToDismissBoxValue.EndToStart && cardWidth > 0 && dragged >= cardWidth * 0.5f) {
-                    onDelete()
-                    true
-                } else {
-                    false
+                    askDelete = true
                 }
+                // The card always springs back; the trip is only deleted after "Delete" is tapped.
+                false
             },
         )
         stateHolder[0] = state
@@ -430,13 +449,7 @@ private fun DriveRow(
             modifier = Modifier.onSizeChanged { cardWidth = it.width },
             state = state,
             enableDismissFromStartToEnd = false,
-            backgroundContent = {
-                Text(
-                    "Delete",
-                    color = MaterialTheme.colorScheme.error,
-                    modifier = Modifier.padding(16.dp),
-                )
-            },
+            backgroundContent = { SwipeDeleteBackground(state, cardWidth) },
         ) {
             cardContent()
         }
@@ -541,6 +554,47 @@ private fun TripRoute(
             drawCircle(accent, radius = r * 0.55f, center = androidx.compose.ui.geometry.Offset(r, y))
             drawCircle(accent, radius = r, center = androidx.compose.ui.geometry.Offset(size.width - r, y))
             drawCircle(androidx.compose.ui.graphics.Color.White, radius = r * 0.4f, center = androidx.compose.ui.geometry.Offset(size.width - r, y))
+        }
+    }
+}
+
+/**
+ * Shown behind a trip card while it is pulled left: a red "Delete" area that turns solid, with
+ * "Release to delete" and a small vibration, once the card is far enough across to delete.
+ */
+@Composable
+private fun SwipeDeleteBackground(state: androidx.compose.material3.SwipeToDismissBoxState, cardWidth: Int) {
+    val dragged = runCatching { kotlin.math.abs(state.requireOffset()) }.getOrDefault(0f)
+    if (dragged < 1f || cardWidth <= 0) return
+    val fraction = (dragged / cardWidth).coerceIn(0f, 1f)
+    val armed = fraction >= 0.5f
+    val haptics = androidx.compose.ui.platform.LocalHapticFeedback.current
+    LaunchedEffect(armed) {
+        if (armed) haptics.performHapticFeedback(androidx.compose.ui.hapticfeedback.HapticFeedbackType.LongPress)
+    }
+    val error = MaterialTheme.colorScheme.error
+    val bg = if (armed) error else error.copy(alpha = 0.18f + 0.5f * (fraction / 0.5f).coerceAtMost(1f) * 0.6f)
+    val fg = if (armed) MaterialTheme.colorScheme.onError else error
+    androidx.compose.foundation.layout.Box(
+        contentAlignment = androidx.compose.ui.Alignment.CenterEnd,
+        modifier = Modifier
+            .fillMaxSize()
+            .clip(androidx.compose.foundation.shape.RoundedCornerShape(22.dp))
+            .background(bg)
+            .padding(horizontal = 24.dp),
+    ) {
+        androidx.compose.foundation.layout.Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
+            androidx.compose.material3.Icon(
+                androidx.compose.material.icons.Icons.Default.Delete,
+                contentDescription = null,
+                tint = fg,
+            )
+            androidx.compose.foundation.layout.Spacer(Modifier.width(8.dp))
+            Text(
+                if (armed) "Let go to delete" else "Delete",
+                color = fg,
+                style = MaterialTheme.typography.titleSmall,
+            )
         }
     }
 }
