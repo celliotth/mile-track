@@ -519,7 +519,7 @@ private fun PlaceRow(
                 Text(place.name, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
                 Text(place.displayAddress(), style = MaterialTheme.typography.bodyMedium)
                 if (place.organization.isNotBlank()) {
-                    Text(place.organization, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.primary)
+                    Text(place.organization, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
                 Text(
                     "Radius: ${PlaceRadiusFormatter.sliderLabel(place.radiusMeters, useMetric)}",

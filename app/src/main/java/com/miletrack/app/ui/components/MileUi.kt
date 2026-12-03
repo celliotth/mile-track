@@ -49,14 +49,14 @@ fun headerGlow(): Brush {
     val bg = MaterialTheme.colorScheme.background
     return if (dark) {
         Brush.verticalGradient(
-            0f to MileOrangeDeep.copy(alpha = 0.55f),
-            0.55f to MileOrange.copy(alpha = 0.18f),
+            0f to MileOrangeDeep.copy(alpha = 0.26f),
+            0.55f to MileOrange.copy(alpha = 0.06f),
             1f to bg,
         )
     } else {
         Brush.verticalGradient(
-            0f to MileAmber.copy(alpha = 0.30f),
-            0.6f to MileOrange.copy(alpha = 0.08f),
+            0f to MileAmber.copy(alpha = 0.16f),
+            0.6f to MileOrange.copy(alpha = 0.04f),
             1f to bg,
         )
     }

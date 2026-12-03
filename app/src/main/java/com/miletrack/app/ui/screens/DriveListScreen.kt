@@ -269,7 +269,6 @@ private fun ActiveDriveBanner(
     val minutes = TimeUnit.MILLISECONDS.toMinutes(snapshot.elapsedMillis()).coerceAtLeast(0)
     com.miletrack.app.ui.components.GlassCard(
         modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
-        highlighted = true,
     ) {
         Column {
             Row(verticalAlignment = Alignment.CenterVertically) {
@@ -278,7 +277,7 @@ private fun ActiveDriveBanner(
                     style = MaterialTheme.typography.titleMedium,
                     modifier = Modifier.weight(1f),
                 )
-                com.miletrack.app.ui.components.StatusPill("Live", MaterialTheme.colorScheme.primary, filled = true)
+                com.miletrack.app.ui.components.StatusPill("● Live", androidx.compose.ui.graphics.Color(0xFF2FB36B))
             }
             Text(
                 "%.1f %s".format(distance, unit),
@@ -371,7 +370,7 @@ private fun DriveRow(
                 Text(
                     drive.organization,
                     style = MaterialTheme.typography.labelMedium,
-                    color = MaterialTheme.colorScheme.primary,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
                     modifier = Modifier.padding(top = 8.dp),
                 )
             }
