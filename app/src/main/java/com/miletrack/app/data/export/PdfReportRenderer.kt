@@ -247,9 +247,9 @@ class PdfReportRenderer(
     // Trips only: Date | Time | From | To | Category | Miles.
     private val tripCols: FloatArray
         get() = if (detail == ReportDetail.FULL) {
-            floatArrayOf(72f, 92f, 214f, 70f, 40f, 44f)
+            floatArrayOf(70f, 104f, 204f, 70f, 40f, 44f)
         } else {
-            floatArrayOf(72f, 92f, 132f, 132f, 64f, 40f)
+            floatArrayOf(70f, 104f, 127f, 127f, 64f, 40f)
         }
 
     private val tripHeads: List<String>

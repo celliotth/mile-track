@@ -440,7 +440,7 @@ private fun TrendCard(data: DashboardData, units: Units, period: ReportingPeriod
                 modifier = Modifier.height(170.dp).padding(end = 6.dp),
             ) {
                 Text("%.0f %s".format(top, units.unit), style = MaterialTheme.typography.labelSmall, color = labelColor)
-                Text("%.0f".format(top / 2), style = MaterialTheme.typography.labelSmall, color = labelColor)
+                Text(if (top >= 4) "%.0f".format(top / 2) else "%.1f".format(top / 2), style = MaterialTheme.typography.labelSmall, color = labelColor)
                 Text("0", style = MaterialTheme.typography.labelSmall, color = labelColor)
             }
             Canvas(
@@ -533,11 +533,11 @@ private fun SubPeriodBar.milesFor(c: DriveCategory): Double = when (c) {
     DriveCategory.UNCLASSIFIED -> unclassifiedMiles
 }
 
-/** Rounds the top of the y-axis up to a tidy number (5, 10, 20, 25, 50, 100…). */
+/** Rounds the top of the y-axis up to a tidy number whose half is also tidy (10, 20, 30, 40…). */
 private fun niceCeiling(v: Double): Double {
     if (v <= 0) return 1.0
     val mag = Math.pow(10.0, kotlin.math.floor(kotlin.math.log10(v)))
-    for (m in listOf(1.0, 2.0, 2.5, 5.0, 10.0)) {
+    for (m in listOf(1.0, 2.0, 3.0, 4.0, 5.0, 6.0, 8.0, 10.0)) {
         if (v <= m * mag) return m * mag
     }
     return 10 * mag
@@ -556,6 +556,9 @@ private fun BreakdownCard(data: DashboardData, units: Units) {
     val byCat = data.milesByCategory()
     val total = byCat.values.sum().coerceAtLeast(0.0001)
     val track = MaterialTheme.colorScheme.surfaceVariant
+    // Biggest share first: top of the list, left of the bar.
+    val used = CategoryDisplayOrder.filter { (byCat[it] ?: 0.0) > 0.0 }.sortedByDescending { byCat[it] ?: 0.0 }
+    val unused = CategoryDisplayOrder - used.toSet()
     GlassCard {
         Text("Where the miles went", style = MaterialTheme.typography.titleMedium)
         Row(
@@ -567,7 +570,7 @@ private fun BreakdownCard(data: DashboardData, units: Units) {
                 .background(track),
             horizontalArrangement = Arrangement.spacedBy(3.dp),
         ) {
-            CategoryDisplayOrder.forEach { c ->
+            used.forEach { c ->
                 val share = (byCat[c] ?: 0.0) / total
                 if (share > 0) {
                     Box(
@@ -579,8 +582,6 @@ private fun BreakdownCard(data: DashboardData, units: Units) {
                 }
             }
         }
-        val used = CategoryDisplayOrder.filter { (byCat[it] ?: 0.0) > 0.0 }
-        val unused = CategoryDisplayOrder - used.toSet()
         // A one-color bar can look broken, so say what it means.
         Text(
             if (used.size == 1) {

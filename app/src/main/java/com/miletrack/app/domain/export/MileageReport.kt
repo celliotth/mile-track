@@ -148,7 +148,7 @@ object MileageReportBuilder {
                     null
                 },
             )
-        }
+        }.sortedByDescending { it.miles } // most miles first
 
         val firstDay = Instant.ofEpochMilli(fromMillis).atZone(zone).toLocalDate()
         val lastDay = Instant.ofEpochMilli(toMillisExclusive - 1).atZone(zone).toLocalDate()
