@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Google Play build only. Play restricts SEND_SMS to default SMS apps and a short list of
+     exceptions, and REQUEST_IGNORE_BATTERY_OPTIMIZATIONS to a few app types, so this build drops
+     both. "I need help" opens the messaging app with the text and contacts filled in, and the
+     battery fix opens Android's battery optimization list instead of the direct prompt. -->
+<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:tools="http://schemas.android.com/tools">
+
+    <uses-permission
+        android:name="android.permission.SEND_SMS"
+        tools:node="remove" />
+    <uses-permission
+        android:name="android.permission.REQUEST_IGNORE_BATTERY_OPTIMIZATIONS"
+        tools:node="remove" />
+</manifest>

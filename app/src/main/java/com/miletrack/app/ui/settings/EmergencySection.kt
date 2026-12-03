@@ -83,7 +83,7 @@ fun EmergencySection() {
         ActivityResultContracts.RequestMultiplePermissions(),
     ) { result ->
         permissionTick++
-        if (result.values.any { granted -> !granted }) showBlockedHelp = true
+        if (EmergencyDispatcher.sendsTextsDirectly && result.values.any { granted -> !granted }) showBlockedHelp = true
     }
 
     val pickContact = rememberLauncherForActivityResult(
@@ -117,7 +117,9 @@ fun EmergencySection() {
     val canCall = remember(permissionTick, settings) { EmergencyDispatcher.canCall(context) }
     val hasTelephony = remember { EmergencyDispatcher.hasTelephony(context) }
     val missing = buildList {
-        if (settings.action.texts && !canText) add(Manifest.permission.SEND_SMS)
+        if (settings.action.texts && !canText && EmergencyDispatcher.sendsTextsDirectly) {
+            add(Manifest.permission.SEND_SMS)
+        }
         if (settings.action.calls && !canCall) add(Manifest.permission.CALL_PHONE)
     }
 
@@ -129,8 +131,9 @@ fun EmergencySection() {
             else -> "On · ${settings.contacts.size} contacts"
         },
         subtitle = "During a drive, the red \"I need help\" button (in the app and the drive notification) starts a " +
-            "countdown with a huge False alarm button. If nobody taps it, MileTrack texts your location " +
-            "and/or calls your emergency contact. It's a backup, not a replacement for calling 911.",
+            "countdown with a huge False alarm button. If nobody taps it, MileTrack " +
+            (if (EmergencyDispatcher.sendsTextsDirectly) "texts your location" else "opens a text with your location ready to send") +
+            " and/or calls your emergency contact. It's a backup, not a replacement for calling 911.",
     ) {
         if (!hasTelephony) {
             Text(
@@ -244,18 +247,20 @@ fun EmergencySection() {
                 onClick = { permissionLauncher.launch(missing.toTypedArray()) },
                 modifier = Modifier.padding(top = 4.dp),
             ) { Text("Allow $what") }
-            Text(
-                "If Android says \"App was denied access\", that's because MileTrack was installed from a " +
-                    "download. It's a one-time fix:",
-                style = MaterialTheme.typography.bodyMedium,
-                modifier = Modifier.padding(top = 12.dp),
-            )
-            BLOCKED_STEPS.forEachIndexed { i, step ->
+            if (EmergencyDispatcher.sendsTextsDirectly) {
                 Text(
-                    "${i + 1}. $step",
+                    "If Android says \"App was denied access\", that's because MileTrack was installed from a " +
+                        "download. It's a one-time fix:",
                     style = MaterialTheme.typography.bodyMedium,
-                    modifier = Modifier.padding(top = 4.dp),
+                    modifier = Modifier.padding(top = 12.dp),
                 )
+                BLOCKED_STEPS.forEachIndexed { i, step ->
+                    Text(
+                        "${i + 1}. $step",
+                        style = MaterialTheme.typography.bodyMedium,
+                        modifier = Modifier.padding(top = 4.dp),
+                    )
+                }
             }
             OutlinedButton(
                 onClick = { openAppInfo(context) },
@@ -266,7 +271,7 @@ fun EmergencySection() {
         OutlinedButton(
             enabled = settings.isConfigured && hasTelephony,
             onClick = {
-                if (!EmergencyDispatcher.canSendSms(context)) {
+                if (EmergencyDispatcher.sendsTextsDirectly && !EmergencyDispatcher.canSendSms(context)) {
                     permissionLauncher.launch(arrayOf(Manifest.permission.SEND_SMS))
                     note = "Allow texting, then tap Send test text again."
                 } else {

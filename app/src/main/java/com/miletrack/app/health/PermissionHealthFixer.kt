@@ -6,6 +6,7 @@ import android.content.Intent
 import android.net.Uri
 import android.os.Build
 import android.provider.Settings
+import com.miletrack.app.BuildConfig
 import com.miletrack.app.domain.health.FixActionKind
 import com.miletrack.app.tracking.DriveTrackingService
 
@@ -18,8 +19,14 @@ object PermissionHealthFixer {
             }
             FixActionKind.OPEN_NOTIFICATION_SETTINGS -> openNotificationSettings(context)
             FixActionKind.REQUEST_BATTERY_EXEMPTION -> {
-                val intent = Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS).apply {
-                    data = Uri.parse("package:${context.packageName}")
+                // The Play build has no REQUEST_IGNORE_BATTERY_OPTIMIZATIONS, so it opens Android's
+                // battery optimization list, where the user picks MileTrack > Don't optimize.
+                val intent = if (BuildConfig.SIDELOAD) {
+                    Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS).apply {
+                        data = Uri.parse("package:${context.packageName}")
+                    }
+                } else {
+                    Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS)
                 }
                 context.startActivity(intent)
             }

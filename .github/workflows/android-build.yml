@@ -8,6 +8,19 @@ on:
       - "app/src/test/java/com/miletrack/app/screenshots/**"
       - ".github/workflows/ui-screenshots.yml"
   workflow_dispatch:
+    inputs:
+      play_track:
+        description: "Also upload the Play bundle to this Google Play track (blank = build only)"
+        required: false
+        default: ""
+        type: choice
+        options: ["", internal, alpha, beta, production]
+      play_status:
+        description: "Release status on Play (use draft until the app's first release is reviewed)"
+        required: false
+        default: draft
+        type: choice
+        options: [draft, completed]
 
 permissions:
   contents: write # lets builds of main publish a GitHub Release
@@ -15,6 +28,8 @@ permissions:
 jobs:
   build:
     runs-on: ubuntu-latest
+    outputs:
+      version: ${{ steps.apk.outputs.version }}
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@v4
@@ -89,3 +104,74 @@ jobs:
             --title "MileTrack ${{ steps.apk.outputs.version }} (test build: ${GITHUB_REF_NAME})" \
             --notes "Test build from branch ${GITHUB_REF_NAME} (${GITHUB_SHA::7}). Install over the existing app — no uninstall needed." \
             --prerelease
+
+  # Google Play bundle (.aab) for builds of main and manual runs. It uses the "play" build type
+  # (no SEND_SMS, see app/src/play/AndroidManifest.xml) and is signed with the Play upload key;
+  # Play App Signing re-signs it for users. The sideload APK above is unchanged.
+  play-bundle:
+    needs: build
+    if: github.ref == 'refs/heads/main' || github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - uses: gradle/actions/setup-gradle@v4
+
+      - name: Use Play upload key
+        env:
+          UPLOAD_KEYSTORE_BASE64: ${{ secrets.UPLOAD_KEYSTORE_BASE64 }}
+          UPLOAD_KEYSTORE_PASSWORD: ${{ secrets.UPLOAD_KEYSTORE_PASSWORD }}
+        run: |
+          if [ -z "$UPLOAD_KEYSTORE_BASE64" ] || [ -z "$UPLOAD_KEYSTORE_PASSWORD" ]; then
+            echo "::error::Secrets UPLOAD_KEYSTORE_BASE64 / UPLOAD_KEYSTORE_PASSWORD are missing."
+            exit 1
+          fi
+          echo "$UPLOAD_KEYSTORE_BASE64" | base64 -d > "$RUNNER_TEMP/upload.keystore"
+          echo "MILETRACK_UPLOAD_KEYSTORE=$RUNNER_TEMP/upload.keystore" >> "$GITHUB_ENV"
+          echo "MILETRACK_UPLOAD_PASSWORD=$UPLOAD_KEYSTORE_PASSWORD" >> "$GITHUB_ENV"
+
+      - name: Build Play bundle
+        run: ./gradlew --no-daemon bundlePlay
+
+      - name: Check the bundle
+        id: aab
+        run: |
+          aab=app/build/outputs/bundle/play/app-play.aab
+          jarsigner -verify "$aab" >/dev/null || { echo "::error::Bundle is not signed"; exit 1; }
+          keytool -printcert -jarfile "$aab" | grep -E "Owner|SHA256"
+          # The Play build must not ask for SEND_SMS.
+          unzip -p "$aab" base/manifest/AndroidManifest.xml | strings | grep -q SEND_SMS && \
+            { echo "::error::Play bundle still declares SEND_SMS"; exit 1; }
+          file="MileTrack-${{ needs.build.outputs.version }}-play.aab"
+          cp "$aab" "$file"
+          echo "file=$file" >> "$GITHUB_OUTPUT"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: MileTrack-${{ needs.build.outputs.version }}-play
+          path: ${{ steps.aab.outputs.file }}
+
+      # Put the .aab next to the APK on the release, so it can be downloaded as-is for the
+      # first manual upload in Play Console.
+      - name: Attach bundle to the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release upload "v${{ needs.build.outputs.version }}" "${{ steps.aab.outputs.file }}" --clobber
+
+      # Needs repository secret PLAY_SERVICE_ACCOUNT_JSON (a Play Console service account with
+      # release access). Google requires the very first bundle of a new app to be uploaded by hand.
+      - name: Upload to Google Play
+        if: github.event_name == 'workflow_dispatch' && inputs.play_track != ''
+        uses: r0adkll/upload-google-play@v1
+        with:
+          serviceAccountJsonPlainText: ${{ secrets.PLAY_SERVICE_ACCOUNT_JSON }}
+          packageName: com.miletrack.app
+          releaseFiles: ${{ steps.aab.outputs.file }}
+          track: ${{ inputs.play_track }}
+          status: ${{ inputs.play_status }}
