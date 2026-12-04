@@ -132,7 +132,7 @@ fun RulesScreen(onBack: () -> Unit) {
             if (activeRules.size > 1) {
                 item {
                     com.miletrack.app.ui.components.ChipRow {
-                        Text("Sort:", style = MaterialTheme.typography.labelLarge, modifier = Modifier.align(Alignment.CenterVertically))
+                        Text("Sort:", style = MaterialTheme.typography.labelLarge, modifier = Modifier.padding(top = 14.dp))
                         RuleSort.entries.forEach { option ->
                             FilterChip(
                                 selected = sort == option,

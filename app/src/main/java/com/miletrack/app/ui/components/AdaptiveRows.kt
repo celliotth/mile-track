@@ -3,7 +3,6 @@ package com.miletrack.app.ui.components
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
-import androidx.compose.foundation.layout.FlowRowScope
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -36,14 +35,13 @@ fun ChipRow(
     modifier: Modifier = Modifier,
     spacing: Dp = 8.dp,
     horizontalArrangement: Arrangement.Horizontal = Arrangement.spacedBy(spacing),
-    content: @Composable FlowRowScope.() -> Unit,
+    content: @Composable () -> Unit,
 ) {
     FlowRow(
         modifier = modifier,
         horizontalArrangement = horizontalArrangement,
         verticalArrangement = Arrangement.spacedBy(spacing),
-        content = content,
-    )
+    ) { content() }
 }
 
 /**
