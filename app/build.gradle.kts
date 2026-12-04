@@ -139,6 +139,8 @@ dependencies {
     implementation("com.google.accompanist:accompanist-permissions:0.36.0")
     implementation("androidx.work:work-runtime-ktx:2.9.1")
     implementation("org.osmdroid:osmdroid-android:6.1.18")
+    // Map drawing for OpenFreeMap's free vector maps (no account, no usage limits).
+    implementation("org.maplibre.gl:android-sdk:12.3.1")
 
     debugImplementation("androidx.compose.ui:ui-tooling")
     debugImplementation("androidx.compose.ui:ui-test-manifest")

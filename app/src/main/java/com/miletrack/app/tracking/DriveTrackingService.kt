@@ -53,6 +53,9 @@ class DriveTrackingService : Service() {
     private lateinit var detectionLog: DetectionLogRepository
     private var updatesActive = false
     private var useMetric = false
+
+    @Volatile
+    private var passengerOn = false
     private var lastForegroundUpdateMillis = 0L
     private var lastKnownSample: GpsSample? = null
     private lateinit var activeStore: ActiveDriveStore
@@ -215,6 +218,11 @@ class DriveTrackingService : Service() {
                 detectionEngine.stopTimeoutMillis = settings.stopTimeoutMinutes * 60_000L
                 useMetric = settings.useMetric
                 carAddresses = settings.carBluetoothAddresses
+                val on = settings.passenger.isOn(System.currentTimeMillis())
+                if (on != passengerOn) {
+                    passengerOn = on
+                    mainHandler.post { if (detectionEngine.phase != DetectionPhase.IDLE) maybeRefreshForegroundNotification(force = true) }
+                }
             }
         }
         mainHandler.postDelayed(tick, FIRST_TICK_MILLIS)
@@ -294,6 +302,7 @@ class DriveTrackingService : Service() {
                 useMetric,
                 start,
                 elapsed,
+                passenger = passengerOn,
             )
         }
 
@@ -467,6 +476,15 @@ class DriveTrackingService : Service() {
         val app = application as MileTrackApplication
         val settings = app.settingsRepository.settings.first()
         useMetric = settings.useMetric
+        if (settings.passenger.shouldDiscard(completed.startTimeMillis, completed.endTimeMillis)) {
+            // Riding as a passenger: this trip isn't the user's mileage, so it isn't saved.
+            if (settings.passenger.oneRide) {
+                app.settingsRepository.update { it.copy(passenger = com.miletrack.app.domain.passenger.PassengerState.OFF) }
+            }
+            detectionLog.append("Passenger mode: trip not saved (${"%.2f".format(completed.distanceMiles)} mi)")
+            mainHandler.post { onPhaseChanged() }
+            return
+        }
         val saved = app.repository.saveCompletedDrive(completed)
         if (saved.joinedPrevious) {
             detectionLog.append("Joined onto previous trip after a short stop (now ${"%.2f".format(saved.distanceMiles)} mi)")

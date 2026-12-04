@@ -163,6 +163,7 @@ class BackupManager(
                 // Colors picked on this phone stay as they are.
                 categoryColors = current.categoryColors,
                 accentColor = current.accentColor,
+                passenger = current.passenger,
             )
         }
     }

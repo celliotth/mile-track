@@ -36,6 +36,8 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
+import androidx.compose.material.icons.filled.AirlineSeatReclineNormal
+import androidx.compose.foundation.layout.size
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.foundation.background
@@ -98,6 +100,29 @@ fun DriveListScreen(
     var mergeSelectMode by remember { mutableStateOf(false) }
     var selectedForMerge by remember { mutableStateOf(setOf<Long>()) }
     var categoryFilter by remember { mutableStateOf<DriveCategory?>(null) }
+    var askPassenger by remember { mutableStateOf(false) }
+    // Re-check every minute so a timed passenger mode disappears when it ends.
+    var minuteTick by remember { mutableStateOf(0L) }
+    LaunchedEffect(Unit) {
+        while (true) {
+            kotlinx.coroutines.delay(60_000L)
+            minuteTick++
+        }
+    }
+    val passengerOn = remember(settings.passenger, minuteTick) { settings.passenger.isOn(System.currentTimeMillis()) }
+    fun setPassenger(state: com.miletrack.app.domain.passenger.PassengerState) {
+        scope.launch { container.settingsRepository.update { it.copy(passenger = state) } }
+    }
+    if (askPassenger) {
+        com.miletrack.app.ui.components.PassengerModeDialog(
+            driving = activeDrive != null,
+            onPick = { choice ->
+                askPassenger = false
+                setPassenger(com.miletrack.app.domain.passenger.PassengerState.start(choice, java.time.ZonedDateTime.now()))
+            },
+            onDismiss = { askPassenger = false },
+        )
+    }
 
     LaunchedEffect(DriveListFilterState.pendingCategory) {
         DriveListFilterState.pendingCategory?.let {
@@ -158,6 +183,15 @@ fun DriveListScreen(
                             },
                         ) { Text("Merge") }
                         TextButton(onClick = onOpenRules) { Text("Rules") }
+                        if (!passengerOn) {
+                            androidx.compose.material3.IconButton(onClick = { askPassenger = true }) {
+                                Icon(
+                                    Icons.Default.AirlineSeatReclineNormal,
+                                    contentDescription = "Passenger mode",
+                                    tint = MaterialTheme.colorScheme.primary,
+                                )
+                            }
+                        }
                     }
                 },
             )
@@ -209,9 +243,24 @@ fun DriveListScreen(
                         onOpenSettings = onOpenSettings,
                     )
                 }
+                if (passengerOn) {
+                    item {
+                        com.miletrack.app.ui.components.PassengerModeCard(
+                            state = settings.passenger,
+                            onTurnOff = { setPassenger(com.miletrack.app.domain.passenger.PassengerState.OFF) },
+                            modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
+                        )
+                    }
+                }
                 activeDrive?.let { live ->
                     item {
-                        ActiveDriveBanner(live, settings.useMetric)
+                        ActiveDriveBanner(
+                            live,
+                            settings.useMetric,
+                            passenger = passengerOn,
+                            onPassenger = { askPassenger = true },
+                            onTrackAnyway = { setPassenger(com.miletrack.app.domain.passenger.PassengerState.OFF) },
+                        )
                     }
                 }
                 if (categoryFilter != null) {
@@ -271,6 +320,22 @@ fun DriveListScreen(
                             }
                         },
                         onOpen = { onEditDrive(drive.id) },
+                        onPassenger = {
+                            TrackingNotificationHelper.dismissDriveComplete(appContext, drive.id)
+                            scope.launch {
+                                container.safetyCopies?.takeNow()
+                                val deleted = container.repository.deleteDriveUndoable(drive.id) ?: return@launch
+                                val result = snackbarHostState.showSnackbar(
+                                    message = "Passenger trip removed",
+                                    actionLabel = "Undo",
+                                    withDismissAction = true,
+                                    duration = androidx.compose.material3.SnackbarDuration.Long,
+                                )
+                                if (result == androidx.compose.material3.SnackbarResult.ActionPerformed) {
+                                    container.repository.undoDelete(deleted)
+                                }
+                            }
+                        },
                     )
                 }
             }
@@ -282,6 +347,9 @@ fun DriveListScreen(
 private fun ActiveDriveBanner(
     snapshot: com.miletrack.app.tracking.ActiveDriveSnapshot,
     useMetric: Boolean,
+    passenger: Boolean,
+    onPassenger: () -> Unit,
+    onTrackAnyway: () -> Unit,
 ) {
     val unit = if (useMetric) "km" else "mi"
     val distance = if (useMetric) snapshot.distanceMiles * 1.60934 else snapshot.distanceMiles
@@ -292,18 +360,33 @@ private fun ActiveDriveBanner(
         Column {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text(
-                    "Drive in progress",
+                    if (passenger) "Riding as a passenger" else "Drive in progress",
                     style = MaterialTheme.typography.titleMedium,
                     modifier = Modifier.weight(1f),
                 )
-                com.miletrack.app.ui.components.StatusPill("● Live", androidx.compose.ui.graphics.Color(0xFF2FB36B))
+                if (passenger) {
+                    com.miletrack.app.ui.components.StatusPill("Not saving", MaterialTheme.colorScheme.onSurfaceVariant)
+                } else {
+                    com.miletrack.app.ui.components.StatusPill("● Live", androidx.compose.ui.graphics.Color(0xFF2FB36B))
+                }
             }
             Text(
                 "%.1f %s".format(distance, unit),
                 style = MaterialTheme.typography.headlineMedium,
                 modifier = Modifier.padding(top = 4.dp),
             )
-            Text("$minutes min so far", color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Text(
+                if (passenger) "$minutes min so far · this ride won't be saved" else "$minutes min so far",
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+            androidx.compose.material3.OutlinedButton(
+                onClick = if (passenger) onTrackAnyway else onPassenger,
+                modifier = Modifier.fillMaxWidth().padding(top = 12.dp),
+            ) {
+                Icon(Icons.Default.AirlineSeatReclineNormal, contentDescription = null)
+                androidx.compose.foundation.layout.Spacer(Modifier.width(8.dp))
+                Text(if (passenger) "I'm driving, save this trip" else "I'm a passenger, don't save")
+            }
             val context = LocalContext.current
             androidx.compose.material3.Button(
                 onClick = {
@@ -343,6 +426,7 @@ private fun DriveRow(
     onPersonal: (String) -> Unit,
     onVolunteer: (String) -> Unit,
     onDelete: () -> Unit,
+    onPassenger: () -> Unit,
     onOpen: () -> Unit,
 ) {
     val context = LocalContext.current
@@ -404,6 +488,19 @@ private fun DriveRow(
                     QuickCategoryButton(DriveCategory.PERSONAL, { onPersonal(org) }, Modifier.weight(1f))
                     QuickCategoryButton(DriveCategory.BUSINESS, { onBusiness(org) }, Modifier.weight(1f))
                     QuickCategoryButton(DriveCategory.VOLUNTEER, { onVolunteer(org) }, Modifier.weight(1f))
+                }
+                TextButton(
+                    onClick = onPassenger,
+                    modifier = Modifier.align(Alignment.CenterHorizontally),
+                ) {
+                    Icon(
+                        Icons.Default.AirlineSeatReclineNormal,
+                        contentDescription = null,
+                        modifier = Modifier.size(18.dp),
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                    androidx.compose.foundation.layout.Spacer(Modifier.width(6.dp))
+                    Text("I was a passenger, remove it", color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
             }
         }

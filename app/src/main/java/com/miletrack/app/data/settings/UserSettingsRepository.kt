@@ -28,6 +28,8 @@ data class UserSettings(
     val workHoursEnd: LocalTime = LocalTime.of(17, 0),
     val trackingEnabled: Boolean = true,
     val themeMode: ThemeMode = ThemeMode.SYSTEM,
+    /** Passenger mode: trips detected while it is on are not saved. Not backed up. */
+    val passenger: com.miletrack.app.domain.passenger.PassengerState = com.miletrack.app.domain.passenger.PassengerState.OFF,
     /** The app's main color, picked in Settings › Appearance. */
     val accentColor: com.miletrack.app.ui.theme.AccentColor = com.miletrack.app.ui.theme.AccentColor.ORANGE,
     /** Use the IRS business rate in effect on each trip's date instead of [mileageRate]. */
@@ -54,6 +56,11 @@ class UserSettingsRepository(private val context: Context) {
             workHoursEnd = parseTime(prefs[Keys.WORK_HOURS_END], LocalTime.of(17, 0)),
             trackingEnabled = prefs[Keys.TRACKING_ENABLED] ?: true,
             themeMode = parseTheme(prefs[Keys.THEME_MODE]),
+            passenger = com.miletrack.app.domain.passenger.PassengerState(
+                fromMillis = prefs[Keys.PASSENGER_FROM] ?: 0L,
+                untilMillis = prefs[Keys.PASSENGER_UNTIL] ?: 0L,
+                oneRide = prefs[Keys.PASSENGER_ONE_RIDE] ?: false,
+            ),
             accentColor = com.miletrack.app.ui.theme.AccentColor.parse(prefs[Keys.ACCENT_COLOR]),
             useIrsRates = prefs[Keys.USE_IRS_RATES] ?: true,
             carBluetoothAddresses = prefs[Keys.CAR_BT_ADDRESSES] ?: emptySet(),
@@ -75,6 +82,9 @@ class UserSettingsRepository(private val context: Context) {
             prefs[Keys.WORK_HOURS_END] = next.workHoursEnd.format(timeFmt)
             prefs[Keys.TRACKING_ENABLED] = next.trackingEnabled
             prefs[Keys.THEME_MODE] = next.themeMode.name
+            prefs[Keys.PASSENGER_FROM] = next.passenger.fromMillis
+            prefs[Keys.PASSENGER_UNTIL] = next.passenger.untilMillis
+            prefs[Keys.PASSENGER_ONE_RIDE] = next.passenger.oneRide
             prefs[Keys.ACCENT_COLOR] = next.accentColor.name
             prefs[Keys.USE_IRS_RATES] = next.useIrsRates
             prefs[Keys.CAR_BT_ADDRESSES] = next.carBluetoothAddresses
@@ -110,6 +120,9 @@ class UserSettingsRepository(private val context: Context) {
         val WORK_HOURS_END = stringPreferencesKey("work_hours_end")
         val TRACKING_ENABLED = booleanPreferencesKey("tracking_enabled")
         val THEME_MODE = stringPreferencesKey("theme_mode")
+        val PASSENGER_FROM = androidx.datastore.preferences.core.longPreferencesKey("passenger_from")
+        val PASSENGER_UNTIL = androidx.datastore.preferences.core.longPreferencesKey("passenger_until")
+        val PASSENGER_ONE_RIDE = androidx.datastore.preferences.core.booleanPreferencesKey("passenger_one_ride")
         val ACCENT_COLOR = stringPreferencesKey("accent_color")
         val USE_IRS_RATES = booleanPreferencesKey("use_irs_rates")
         val CAR_BT_ADDRESSES = stringSetPreferencesKey("car_bt_addresses")
