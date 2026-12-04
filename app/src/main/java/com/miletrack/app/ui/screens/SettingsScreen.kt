@@ -148,9 +148,9 @@ fun SettingsScreen() {
                         )
                     }
                 }
-                Text("Dark map look (trying options)", style = MaterialTheme.typography.bodyMedium, modifier = Modifier.padding(top = 16.dp))
+                Text("Dark map look", style = MaterialTheme.typography.bodyMedium, modifier = Modifier.padding(top = 16.dp))
                 Text(
-                    "Switch the phone to dark mode, pick one, then open Places to see it.",
+                    "The map's colors when the app is in dark mode.",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )

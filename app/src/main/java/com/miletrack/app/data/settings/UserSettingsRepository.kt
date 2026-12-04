@@ -28,8 +28,8 @@ data class UserSettings(
     val workHoursEnd: LocalTime = LocalTime.of(17, 0),
     val trackingEnabled: Boolean = true,
     val themeMode: ThemeMode = ThemeMode.SYSTEM,
-    /** Which dark map look to use (being tried out on phones). */
-    val darkMapLook: com.miletrack.app.map.DarkMapLook = com.miletrack.app.map.DarkMapLook.A,
+    /** Which dark map to show in dark mode. */
+    val darkMapLook: com.miletrack.app.map.DarkMapLook = com.miletrack.app.map.DarkMapLook.D,
     /** Passenger mode: trips detected while it is on are not saved. Not backed up. */
     val passenger: com.miletrack.app.domain.passenger.PassengerState = com.miletrack.app.domain.passenger.PassengerState.OFF,
     /** The app's main color, picked in Settings › Appearance. */
@@ -59,7 +59,7 @@ class UserSettingsRepository(private val context: Context) {
             trackingEnabled = prefs[Keys.TRACKING_ENABLED] ?: true,
             themeMode = parseTheme(prefs[Keys.THEME_MODE]),
             darkMapLook = com.miletrack.app.map.DarkMapLook.entries.firstOrNull { it.name == prefs[Keys.DARK_MAP_LOOK] }
-                ?: com.miletrack.app.map.DarkMapLook.A,
+                ?: com.miletrack.app.map.DarkMapLook.D,
             passenger = com.miletrack.app.domain.passenger.PassengerState(
                 fromMillis = prefs[Keys.PASSENGER_FROM] ?: 0L,
                 untilMillis = prefs[Keys.PASSENGER_UNTIL] ?: 0L,

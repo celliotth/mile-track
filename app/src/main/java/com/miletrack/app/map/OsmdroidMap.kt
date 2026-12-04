@@ -151,7 +151,7 @@ fun OsmdroidMapView(
     // Load the light or dark style; overlays are re-added each time a style finishes loading.
     val settingsFlow = com.miletrack.app.ui.LocalAppContainer.current.settingsRepository.settings
     val look by settingsFlow.collectAsState(initial = null)
-    val darkLook = look?.darkMapLook ?: DarkMapLook.A
+    val darkLook = look?.darkMapLook ?: DarkMapLook.D
     LaunchedEffect(map, dark, darkLook) {
         val m = map ?: return@LaunchedEffect
         loadedStyle = null
@@ -283,20 +283,20 @@ data class DarkPalette(
     val otherLine: Int,
 )
 
-/** Dark map looks to try on a phone; the one picked becomes the app's dark map. */
+/** Dark map looks people can pick in Settings › Appearance. */
 enum class DarkMapLook(val label: String, val styleUrl: String, val palette: DarkPalette?) {
+    D("Dark (default)", "https://tiles.openfreemap.org/styles/dark", null),
     A(
-        "A · Slate",
+        "Slate",
         "https://tiles.openfreemap.org/styles/positron",
         DarkPalette(0xFF2E333B.toInt(), 0xFF22303D.toInt(), 0xFF2D3A31.toInt(), 0xFF343941.toInt(), 0xFF4A515C.toInt(), 0xFF6E7682.toInt(), 0xFF3C424B.toInt()),
     ),
-    B("B · Fiord (blue-gray)", "https://tiles.openfreemap.org/styles/fiord", null),
+    B("Fiord (blue-gray)", "https://tiles.openfreemap.org/styles/fiord", null),
     C(
-        "C · Charcoal",
+        "Charcoal",
         "https://tiles.openfreemap.org/styles/positron",
         DarkPalette(0xFF26282C.toInt(), 0xFF1B2733.toInt(), 0xFF27302A.toInt(), 0xFF2C2F34.toInt(), 0xFF43474E.toInt(), 0xFF646A73.toInt(), 0xFF33363C.toInt()),
     ),
-    D("D · Dark (original, clearer labels)", "https://tiles.openfreemap.org/styles/dark", null),
 }
 
 private fun isMajorRoad(id: String): Boolean {
