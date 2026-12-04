@@ -7,6 +7,7 @@ import android.content.IntentFilter
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
@@ -135,16 +136,33 @@ fun SettingsScreen() {
 
             CollapsibleSettingsSection("Appearance", summary = "Theme: ${settings.themeMode.name.lowercase().replaceFirstChar { it.uppercase() }} · ${settings.accentColor.label}") {
                 Text("Theme", style = MaterialTheme.typography.bodyMedium)
-                androidx.compose.foundation.layout.Row(
-                    modifier = Modifier.padding(top = 8.dp),
-                    horizontalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(8.dp),
-                ) {
+                com.miletrack.app.ui.components.ChipRow(modifier = Modifier.padding(top = 8.dp)) {
                     ThemeMode.entries.forEach { mode ->
                         FilterChip(
                             selected = settings.themeMode == mode,
                             onClick = { persist { it.copy(themeMode = mode) } },
                             label = { Text(mode.name.lowercase().replaceFirstChar { c -> c.uppercase() }) },
                         )
+                    }
+                }
+                Text("Dark map look", style = MaterialTheme.typography.bodyMedium, modifier = Modifier.padding(top = 16.dp))
+                Text(
+                    "The map's colors when the app is in dark mode.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                com.miletrack.app.map.DarkMapLook.entries.forEach { look ->
+                    androidx.compose.foundation.layout.Row(
+                        verticalAlignment = androidx.compose.ui.Alignment.CenterVertically,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .selectable(
+                                selected = settings.darkMapLook == look,
+                                onClick = { persist { it.copy(darkMapLook = look) } },
+                            ),
+                    ) {
+                        androidx.compose.material3.RadioButton(selected = settings.darkMapLook == look, onClick = null)
+                        Text(look.label, modifier = Modifier.padding(start = 8.dp))
                     }
                 }
                 com.miletrack.app.ui.settings.AccentColorPicker(

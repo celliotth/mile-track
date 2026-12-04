@@ -84,6 +84,56 @@ class AppScreenshotsTest {
         renderAll(ThemeMode.DARK, "dark_bigtext", listOf("drives", "summary"))
     }
 
+    /**
+     * A small phone (320dp wide) with large text: every tab and the Add rule dialog must lay out
+     * without a word split across lines. Fails the build if one is.
+     */
+    @Test
+    @Config(qualifiers = "w320dp-h1100dp-xhdpi")
+    fun narrowPhoneLargeText() {
+        org.robolectric.RuntimeEnvironment.setFontScale(1.3f)
+        renderAll(ThemeMode.LIGHT, "narrow_bigtext")
+        val broken = mutableListOf<String>()
+        listOf("drives", "summary", "places", "settings").forEach { tab ->
+            compose.onNodeWithTag("nav_$tab").performClick()
+            settle()
+            broken += brokenWords().map { "$tab: $it" }
+        }
+        compose.onNodeWithTag("nav_drives").performClick()
+        settle()
+        compose.onNodeWithText("Rules").performClick()
+        settle()
+        save("rules_narrow_bigtext")
+        broken += brokenWords().map { "rules: $it" }
+        compose.onNodeWithText("Add rule").performClick()
+        settle()
+        save("add_rule_narrow_bigtext")
+        broken += brokenWords().map { "add rule: $it" }
+        if (broken.isNotEmpty()) throw AssertionError("Words split across lines:\n" + broken.distinct().joinToString("\n"))
+    }
+
+    /** Text on screen where a line ends in the middle of a word ("Volun|teer"). */
+    private fun brokenWords(): List<String> {
+        val bad = mutableListOf<String>()
+        val key = androidx.compose.ui.semantics.SemanticsActions.GetTextLayoutResult
+        compose.onAllNodes(androidx.compose.ui.test.SemanticsMatcher.keyIsDefined(key), useUnmergedTree = true)
+            .fetchSemanticsNodes()
+            .forEach { node ->
+                val results = mutableListOf<androidx.compose.ui.text.TextLayoutResult>()
+                node.config[key].action?.invoke(results)
+                results.forEach { r ->
+                    val text = r.layoutInput.text.text
+                    for (line in 0 until r.lineCount - 1) {
+                        val end = r.getLineEnd(line)
+                        if (end in 1 until text.length && text[end - 1].isLetterOrDigit() && text[end].isLetterOrDigit()) {
+                            bad += "\"$text\" breaks after \"${text.substring(0, end).takeLast(12)}\""
+                        }
+                    }
+                }
+            }
+        return bad
+    }
+
     /** Tall window so the whole Summary and Settings pages fit in one picture. */
     @Test
     @Config(qualifiers = "w393dp-h2600dp-xxhdpi")

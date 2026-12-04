@@ -334,11 +334,10 @@ private fun PeriodTabs(selected: SummaryPeriodKind, onSelect: (SummaryPeriodKind
                     .padding(vertical = 9.dp),
                 contentAlignment = Alignment.Center,
             ) {
-                Text(
+                com.miletrack.app.ui.components.FitText(
                     option.name.lowercase().replaceFirstChar { it.titlecase() },
                     style = MaterialTheme.typography.labelLarge,
                     color = if (on) scheme.onPrimary else scheme.onSurfaceVariant,
-                    maxLines = 1,
                 )
             }
         }
@@ -522,9 +521,8 @@ private fun TrendCard(data: DashboardData, units: Units, period: ReportingPeriod
             modifier = Modifier.fillMaxWidth().padding(top = 2.dp),
         )
         val present = CategoryDisplayOrder.filter { c -> bars.any { it.milesFor(c) > 0 } }
-        Row(
+        com.miletrack.app.ui.components.ChipRow(
             horizontalArrangement = Arrangement.spacedBy(14.dp, Alignment.CenterHorizontally),
-            verticalAlignment = Alignment.CenterVertically,
             modifier = Modifier.fillMaxWidth().padding(top = 10.dp),
         ) {
             present.forEach { c ->

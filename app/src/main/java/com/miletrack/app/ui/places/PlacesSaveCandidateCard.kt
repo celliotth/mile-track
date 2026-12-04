@@ -60,21 +60,18 @@ fun PlacesSaveCandidateCard(
                     Icon(Icons.Default.Close, contentDescription = "Dismiss")
                 }
             }
-            Row(
+            com.miletrack.app.ui.components.EvenButtonRow(
                 modifier = Modifier
                     .fillMaxWidth()
                     .padding(top = 12.dp),
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
             ) {
                 OutlinedButton(
                     onClick = onDirections,
-                    modifier = Modifier.weight(1f),
                 ) {
                     Text("Directions")
                 }
                 Button(
                     onClick = onSaveAsPlace,
-                    modifier = Modifier.weight(1f),
                 ) {
                     Text("Save as place")
                 }

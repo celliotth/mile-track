@@ -15,6 +15,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -148,11 +149,16 @@ fun OsmdroidMapView(
     }
 
     // Load the light or dark style; overlays are re-added each time a style finishes loading.
-    LaunchedEffect(map, dark) {
+    val settingsFlow = com.miletrack.app.ui.LocalAppContainer.current.settingsRepository.settings
+    val look by settingsFlow.collectAsState(initial = null)
+    val darkLook = look?.darkMapLook ?: DarkMapLook.D
+    LaunchedEffect(map, dark, darkLook) {
         val m = map ?: return@LaunchedEffect
         loadedStyle = null
-        m.setStyle(Style.Builder().fromUri(if (dark) STYLE_DARK else STYLE_LIGHT)) { style ->
+        m.setStyle(Style.Builder().fromUri(if (dark) darkLook.styleUrl else STYLE_LIGHT)) { style ->
             simplify(style)
+            if (dark) darkLook.palette?.let { recolor(style, it) }
+            readableLabels(style, dark)
             loadedStyle = style
         }
     }
@@ -244,7 +250,6 @@ fun OsmdroidMapView(
 }
 
 private const val STYLE_LIGHT = "https://tiles.openfreemap.org/styles/positron"
-private const val STYLE_DARK = "https://tiles.openfreemap.org/styles/dark"
 
 /** Old street-map zoom → this map's zoom for the same view. */
 internal fun toMapZoom(streetMapZoom: Double): Double = (streetMapZoom - 1.0).coerceIn(1.0, 20.0)
@@ -265,6 +270,104 @@ private fun simplify(style: Style) {
     style.layers.forEach { layer ->
         if (isHiddenLayer(layer.id)) layer.setProperties(PropertyFactory.visibility(Property.NONE))
     }
+}
+
+/** Colors for a recolored dark map. */
+data class DarkPalette(
+    val background: Int,
+    val water: Int,
+    val park: Int,
+    val otherFill: Int,
+    val minorRoad: Int,
+    val majorRoad: Int,
+    val otherLine: Int,
+)
+
+/** Dark map looks people can pick in Settings › Appearance. */
+enum class DarkMapLook(val label: String, val styleUrl: String, val palette: DarkPalette?) {
+    D("Dark (default)", "https://tiles.openfreemap.org/styles/dark", null),
+    A(
+        "Slate",
+        "https://tiles.openfreemap.org/styles/positron",
+        DarkPalette(0xFF2E333B.toInt(), 0xFF22303D.toInt(), 0xFF2D3A31.toInt(), 0xFF343941.toInt(), 0xFF4A515C.toInt(), 0xFF6E7682.toInt(), 0xFF3C424B.toInt()),
+    ),
+    B("Fiord (blue-gray)", "https://tiles.openfreemap.org/styles/fiord", null),
+    C(
+        "Charcoal",
+        "https://tiles.openfreemap.org/styles/positron",
+        DarkPalette(0xFF26282C.toInt(), 0xFF1B2733.toInt(), 0xFF27302A.toInt(), 0xFF2C2F34.toInt(), 0xFF43474E.toInt(), 0xFF646A73.toInt(), 0xFF33363C.toInt()),
+    ),
+}
+
+private fun isMajorRoad(id: String): Boolean {
+    val l = id.lowercase()
+    return listOf("motorway", "trunk", "primary", "major").any { it in l }
+}
+
+/** Paints a light style in [p]'s dark colors, road by road. */
+private fun recolor(style: Style, p: DarkPalette) {
+    style.layers.forEach { layer ->
+        if (layer.id.startsWith("mt-")) return@forEach
+        val id = layer.id.lowercase()
+        runCatching {
+            when (layer) {
+                is org.maplibre.android.style.layers.BackgroundLayer ->
+                    layer.setProperties(PropertyFactory.backgroundColor(p.background))
+                is FillLayer -> layer.setProperties(
+                    PropertyFactory.fillColor(
+                        when {
+                            "water" in id -> p.water
+                            "park" in id -> p.park
+                            else -> p.otherFill
+                        },
+                    ),
+                    PropertyFactory.fillOutlineColor(p.background),
+                )
+                is LineLayer -> layer.setProperties(
+                    PropertyFactory.lineColor(
+                        when {
+                            "water" in id -> p.water
+                            "highway" in id || "road" in id || "street" in id || "bridge" in id ->
+                                if (isMajorRoad(id)) p.majorRoad else p.minorRoad
+                            else -> p.otherLine
+                        },
+                    ),
+                )
+                else -> Unit
+            }
+        }
+    }
+}
+
+/**
+ * Street and place names drawn in strong contrast: near-white with a dark outline on dark maps,
+ * dark gray with a white outline on the light map.
+ */
+private fun readableLabels(style: Style, dark: Boolean) {
+    if (!dark) return // the light map's labels already read well
+    style.layers.forEach { layer ->
+        if (layer is SymbolLayer && !layer.id.startsWith("mt-")) {
+            runCatching {
+                layer.setProperties(
+                    PropertyFactory.textColor(0xFFEDEFF2.toInt()),
+                    PropertyFactory.textHaloColor(0xE6181A1E.toInt()),
+                    PropertyFactory.textHaloWidth(1.6f),
+                )
+            }
+        }
+    }
+}
+
+private fun org.maplibre.android.style.layers.PropertyValue<String>.colorOrNull(): Int? =
+    if (isValue) runCatching { getColorInt() }.getOrNull() else null
+
+/** Moves [color] [amount] of the way toward white, keeping its alpha. */
+internal fun lift(color: Int, amount: Float): Int {
+    fun ch(shift: Int): Int {
+        val c = (color shr shift) and 0xFF
+        return (c + (255 - c) * amount).toInt().coerceIn(0, 255)
+    }
+    return (color and 0xFF000000.toInt()) or (ch(16) shl 16) or (ch(8) shl 8) or ch(0)
 }
 
 private const val SRC_AREAS = "mt-areas"

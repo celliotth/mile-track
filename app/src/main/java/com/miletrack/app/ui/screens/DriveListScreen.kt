@@ -481,13 +481,10 @@ private fun DriveRow(
             // they were easy to bump by accident. Change it from the trip detail instead.
             if (reviewing) {
                 OrganizationField(org, { org = it }, organizations, Modifier.padding(top = 12.dp))
-                Row(
-                    modifier = Modifier.fillMaxWidth().padding(top = 10.dp),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                ) {
-                    QuickCategoryButton(DriveCategory.PERSONAL, { onPersonal(org) }, Modifier.weight(1f))
-                    QuickCategoryButton(DriveCategory.BUSINESS, { onBusiness(org) }, Modifier.weight(1f))
-                    QuickCategoryButton(DriveCategory.VOLUNTEER, { onVolunteer(org) }, Modifier.weight(1f))
+                com.miletrack.app.ui.components.EvenButtonRow(Modifier.fillMaxWidth().padding(top = 10.dp)) {
+                    QuickCategoryButton(DriveCategory.PERSONAL, { onPersonal(org) })
+                    QuickCategoryButton(DriveCategory.BUSINESS, { onBusiness(org) })
+                    QuickCategoryButton(DriveCategory.VOLUNTEER, { onVolunteer(org) })
                 }
                 TextButton(
                     onClick = onPassenger,
@@ -593,10 +590,10 @@ private fun QuickCategoryButton(category: DriveCategory, onClick: () -> Unit, mo
     androidx.compose.material3.OutlinedButton(
         onClick = onClick,
         modifier = modifier,
-        contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 4.dp, vertical = 8.dp),
+        contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 12.dp, vertical = 8.dp),
         border = androidx.compose.foundation.BorderStroke(1.dp, category.color().copy(alpha = 0.6f)),
         colors = androidx.compose.material3.ButtonDefaults.outlinedButtonColors(contentColor = category.color()),
-    ) { Text(category.label, maxLines = 1) }
+    ) { Text(category.label, maxLines = 1, softWrap = false) }
 }
 
 /** Start and end of a trip on either side of a route line, like a boarding pass. */

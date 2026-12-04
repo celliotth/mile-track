@@ -11,9 +11,6 @@ import android.os.Build
 import android.telephony.SmsManager
 import android.text.format.DateFormat
 import androidx.core.content.ContextCompat
-import com.google.android.gms.location.LocationServices
-import com.google.android.gms.location.Priority
-import com.google.android.gms.tasks.CancellationTokenSource
 import com.miletrack.app.BuildConfig
 import com.miletrack.app.domain.emergency.EmergencyAlert
 import com.miletrack.app.domain.emergency.EmergencyContact
@@ -50,24 +47,7 @@ object EmergencyDispatcher {
         ) {
             return null
         }
-        val fused = LocationServices.getFusedLocationProviderClient(context)
-        val fresh = withTimeoutOrNull(8_000) {
-            suspendCancellableCoroutine<Location?> { cont ->
-                val cancel = CancellationTokenSource()
-                cont.invokeOnCancellation { cancel.cancel() }
-                fused.getCurrentLocation(Priority.PRIORITY_HIGH_ACCURACY, cancel.token)
-                    .addOnSuccessListener { if (cont.isActive) cont.resume(it) }
-                    .addOnFailureListener { if (cont.isActive) cont.resume(null) }
-            }
-        }
-        if (fresh != null) return fresh
-        return withTimeoutOrNull(2_000) {
-            suspendCancellableCoroutine<Location?> { cont ->
-                fused.lastLocation
-                    .addOnSuccessListener { if (cont.isActive) cont.resume(it) }
-                    .addOnFailureListener { if (cont.isActive) cont.resume(null) }
-            }
-        }
+        return com.miletrack.app.location.DeviceLocation.best(context)
     }
 
     fun timeLabel(context: Context, millis: Long = System.currentTimeMillis()): String =
