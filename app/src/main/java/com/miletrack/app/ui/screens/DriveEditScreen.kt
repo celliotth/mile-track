@@ -214,42 +214,44 @@ fun DriveEditScreen(driveId: Long?, onDone: () -> Unit) {
                     }
                 }
             }
-            Button(
-                onClick = {
-                    scope.launch {
-                        val start = startDateTime.atZone(zone).toInstant().toEpochMilli()
-                        val end = endDateTime.atZone(zone).toInstant().toEpochMilli()
-                        val entity = DriveEntity(
-                            id = driveId ?: 0,
-                            startTimeMillis = start,
-                            endTimeMillis = end,
-                            startLatitude = startLat,
-                            startLongitude = startLng,
-                            endLatitude = endLat,
-                            endLongitude = endLng,
-                            startAddress = startAddress,
-                            endAddress = endAddress,
-                            distanceMiles = originalMiles
-                                ?.takeIf { miles == formatMiles(it) }
-                                ?: miles.toDoubleOrNull()
-                                ?: 0.0,
-                            category = category,
-                            purposeNotes = notes,
-                            organization = organization.trim(),
-                            isManual = driveId == null,
-                        )
-                        container.repository.upsertManual(entity)
-                        if (driveId != null && category != DriveCategory.UNCLASSIFIED) {
-                            TrackingNotificationHelper.dismissDriveComplete(appContext, driveId)
+            // Save and Split trip sit side by side; on a narrow screen or with large text they wrap to two rows.
+            com.miletrack.app.ui.components.EvenButtonRow(modifier = Modifier.fillMaxWidth().padding(top = 16.dp)) {
+                Button(
+                    onClick = {
+                        scope.launch {
+                            val start = startDateTime.atZone(zone).toInstant().toEpochMilli()
+                            val end = endDateTime.atZone(zone).toInstant().toEpochMilli()
+                            val entity = DriveEntity(
+                                id = driveId ?: 0,
+                                startTimeMillis = start,
+                                endTimeMillis = end,
+                                startLatitude = startLat,
+                                startLongitude = startLng,
+                                endLatitude = endLat,
+                                endLongitude = endLng,
+                                startAddress = startAddress,
+                                endAddress = endAddress,
+                                distanceMiles = originalMiles
+                                    ?.takeIf { miles == formatMiles(it) }
+                                    ?: miles.toDoubleOrNull()
+                                    ?: 0.0,
+                                category = category,
+                                purposeNotes = notes,
+                                organization = organization.trim(),
+                                isManual = driveId == null,
+                            )
+                            container.repository.upsertManual(entity)
+                            if (driveId != null && category != DriveCategory.UNCLASSIFIED) {
+                                TrackingNotificationHelper.dismissDriveComplete(appContext, driveId)
+                            }
+                            onDone()
                         }
-                        onDone()
+                    },
+                ) { Text("Save") }
+                if (driveId != null && com.miletrack.app.domain.split.TripSplit.canSplit(routePoints)) {
+                    OutlinedButton(onClick = { showSplit = true }) {
+                        Text("Split trip")
                     }
-                },
-                modifier = Modifier.padding(top = 16.dp),
-            ) { Text("Save") }
-            if (driveId != null && com.miletrack.app.domain.split.TripSplit.canSplit(routePoints)) {
-                OutlinedButton(onClick = { showSplit = true }, modifier = Modifier.padding(top = 8.dp)) {
-                    Text("Split trip")
                 }
             }
         }
