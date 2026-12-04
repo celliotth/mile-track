@@ -21,6 +21,19 @@ android {
         versionCode = if (ciBuild != null) 1000 + ciBuild else 100
         versionName = if (ciBuild != null) "$versionBase.$ciBuild" else "$versionBase-local"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
+        // MileTrack Pro. Test builds keep every Pro feature unlocked; set
+        // miletrack.proUnlockedForTesting=false in gradle.properties for the Play Store launch.
+        buildConfigField(
+            "boolean",
+            "PRO_UNLOCKED_FOR_TESTING",
+            providers.gradleProperty("miletrack.proUnlockedForTesting").getOrElse("true"),
+        )
+        // Buying on crcdigital.me and entering an unlock code; off until the website is ready.
+        buildConfigField(
+            "boolean",
+            "PRO_WEB_CODES_ENABLED",
+            providers.gradleProperty("miletrack.proWebCodes").getOrElse("false"),
+        )
         vectorDrawables {
             useSupportLibrary = true
         }
@@ -110,6 +123,8 @@ dependencies {
     implementation("org.osmdroid:osmdroid-android:6.1.18")
     // Map drawing for OpenFreeMap's free vector maps (no account, no usage limits).
     implementation("org.maplibre.gl:android-sdk:12.3.1")
+    // Google Play in-app purchase for MileTrack Pro (one-time product "miletrack_pro").
+    implementation("com.android.billingclient:billing:8.0.0")
 
     debugImplementation("androidx.compose.ui:ui-tooling")
     debugImplementation("androidx.compose.ui:ui-test-manifest")

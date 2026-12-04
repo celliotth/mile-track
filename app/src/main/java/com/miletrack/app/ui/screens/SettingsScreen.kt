@@ -134,6 +134,8 @@ fun SettingsScreen() {
 
             com.miletrack.app.ui.settings.EmergencySection()
 
+            com.miletrack.app.ui.settings.ProSection()
+
             CollapsibleSettingsSection("Appearance", summary = "Theme: ${settings.themeMode.name.lowercase().replaceFirstChar { it.uppercase() }} · ${settings.accentColor.label}") {
                 Text("Theme", style = MaterialTheme.typography.bodyMedium)
                 com.miletrack.app.ui.components.ChipRow(modifier = Modifier.padding(top = 8.dp)) {

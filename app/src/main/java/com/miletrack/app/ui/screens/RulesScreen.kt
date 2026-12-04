@@ -75,6 +75,7 @@ fun RulesScreen(onBack: () -> Unit) {
     var suggestions by remember { mutableStateOf<List<RuleSuggestion>>(emptyList()) }
     var showAdd by remember { mutableStateOf(false) }
     var sort by remember { mutableStateOf(RuleSort.PLACE) }
+    val isPro = com.miletrack.app.ui.settings.rememberIsPro()
 
     val activeRules = rules.filter { !it.suggested }.let { list ->
         val placeName = { r: RuleEntity -> placeById[r.placeId]?.name?.lowercase() ?: "~" }
@@ -118,6 +119,14 @@ fun RulesScreen(onBack: () -> Unit) {
             contentPadding = androidx.compose.foundation.layout.PaddingValues(16.dp, 8.dp, 16.dp, 96.dp),
             verticalArrangement = Arrangement.spacedBy(8.dp),
         ) {
+            if (!isPro) {
+                item {
+                    com.miletrack.app.ui.settings.ProUpsellCard(
+                        "Rules sort new trips for you automatically. You can set rules up now. " +
+                            "They start working once Pro is unlocked.",
+                    )
+                }
+            }
             item {
                 Text(
                     "A rule sets the category of new trips that start or end at one of your saved places. " +
