@@ -68,12 +68,6 @@ open class MileTrackApplication : Application() {
 
     override fun onCreate() {
         super.onCreate()
-        org.osmdroid.config.Configuration.getInstance().userAgentValue =
-            "MileTrack/${BuildConfig.VERSION_NAME} (com.miletrack.app; on-device mileage tracker)"
-        org.osmdroid.config.Configuration.getInstance().load(
-            this,
-            getSharedPreferences("osmdroid", MODE_PRIVATE),
-        )
         startBackgroundWork()
     }
 
