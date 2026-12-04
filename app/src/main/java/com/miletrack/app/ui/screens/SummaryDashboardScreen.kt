@@ -137,6 +137,7 @@ fun SummaryDashboardScreen(
     val exporter = remember(container) { ReportExporter(container.repository) }
     val pdfAccent = com.miletrack.app.ui.theme.LocalAccent.current.light.toArgb()
     var showExport by remember { mutableStateOf(false) }
+    val isPro = com.miletrack.app.ui.settings.rememberIsPro()
     var exportFormat by rememberSaveable { mutableStateOf(ReportFormat.PDF) }
     var exportDetail by rememberSaveable { mutableStateOf(ReportDetail.FULL) }
     var exportBusy by remember { mutableStateOf(false) }
@@ -227,7 +228,14 @@ fun SummaryDashboardScreen(
                     item { DestinationsCard(data, units) }
                 }
             }
-            item {
+            if (!isPro) {
+                item {
+                    com.miletrack.app.ui.settings.ProUpsellCard(
+                        "Full reports turn any month or year into a PDF or spreadsheet you can send or print.",
+                    )
+                }
+            }
+            if (isPro) item {
                 Button(
                     onClick = { showExport = true },
                     modifier = Modifier.fillMaxWidth().height(52.dp),

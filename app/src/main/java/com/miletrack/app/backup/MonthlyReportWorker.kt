@@ -15,6 +15,10 @@ class MonthlyReportWorker(
 ) : CoroutineWorker(appContext, params) {
     override suspend fun doWork(): Result {
         val app = applicationContext as MileTrackApplication
+        // Automatic monthly/yearly reports are part of MileTrack Pro.
+        if (!app.entitlements.has(com.miletrack.app.domain.entitlements.PremiumFeature.ADVANCED_REPORTS)) {
+            return Result.success()
+        }
         return app.backupManager.runScheduledReports().fold(
             onSuccess = { Result.success() },
             onFailure = { Result.retry() },

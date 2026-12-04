@@ -40,6 +40,13 @@ open class MileTrackApplication : Application() {
         )
     }
     val addressSearchService by lazy { AddressSearchService(this) }
+    val proStore by lazy { com.miletrack.app.billing.ProStore(this) }
+    val entitlements by lazy {
+        com.miletrack.app.domain.entitlements.EntitlementManager(
+            unlockAll = com.miletrack.app.billing.ProStore.allUnlockedForTesting,
+            isPro = { proStore.isOwned() },
+        )
+    }
     val repository by lazy {
         DriveRepository(
             database.driveDao(),
@@ -49,6 +56,7 @@ open class MileTrackApplication : Application() {
             settingsRepository,
             database.drivePointDao(),
             database.odometerDao(),
+            entitlements = entitlements,
         )
     }
     val safetyCopies by lazy { com.miletrack.app.data.backup.SafetyCopies(this, backupManager) }
@@ -82,5 +90,6 @@ open class MileTrackApplication : Application() {
             AutoBackupWorker.reschedule(this@MileTrackApplication)
         }
         appScope.launch { safetyCopies.takeIfDue() }
+        proStore.connect()
     }
 }
