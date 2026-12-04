@@ -28,6 +28,8 @@ data class UserSettings(
     val workHoursEnd: LocalTime = LocalTime.of(17, 0),
     val trackingEnabled: Boolean = true,
     val themeMode: ThemeMode = ThemeMode.SYSTEM,
+    /** Which dark map look to use (being tried out on phones). */
+    val darkMapLook: com.miletrack.app.map.DarkMapLook = com.miletrack.app.map.DarkMapLook.A,
     /** Passenger mode: trips detected while it is on are not saved. Not backed up. */
     val passenger: com.miletrack.app.domain.passenger.PassengerState = com.miletrack.app.domain.passenger.PassengerState.OFF,
     /** The app's main color, picked in Settings › Appearance. */
@@ -56,6 +58,8 @@ class UserSettingsRepository(private val context: Context) {
             workHoursEnd = parseTime(prefs[Keys.WORK_HOURS_END], LocalTime.of(17, 0)),
             trackingEnabled = prefs[Keys.TRACKING_ENABLED] ?: true,
             themeMode = parseTheme(prefs[Keys.THEME_MODE]),
+            darkMapLook = com.miletrack.app.map.DarkMapLook.entries.firstOrNull { it.name == prefs[Keys.DARK_MAP_LOOK] }
+                ?: com.miletrack.app.map.DarkMapLook.A,
             passenger = com.miletrack.app.domain.passenger.PassengerState(
                 fromMillis = prefs[Keys.PASSENGER_FROM] ?: 0L,
                 untilMillis = prefs[Keys.PASSENGER_UNTIL] ?: 0L,
@@ -82,6 +86,7 @@ class UserSettingsRepository(private val context: Context) {
             prefs[Keys.WORK_HOURS_END] = next.workHoursEnd.format(timeFmt)
             prefs[Keys.TRACKING_ENABLED] = next.trackingEnabled
             prefs[Keys.THEME_MODE] = next.themeMode.name
+            prefs[Keys.DARK_MAP_LOOK] = next.darkMapLook.name
             prefs[Keys.PASSENGER_FROM] = next.passenger.fromMillis
             prefs[Keys.PASSENGER_UNTIL] = next.passenger.untilMillis
             prefs[Keys.PASSENGER_ONE_RIDE] = next.passenger.oneRide
@@ -120,6 +125,7 @@ class UserSettingsRepository(private val context: Context) {
         val WORK_HOURS_END = stringPreferencesKey("work_hours_end")
         val TRACKING_ENABLED = booleanPreferencesKey("tracking_enabled")
         val THEME_MODE = stringPreferencesKey("theme_mode")
+        val DARK_MAP_LOOK = stringPreferencesKey("dark_map_look")
         val PASSENGER_FROM = androidx.datastore.preferences.core.longPreferencesKey("passenger_from")
         val PASSENGER_UNTIL = androidx.datastore.preferences.core.longPreferencesKey("passenger_until")
         val PASSENGER_ONE_RIDE = androidx.datastore.preferences.core.booleanPreferencesKey("passenger_one_ride")

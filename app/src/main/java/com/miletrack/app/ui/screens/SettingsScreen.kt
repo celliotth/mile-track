@@ -7,6 +7,7 @@ import android.content.IntentFilter
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
@@ -145,6 +146,26 @@ fun SettingsScreen() {
                             onClick = { persist { it.copy(themeMode = mode) } },
                             label = { Text(mode.name.lowercase().replaceFirstChar { c -> c.uppercase() }) },
                         )
+                    }
+                }
+                Text("Dark map look (trying options)", style = MaterialTheme.typography.bodyMedium, modifier = Modifier.padding(top = 16.dp))
+                Text(
+                    "Switch the phone to dark mode, pick one, then open Places to see it.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                com.miletrack.app.map.DarkMapLook.entries.forEach { look ->
+                    androidx.compose.foundation.layout.Row(
+                        verticalAlignment = androidx.compose.ui.Alignment.CenterVertically,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .selectable(
+                                selected = settings.darkMapLook == look,
+                                onClick = { persist { it.copy(darkMapLook = look) } },
+                            ),
+                    ) {
+                        androidx.compose.material3.RadioButton(selected = settings.darkMapLook == look, onClick = null)
+                        Text(look.label, modifier = Modifier.padding(start = 8.dp))
                     }
                 }
                 com.miletrack.app.ui.settings.AccentColorPicker(
