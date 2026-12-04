@@ -7,12 +7,12 @@ plugins {
 
 android {
     namespace = "com.miletrack.app"
-    compileSdk = 35
+    compileSdk = 36
 
     defaultConfig {
         applicationId = "com.miletrack.app"
         minSdk = 26
-        targetSdk = 35
+        targetSdk = 36
         // Every GitHub build gets a higher versionCode than the last (the workflow run number),
         // so a new APK always installs over the old one as an update. Local builds use a low
         // number and can't replace a GitHub build; build releases on GitHub.
@@ -52,13 +52,47 @@ android {
         }
     }
 
+    // Google Play upload key (Play App Signing re-signs for users). The GitHub workflow writes it
+    // from the UPLOAD_KEYSTORE_BASE64 / UPLOAD_KEYSTORE_PASSWORD secrets; without them the Play
+    // bundle is left unsigned and the workflow stops before uploading.
+    val uploadKeystore = System.getenv("MILETRACK_UPLOAD_KEYSTORE")?.takeIf { it.isNotBlank() }
+    val uploadPassword = System.getenv("MILETRACK_UPLOAD_PASSWORD").orEmpty()
+    if (uploadKeystore != null) {
+        signingConfigs.create("upload") {
+            storeFile = file(uploadKeystore)
+            storeType = "pkcs12"
+            storePassword = uploadPassword
+            keyAlias = "upload"
+            keyPassword = uploadPassword
+        }
+    }
+
     buildTypes {
+        debug {
+            // Sideload build: texts emergency contacts directly (SEND_SMS).
+            buildConfigField("boolean", "SIDELOAD", "true")
+        }
         release {
             isMinifyEnabled = false
             proguardFiles(
                 getDefaultProguardFile("proguard-android-optimize.txt"),
                 "proguard-rules.pro",
             )
+            buildConfigField("boolean", "SIDELOAD", "true")
+        }
+        // Google Play build (./gradlew bundlePlay). Same app, minus permissions Play restricts:
+        // src/play/AndroidManifest.xml removes SEND_SMS and REQUEST_IGNORE_BATTERY_OPTIMIZATIONS,
+        // so "I need help" opens the messaging app with the text ready instead of sending it.
+        create("play") {
+            initWith(getByName("release"))
+            matchingFallbacks += listOf("release")
+            buildConfigField("boolean", "SIDELOAD", "false")
+            // Play buyers must actually purchase Pro; never ship the testing unlock to the store.
+            buildConfigField("boolean", "PRO_UNLOCKED_FOR_TESTING", "false")
+            // Unlock codes bought outside Google Play fall under Play's Payments policy; keep them
+            // out of the store build unless that is cleared first.
+            buildConfigField("boolean", "PRO_WEB_CODES_ENABLED", "false")
+            signingConfig = signingConfigs.findByName("upload")
         }
     }
     compileOptions {
@@ -82,7 +116,7 @@ android {
                 // The screenshot test needs the debug-only Compose test activity,
                 // and is only run on request (-Pscreenshots=true), so normal builds skip it entirely.
                 val wantScreenshots = providers.gradleProperty("screenshots").getOrElse("false") == "true"
-                if (it.name.contains("Release") || !wantScreenshots) it.exclude("**/screenshots/AppScreenshotsTest*")
+                if (!it.name.contains("Debug") || !wantScreenshots) it.exclude("**/screenshots/AppScreenshotsTest*")
             }
         }
     }
@@ -104,6 +138,8 @@ dependencies {
     implementation("androidx.lifecycle:lifecycle-runtime-compose:2.8.7")
     implementation("androidx.lifecycle:lifecycle-service:2.8.7")
     implementation("androidx.activity:activity-compose:1.9.3")
+    // Newer than the copy osmdroid/accompanist pull in; Activity Result APIs need Fragment 1.3+.
+    implementation("androidx.fragment:fragment-ktx:1.8.5")
     implementation("androidx.compose.ui:ui")
     implementation("androidx.compose.ui:ui-tooling-preview")
     implementation("androidx.compose.material3:material3")

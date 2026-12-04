@@ -11,6 +11,7 @@ import android.os.Build
 import android.telephony.SmsManager
 import android.text.format.DateFormat
 import androidx.core.content.ContextCompat
+import com.miletrack.app.BuildConfig
 import com.miletrack.app.domain.emergency.EmergencyAlert
 import com.miletrack.app.domain.emergency.EmergencyContact
 import com.miletrack.app.domain.emergency.EmergencySettings
@@ -27,7 +28,11 @@ object EmergencyDispatcher {
     fun hasTelephony(context: Context): Boolean =
         context.packageManager.hasSystemFeature(PackageManager.FEATURE_TELEPHONY)
 
-    fun canSendSms(context: Context): Boolean = granted(context, Manifest.permission.SEND_SMS)
+    /** The Google Play build can't send texts itself (no SEND_SMS); it opens the messaging app. */
+    val sendsTextsDirectly: Boolean get() = BuildConfig.SIDELOAD
+
+    fun canSendSms(context: Context): Boolean =
+        sendsTextsDirectly && granted(context, Manifest.permission.SEND_SMS)
 
     fun canCall(context: Context): Boolean = granted(context, Manifest.permission.CALL_PHONE)
 
@@ -64,8 +69,12 @@ object EmergencyDispatcher {
             return listOf(
                 DispatchStep(
                     false,
-                    if (opened) {
+                    if (opened && !sendsTextsDirectly) {
+                        "Your messaging app opened with the text ready. Tap Send."
+                    } else if (opened) {
                         "Texting isn't allowed for MileTrack, so your messaging app opened with the text ready. Tap Send."
+                    } else if (!sendsTextsDirectly) {
+                        "Couldn't open a messaging app to text your contacts."
                     } else {
                         "Texting isn't allowed for MileTrack. Turn it on in Settings → I need help."
                     },

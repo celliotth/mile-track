@@ -1,6 +1,9 @@
 <?xml version="1.0" encoding="utf-8"?>
 <data-extraction-rules>
+    <!-- Same as backup_rules.xml (Android 11 and older): trips, settings and DataStore settings. -->
     <cloud-backup>
         <include domain="database" path="." />
+        <include domain="sharedpref" path="." />
+        <include domain="file" path="datastore/" />
     </cloud-backup>
 </data-extraction-rules>
