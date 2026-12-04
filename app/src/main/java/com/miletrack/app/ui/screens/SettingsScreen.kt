@@ -136,10 +136,7 @@ fun SettingsScreen() {
 
             CollapsibleSettingsSection("Appearance", summary = "Theme: ${settings.themeMode.name.lowercase().replaceFirstChar { it.uppercase() }} · ${settings.accentColor.label}") {
                 Text("Theme", style = MaterialTheme.typography.bodyMedium)
-                androidx.compose.foundation.layout.Row(
-                    modifier = Modifier.padding(top = 8.dp),
-                    horizontalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(8.dp),
-                ) {
+                com.miletrack.app.ui.components.ChipRow(modifier = Modifier.padding(top = 8.dp)) {
                     ThemeMode.entries.forEach { mode ->
                         FilterChip(
                             selected = settings.themeMode == mode,

@@ -270,7 +270,7 @@ fun CombinedReportSection() {
                 "Nothing is imported; trips on both are listed once.",
             style = MaterialTheme.typography.bodySmall,
         )
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.padding(top = 8.dp)) {
+        com.miletrack.app.ui.components.ChipRow(modifier = Modifier.padding(top = 8.dp)) {
             listOf(Year.now().value - 1, Year.now().value).forEach { y ->
                 FilterChip(selected = year == y, onClick = { year = y }, label = { Text("$y") })
             }

@@ -131,8 +131,8 @@ fun RulesScreen(onBack: () -> Unit) {
             }
             if (activeRules.size > 1) {
                 item {
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-                        Text("Sort:", style = MaterialTheme.typography.labelLarge)
+                    com.miletrack.app.ui.components.ChipRow {
+                        Text("Sort:", style = MaterialTheme.typography.labelLarge, modifier = Modifier.align(Alignment.CenterVertically))
                         RuleSort.entries.forEach { option ->
                             FilterChip(
                                 selected = sort == option,
@@ -284,7 +284,7 @@ private fun AddRuleDialog(
             } else {
                 Column(modifier = Modifier.verticalScroll(rememberScrollState())) {
                     Text("When a trip", style = MaterialTheme.typography.labelLarge)
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    com.miletrack.app.ui.components.ChipRow {
                         RuleAnchor.entries.forEach { a ->
                             FilterChip(
                                 selected = anchor == a,
@@ -311,7 +311,7 @@ private fun AddRuleDialog(
                         }
                     }
                     Text("mark it as", style = MaterialTheme.typography.labelLarge, modifier = Modifier.padding(top = 8.dp))
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    com.miletrack.app.ui.components.ChipRow {
                         RULE_CATEGORIES.forEach { c ->
                             FilterChip(selected = category == c, onClick = { category = c }, label = { Text(c.label) })
                         }
