@@ -153,6 +153,7 @@ fun OsmdroidMapView(
         loadedStyle = null
         m.setStyle(Style.Builder().fromUri(if (dark) STYLE_DARK else STYLE_LIGHT)) { style ->
             simplify(style)
+            if (dark) soften(style)
             loadedStyle = style
         }
     }
@@ -265,6 +266,47 @@ private fun simplify(style: Style) {
     style.layers.forEach { layer ->
         if (isHiddenLayer(layer.id)) layer.setProperties(PropertyFactory.visibility(Property.NONE))
     }
+}
+
+/**
+ * Lifts the dark map from near-black to a softer charcoal/slate, with roads and labels a little
+ * brighter. Colors set by zoom-based expressions are left as they are.
+ */
+private fun soften(style: Style) {
+    style.layers.forEach { layer ->
+        if (layer.id.startsWith("mt-")) return@forEach
+        runCatching {
+            when (layer) {
+                is org.maplibre.android.style.layers.BackgroundLayer ->
+                    layer.setProperties(PropertyFactory.backgroundColor(DARK_BASE))
+                is FillLayer -> layer.getFillColor().colorOrNull()?.let {
+                    layer.setProperties(PropertyFactory.fillColor(lift(it, 0.16f)))
+                }
+                is LineLayer -> layer.getLineColor().colorOrNull()?.let {
+                    layer.setProperties(PropertyFactory.lineColor(lift(it, 0.24f)))
+                }
+                is SymbolLayer -> {
+                    layer.getTextColor().colorOrNull()?.let { layer.setProperties(PropertyFactory.textColor(lift(it, 0.18f))) }
+                    layer.getTextHaloColor().colorOrNull()?.let { layer.setProperties(PropertyFactory.textHaloColor(DARK_BASE)) }
+                }
+                else -> Unit
+            }
+        }
+    }
+}
+
+private const val DARK_BASE = 0xFF2E333B.toInt()
+
+private fun org.maplibre.android.style.layers.PropertyValue<String>.colorOrNull(): Int? =
+    if (isValue) runCatching { getColorInt() }.getOrNull() else null
+
+/** Moves [color] [amount] of the way toward white, keeping its alpha. */
+internal fun lift(color: Int, amount: Float): Int {
+    fun ch(shift: Int): Int {
+        val c = (color shr shift) and 0xFF
+        return (c + (255 - c) * amount).toInt().coerceIn(0, 255)
+    }
+    return (color and 0xFF000000.toInt()) or (ch(16) shl 16) or (ch(8) shl 8) or ch(0)
 }
 
 private const val SRC_AREAS = "mt-areas"

@@ -27,3 +27,12 @@ class SimpleMapLayersTest {
         assertEquals(13.5, toMapZoom(14.5), 0.0)
     }
 }
+
+class DarkMapSoftenTest {
+    @Test
+    fun liftMovesTowardWhiteAndKeepsAlpha() {
+        assertEquals(0xFF7F7F7F.toInt(), lift(0xFF000000.toInt(), 0.5f))
+        assertEquals(0x80000000.toInt(), lift(0x80000000.toInt(), 0f))
+        assertEquals(0xFFFFFFFF.toInt(), lift(0xFFFFFFFF.toInt(), 0.3f))
+    }
+}
