@@ -87,6 +87,11 @@ android {
             initWith(getByName("release"))
             matchingFallbacks += listOf("release")
             buildConfigField("boolean", "SIDELOAD", "false")
+            // Play buyers must actually purchase Pro; never ship the testing unlock to the store.
+            buildConfigField("boolean", "PRO_UNLOCKED_FOR_TESTING", "false")
+            // Unlock codes bought outside Google Play fall under Play's Payments policy; keep them
+            // out of the store build unless that is cleared first.
+            buildConfigField("boolean", "PRO_WEB_CODES_ENABLED", "false")
             signingConfig = signingConfigs.findByName("upload")
         }
     }
