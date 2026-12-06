@@ -72,7 +72,7 @@ class RulesEngineTest {
         val classifications = List(3) { DriveCategory.BUSINESS }
         val suggestions = engine.suggestRules(history, classifications, listOf(office))
         assertEquals(1, suggestions.size)
-        assertEquals(RuleAnchor.END, suggestions.first().anchor)
+        assertEquals(RuleAnchor.EITHER, suggestions.first().anchor)
     }
 
     @Test
@@ -95,7 +95,7 @@ class RulesEngineTest {
             classifications = List(3) { DriveCategory.VOLUNTEER },
             places = listOf(office),
         )
-        assertEquals(true, suggestions.any { it.category == DriveCategory.VOLUNTEER && it.anchor == RuleAnchor.END })
+        assertEquals(true, suggestions.any { it.category == DriveCategory.VOLUNTEER && it.anchor == RuleAnchor.EITHER })
     }
 
     @Test
@@ -117,5 +117,35 @@ class RulesEngineTest {
             11L to RuleMatchInput(37.7805, -122.4005, 37.70, -122.50, 0, 1),
         )
         assertEquals(listOf(11L), engine.drivesMatchingRule(rule, office, drives))
+    }
+
+    @Test
+    fun eitherRuleMatchesStartOrEnd() {
+        val rule = ClassificationRule(9, 1, "Office", RuleAnchor.EITHER, DriveCategory.VOLUNTEER, 200.0, true, false)
+        val toOffice = RuleMatchInput(37.70, -122.50, office.latitude, office.longitude, 0, 1)
+        val fromOffice = RuleMatchInput(office.latitude, office.longitude, 37.70, -122.50, 0, 1)
+        val elsewhere = RuleMatchInput(37.70, -122.50, 37.60, -122.60, 0, 1)
+        assertEquals(DriveCategory.VOLUNTEER, engine.matchRule(toOffice, listOf(rule), listOf(office)).first)
+        assertEquals(DriveCategory.VOLUNTEER, engine.matchRule(fromOffice, listOf(rule), listOf(office)).first)
+        assertEquals(null, engine.matchRule(elsewhere, listOf(rule), listOf(office)).first)
+        assertEquals(
+            listOf(1L, 2L),
+            engine.drivesMatchingRule(rule, office, listOf(1L to toOffice, 2L to fromOffice, 3L to elsewhere)),
+        )
+    }
+
+    @Test
+    fun mergesStartAndEndPairsIntoOneRule() {
+        val merged = RuleMerge.plan(
+            listOf(
+                RuleMerge.Item(1, placeId = 5, RuleAnchor.START, DriveCategory.VOLUNTEER, enabled = true, suggested = false),
+                RuleMerge.Item(2, placeId = 5, RuleAnchor.END, DriveCategory.VOLUNTEER, enabled = false, suggested = false),
+                RuleMerge.Item(3, placeId = 6, RuleAnchor.START, DriveCategory.VOLUNTEER, enabled = true, suggested = false),
+                RuleMerge.Item(4, placeId = 6, RuleAnchor.END, DriveCategory.BUSINESS, enabled = true, suggested = false),
+            ),
+        )
+        assertEquals(1, merged.size)
+        assertEquals(listOf(1L, 2L), merged.first().replaces)
+        assertEquals(true, merged.first().enabled)
     }
 }

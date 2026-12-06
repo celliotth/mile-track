@@ -52,9 +52,11 @@ import kotlinx.coroutines.launch
 
 private val RULE_CATEGORIES = listOf(DriveCategory.BUSINESS, DriveCategory.PERSONAL, DriveCategory.VOLUNTEER)
 
-private fun RuleAnchor.phrase() = when (this) {
-    RuleAnchor.START -> "start at"
-    RuleAnchor.END -> "end at"
+/** "Trips to or from Scouts", "Trips that start at Scouts", ... */
+private fun ruleText(anchor: RuleAnchor, placeName: String) = when (anchor) {
+    RuleAnchor.START -> "Trips that start at $placeName"
+    RuleAnchor.END -> "Trips that end at $placeName"
+    RuleAnchor.EITHER -> "Trips to or from $placeName"
 }
 
 private enum class RuleSort(val label: String) {
@@ -88,9 +90,10 @@ fun RulesScreen(onBack: () -> Unit) {
     val savedSuggestions = rules.filter { it.suggested }
     // Live suggestions that aren't already a rule (on, off or saved as a suggestion).
     val newSuggestions = suggestions.filter { s ->
-        rules.none { it.placeId == s.place.id && it.anchor == s.anchor && it.category == s.category }
+        rules.none { it.placeId == s.place.id && it.category == s.category }
     }
 
+    LaunchedEffect(Unit) { container.repository.mergeStartEndRules() }
     LaunchedEffect(rules.size) {
         suggestions = container.repository.pendingRuleSuggestions()
     }
@@ -181,7 +184,7 @@ fun RulesScreen(onBack: () -> Unit) {
                 }
                 items(newSuggestions, key = { "s-${it.place.id}-${it.anchor}-${it.category}" }) { s ->
                     SuggestionCard(
-                        text = "Trips that ${s.anchor.phrase()} ${s.place.name} " +
+                        text = ruleText(s.anchor, s.place.name) + " " +
                             "(you did this on ${s.matchingDriveCount} trips)",
                         category = s.category,
                         onAccept = { scope.launch { container.repository.acceptSuggestion(s) } },
@@ -191,7 +194,7 @@ fun RulesScreen(onBack: () -> Unit) {
                 items(savedSuggestions, key = { "ss-${it.id}" }) { rule ->
                     val name = placeById[rule.placeId]?.name ?: "a saved place"
                     SuggestionCard(
-                        text = "Trips that ${rule.anchor.phrase()} $name",
+                        text = ruleText(rule.anchor, name),
                         category = rule.category,
                         onAccept = { scope.launch { container.repository.setRuleEnabled(rule, true) } },
                         onDismiss = { scope.launch { container.repository.deleteRule(rule) } },
@@ -233,7 +236,7 @@ private fun RuleCard(
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Column(modifier = Modifier.weight(1f)) {
                     Text(
-                        "Trips that ${rule.anchor.phrase()} ${place?.name ?: "a deleted place"}",
+                        ruleText(rule.anchor, place?.name ?: "a deleted place"),
                         style = MaterialTheme.typography.bodyLarge,
                     )
                     CategoryChip(rule.category, modifier = Modifier.padding(vertical = 4.dp))
@@ -277,7 +280,7 @@ private fun AddRuleDialog(
     onSave: (placeId: Long, anchor: RuleAnchor, category: DriveCategory, applyToPast: Boolean) -> Unit,
 ) {
     var placeId by remember { mutableStateOf(places.firstOrNull()?.id) }
-    var anchor by remember { mutableStateOf(RuleAnchor.END) }
+    var anchor by remember { mutableStateOf(RuleAnchor.EITHER) }
     var category by remember { mutableStateOf(DriveCategory.BUSINESS) }
     var applyToPast by remember { mutableStateOf(true) }
 
@@ -294,11 +297,19 @@ private fun AddRuleDialog(
                 Column(modifier = Modifier.verticalScroll(rememberScrollState())) {
                     Text("When a trip", style = MaterialTheme.typography.labelLarge)
                     com.miletrack.app.ui.components.ChipRow {
-                        RuleAnchor.entries.forEach { a ->
+                        listOf(RuleAnchor.EITHER, RuleAnchor.START, RuleAnchor.END).forEach { a ->
                             FilterChip(
                                 selected = anchor == a,
                                 onClick = { anchor = a },
-                                label = { Text(if (a == RuleAnchor.START) "Starts at" else "Ends at") },
+                                label = {
+                                    Text(
+                                        when (a) {
+                                            RuleAnchor.EITHER -> "Starts or ends at"
+                                            RuleAnchor.START -> "Starts at"
+                                            RuleAnchor.END -> "Ends at"
+                                        },
+                                    )
+                                },
                             )
                         }
                     }
