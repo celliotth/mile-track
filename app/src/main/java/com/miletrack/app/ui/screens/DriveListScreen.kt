@@ -85,6 +85,11 @@ fun DriveListScreen(
         }
     }
 
+    var roadTripSuggestions by remember { mutableStateOf<List<List<DriveEntity>>>(emptyList()) }
+    LaunchedEffect(drives, settings.dismissedMergeSuggestions) {
+        roadTripSuggestions = container.repository.roadTripSuggestions(drives, settings.dismissedMergeSuggestions)
+    }
+
     val visibleDrives = remember(drives, categoryFilter) {
         if (categoryFilter == null) drives else drives.filter { it.category == categoryFilter }
     }
@@ -183,6 +188,27 @@ fun DriveListScreen(
                         ActiveDriveBanner(live, settings.useMetric)
                     }
                 }
+                if (!mergeSelectMode && categoryFilter == null) {
+                    items(roadTripSuggestions.take(3), key = { group -> "roadtrip-" + group.joinToString("-") { it.id.toString() } }) { group ->
+                        RoadTripSuggestionCard(
+                            group = group,
+                            useMetric = settings.useMetric,
+                            onMerge = {
+                                scope.launch { container.repository.mergeAll(group.map { it.id }) }
+                            },
+                            onDismiss = {
+                                val pairs = group.zipWithNext { a, b ->
+                                    com.miletrack.app.domain.detection.RoadTripPolicy.pairKey(a.id, b.id)
+                                }
+                                scope.launch {
+                                    container.settingsRepository.update { s ->
+                                        s.copy(dismissedMergeSuggestions = s.dismissedMergeSuggestions + pairs)
+                                    }
+                                }
+                            },
+                        )
+                    }
+                }
                 if (categoryFilter != null) {
                     item {
                         TextButton(onClick = { categoryFilter = null }) {
@@ -225,6 +251,47 @@ fun DriveListScreen(
                         onOpen = { onEditDrive(drive.id) },
                     )
                 }
+            }
+        }
+    }
+}
+
+@Composable
+private fun RoadTripSuggestionCard(
+    group: List<DriveEntity>,
+    useMetric: Boolean,
+    onMerge: () -> Unit,
+    onDismiss: () -> Unit,
+) {
+    val context = LocalContext.current
+    val miles = group.sumOf { it.distanceMiles }
+    val distance = if (useMetric) "%.0f km".format(miles * 1.60934) else "%.0f mi".format(miles)
+    val stops = group.size - 1
+    Card(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 16.dp, vertical = 8.dp),
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.secondaryContainer),
+    ) {
+        Column(Modifier.padding(16.dp)) {
+            Text(
+                "Looks like one road trip",
+                style = MaterialTheme.typography.titleMedium,
+                fontWeight = androidx.compose.ui.text.font.FontWeight.Bold,
+            )
+            Text(
+                "${group.size} trips, $distance, $stops ${if (stops == 1) "stop" else "stops"} · " +
+                    AndroidMileTrackTimeFormat.formatTripTimestamp(context, group.first().startTimeMillis),
+                style = MaterialTheme.typography.bodySmall,
+            )
+            Text(group.first().startAddress, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.padding(top = 4.dp))
+            Text("→ ${group.last().endAddress}", style = MaterialTheme.typography.bodyMedium)
+            Row(
+                modifier = Modifier.padding(top = 8.dp),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                TextButton(onClick = onMerge) { Text("Merge into one trip") }
+                TextButton(onClick = onDismiss) { Text("Keep separate") }
             }
         }
     }

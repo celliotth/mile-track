@@ -215,6 +215,7 @@ object BackupCodec {
         put("themeMode", s.themeMode.name)
         put("useIrsRates", s.useIrsRates)
         put("joinStopsMinutes", s.joinStopsMinutes)
+        put("joinRoadTrips", s.joinRoadTrips)
         put("weeklyReminderEnabled", s.weeklyReminderEnabled)
         // Car Bluetooth addresses are per-phone hardware, so they are deliberately not backed up.
     }
@@ -232,6 +233,7 @@ object BackupCodec {
         ),
         useIrsRates = o.optBoolean("useIrsRates", true),
         joinStopsMinutes = o.optInt("joinStopsMinutes", 10),
+        joinRoadTrips = o.optBoolean("joinRoadTrips", true),
         weeklyReminderEnabled = o.optBoolean("weeklyReminderEnabled", true),
     )
 }

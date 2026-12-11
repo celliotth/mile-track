@@ -9,6 +9,9 @@ import com.miletrack.app.data.local.OdometerDao
 import com.miletrack.app.data.local.OdometerReadingEntity
 import com.miletrack.app.domain.backup.MileTrackBackupFile
 import com.miletrack.app.domain.detection.TripJoinPolicy
+import com.miletrack.app.domain.detection.PlaceCircle
+import com.miletrack.app.domain.detection.RoadTripPolicy
+import com.miletrack.app.domain.detection.TripLeg
 import com.miletrack.app.domain.geocode.GeoDistance
 import com.miletrack.app.domain.model.MileageRateResolver
 import com.miletrack.app.data.local.PlaceDao
@@ -104,15 +107,26 @@ class DriveRepository(
         val previous = driveDao.getLatestEndingBefore(completed.startTimeMillis + 2 * 60_000L)
         val join = previous != null &&
             !previous.isManual &&
-            TripJoinPolicy.shouldJoin(
-                previousEndMillis = previous.endTimeMillis,
-                previousEndLatitude = previous.endLatitude,
-                previousEndLongitude = previous.endLongitude,
-                nextStartMillis = completed.startTimeMillis,
-                nextStartLatitude = completed.startLatitude,
-                nextStartLongitude = completed.startLongitude,
-                maxStopMillis = settings.joinStopsMinutes * 60_000L,
-            )
+            (
+                TripJoinPolicy.shouldJoin(
+                    previousEndMillis = previous.endTimeMillis,
+                    previousEndLatitude = previous.endLatitude,
+                    previousEndLongitude = previous.endLongitude,
+                    nextStartMillis = completed.startTimeMillis,
+                    nextStartLatitude = completed.startLatitude,
+                    nextStartLongitude = completed.startLongitude,
+                    maxStopMillis = settings.joinStopsMinutes * 60_000L,
+                ) ||
+                    // A longer gas/snack stop on a road trip shouldn't split it either.
+                    (
+                        settings.joinRoadTrips &&
+                            RoadTripPolicy.shouldAutoJoin(
+                                previous = previous.toTripLeg(),
+                                next = completed.toTripLeg(),
+                                places = allPlaces.map { it.toPlaceCircle() },
+                            )
+                        )
+                )
         if (join && previous != null) {
             val keepPreviousCategory = previous.category != DriveCategory.UNCLASSIFIED
             val joined = previous.copy(
@@ -252,7 +266,9 @@ class DriveRepository(
         return if (drive.id == 0L) {
             driveDao.insert(drive.copy(isManual = true))
         } else {
-            driveDao.update(drive.copy(isManual = true))
+            // Editing a tracked trip's details doesn't turn it into a hand-entered one.
+            val wasManual = driveDao.getById(drive.id)?.isManual ?: true
+            driveDao.update(drive.copy(isManual = wasManual))
             drive.id
         }
     }
@@ -271,11 +287,28 @@ class DriveRepository(
             endAddress = if (a.endTimeMillis >= b.endTimeMillis) a.endAddress else b.endAddress,
             distanceMiles = a.distanceMiles + b.distanceMiles,
             organization = a.organization.ifBlank { b.organization },
-            isManual = true,
+            // Joining two tracked trips keeps it a tracked trip, so later stops can still auto-join.
+            isManual = a.isManual || b.isManual,
         )
         drivePointDao.reassign(fromDriveId = b.id, toDriveId = a.id)
         driveDao.delete(b)
         driveDao.update(merged)
+    }
+
+    /** Joins several trips into the first one, in order, e.g. the legs of one road trip. */
+    suspend fun mergeAll(ids: List<Long>) {
+        if (ids.size < 2) return
+        val first = ids.first()
+        for (id in ids.drop(1)) mergeDrives(first, id)
+    }
+
+    /** Trips that look like one split road trip, newest group first, for one-tap merge offers. */
+    suspend fun roadTripSuggestions(drives: List<DriveEntity>, dismissedPairs: Set<String>): List<List<DriveEntity>> {
+        val byId = drives.associateBy { it.id }
+        val places = placeDao.getAll().map { it.toPlaceCircle() }
+        return RoadTripPolicy.suggestionGroups(drives.map { it.toTripLeg() }, places, dismissedPairs)
+            .map { group -> group.mapNotNull { byId[it] } }
+            .sortedByDescending { group -> group.first().startTimeMillis }
     }
 
     suspend fun deleteDrive(id: Long) {
@@ -454,3 +487,27 @@ fun DriveEntity.toCsvRow(source: String = "") = CsvDriveRow(
 )
 
 private fun PlaceEntity.toNamed() = NamedPlace(id, name, latitude, longitude, radiusMeters)
+
+private fun DriveEntity.toTripLeg() = TripLeg(
+    id = id,
+    startMillis = startTimeMillis,
+    endMillis = endTimeMillis,
+    startLatitude = startLatitude,
+    startLongitude = startLongitude,
+    endLatitude = endLatitude,
+    endLongitude = endLongitude,
+    distanceMiles = distanceMiles,
+)
+
+private fun CompletedDrive.toTripLeg() = TripLeg(
+    id = 0,
+    startMillis = startTimeMillis,
+    endMillis = endTimeMillis,
+    startLatitude = startLatitude,
+    startLongitude = startLongitude,
+    endLatitude = endLatitude,
+    endLongitude = endLongitude,
+    distanceMiles = distanceMiles,
+)
+
+private fun PlaceEntity.toPlaceCircle() = PlaceCircle(latitude, longitude, radiusMeters)
