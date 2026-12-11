@@ -72,3 +72,16 @@ jobs:
             --title "MileTrack ${{ steps.apk.outputs.version }}" \
             --notes "Install over the existing app — no uninstall needed. Built from ${GITHUB_SHA::7}." \
             --latest
+
+      # Builds of other branches become a pre-release, so a test build can be installed straight
+      # from the Releases page on a phone. Pre-releases never replace the "Latest" release.
+      - name: Publish pre-release
+        if: github.ref != 'refs/heads/main'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create "v${{ steps.apk.outputs.version }}" "${{ steps.apk.outputs.file }}" \
+            --target "${GITHUB_SHA}" \
+            --title "MileTrack ${{ steps.apk.outputs.version }} (test build: ${GITHUB_REF_NAME})" \
+            --notes "Test build from branch ${GITHUB_REF_NAME} (${GITHUB_SHA::7}). Install over the existing app — no uninstall needed." \
+            --prerelease
