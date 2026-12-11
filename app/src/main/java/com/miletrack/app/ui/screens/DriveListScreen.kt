@@ -8,19 +8,18 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
-import androidx.compose.material.icons.filled.Rule
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FloatingActionButton
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SwipeToDismissBox
@@ -37,12 +36,20 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
+import androidx.compose.material.icons.filled.AirlineSeatReclineNormal
+import androidx.compose.foundation.layout.size
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.width
+import androidx.compose.material.icons.filled.Delete
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import com.miletrack.app.ui.time.AndroidMileTrackTimeFormat
 import com.miletrack.app.data.local.DriveEntity
 import com.miletrack.app.domain.model.DriveCategory
+import com.miletrack.app.ui.theme.color
 import com.miletrack.app.ui.LocalAppContainer
 import com.miletrack.app.ui.components.CategoryChip
 import com.miletrack.app.ui.components.MilesBadge
@@ -71,12 +78,51 @@ fun DriveListScreen(
     val health by container.permissionHealthMonitor.report.collectAsState()
     val healthActions = LocalHealthActions.current
     val drives by container.repository.drives.collectAsState(initial = emptyList())
+    val savedPlaces by container.repository.places.collectAsState(initial = emptyList())
+    val placeLabels = remember(savedPlaces) {
+        savedPlaces.map {
+            com.miletrack.app.domain.places.PlaceLabelCandidate(it.name, it.latitude, it.longitude, it.radiusMeters)
+        }
+    }
+    val organizations = remember(drives, savedPlaces) {
+        (drives.map { it.organization } + savedPlaces.map { it.organization })
+            .map { it.trim() }
+            .filter { it.isNotBlank() }
+            .groupingBy { it }
+            .eachCount()
+            .entries
+            .sortedByDescending { it.value } // most used first
+            .map { it.key }
+    }
     val activeDrive by ActiveDriveMonitor.active.collectAsState()
     val scope = rememberCoroutineScope()
     val appContext = LocalContext.current.applicationContext
     var mergeSelectMode by remember { mutableStateOf(false) }
     var selectedForMerge by remember { mutableStateOf(setOf<Long>()) }
     var categoryFilter by remember { mutableStateOf<DriveCategory?>(null) }
+    var askPassenger by remember { mutableStateOf(false) }
+    // Re-check every minute so a timed passenger mode disappears when it ends.
+    var minuteTick by remember { mutableStateOf(0L) }
+    LaunchedEffect(Unit) {
+        while (true) {
+            kotlinx.coroutines.delay(60_000L)
+            minuteTick++
+        }
+    }
+    val passengerOn = remember(settings.passenger, minuteTick) { settings.passenger.isOn(System.currentTimeMillis()) }
+    fun setPassenger(state: com.miletrack.app.domain.passenger.PassengerState) {
+        scope.launch { container.settingsRepository.update { it.copy(passenger = state) } }
+    }
+    if (askPassenger) {
+        com.miletrack.app.ui.components.PassengerModeDialog(
+            driving = activeDrive != null,
+            onPick = { choice ->
+                askPassenger = false
+                setPassenger(com.miletrack.app.domain.passenger.PassengerState.start(choice, java.time.ZonedDateTime.now()))
+            },
+            onDismiss = { askPassenger = false },
+        )
+    }
 
     LaunchedEffect(DriveListFilterState.pendingCategory) {
         DriveListFilterState.pendingCategory?.let {
@@ -100,19 +146,25 @@ fun DriveListScreen(
     }
 
     RefreshPermissionHealthOnResume(container.permissionHealthMonitor)
+    val snackbarHostState = remember { androidx.compose.material3.SnackbarHostState() }
 
     Scaffold(
+        snackbarHost = { androidx.compose.material3.SnackbarHost(snackbarHostState) },
         contentWindowInsets = WindowInsets(0, 0, 0, 0),
+        containerColor = MaterialTheme.colorScheme.background,
         topBar = {
-            TopAppBar(
-                title = {
-                    Text(
-                        when {
-                            mergeSelectMode -> "Select 2 trips to merge"
-                            categoryFilter != null -> "Trips · ${categoryFilter!!.name.lowercase()}"
-                            else -> "Trips"
-                        },
-                    )
+            val totalMiles = visibleDrives.sumOf { it.distanceMiles } * if (settings.useMetric) 1.60934 else 1.0
+            val unclassifiedCount = drives.count { it.category == DriveCategory.UNCLASSIFIED }
+            com.miletrack.app.ui.components.MileHeader(
+                title = when {
+                    mergeSelectMode -> "Pick 2 trips"
+                    categoryFilter != null -> categoryFilter!!.label
+                    else -> "Trips"
+                },
+                subtitle = when {
+                    mergeSelectMode -> "Tap two trips to merge them into one"
+                    else -> "${visibleDrives.size} trips · %.0f %s".format(totalMiles, if (settings.useMetric) "km" else "mi") +
+                        if (unclassifiedCount > 0 && categoryFilter == null) " · $unclassifiedCount to review" else ""
                 },
                 actions = {
                     if (mergeSelectMode) {
@@ -135,8 +187,15 @@ fun DriveListScreen(
                                 selectedForMerge = emptySet()
                             },
                         ) { Text("Merge") }
-                        IconButton(onClick = onOpenRules) {
-                            Icon(Icons.Default.Rule, contentDescription = "Rules")
+                        TextButton(onClick = onOpenRules) { Text("Rules") }
+                        if (!passengerOn) {
+                            androidx.compose.material3.IconButton(onClick = { askPassenger = true }) {
+                                Icon(
+                                    Icons.Default.AirlineSeatReclineNormal,
+                                    contentDescription = "Passenger mode",
+                                    tint = MaterialTheme.colorScheme.primary,
+                                )
+                            }
                         }
                     }
                 },
@@ -144,7 +203,12 @@ fun DriveListScreen(
         },
         floatingActionButton = {
             if (!mergeSelectMode) {
-                FloatingActionButton(onClick = onAddManual) {
+                FloatingActionButton(
+                    onClick = onAddManual,
+                    containerColor = MaterialTheme.colorScheme.primary,
+                    contentColor = MaterialTheme.colorScheme.onPrimary,
+                    shape = androidx.compose.foundation.shape.RoundedCornerShape(20.dp),
+                ) {
                     Icon(Icons.Default.Add, contentDescription = "Add drive")
                 }
             }
@@ -175,6 +239,7 @@ fun DriveListScreen(
                 modifier = Modifier
                     .fillMaxSize()
                     .padding(padding),
+                contentPadding = androidx.compose.foundation.layout.PaddingValues(top = 4.dp, bottom = 88.dp),
             ) {
                 item {
                     PermissionHealthBanner(
@@ -183,9 +248,24 @@ fun DriveListScreen(
                         onOpenSettings = onOpenSettings,
                     )
                 }
+                if (passengerOn) {
+                    item {
+                        com.miletrack.app.ui.components.PassengerModeCard(
+                            state = settings.passenger,
+                            onTurnOff = { setPassenger(com.miletrack.app.domain.passenger.PassengerState.OFF) },
+                            modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
+                        )
+                    }
+                }
                 activeDrive?.let { live ->
                     item {
-                        ActiveDriveBanner(live, settings.useMetric)
+                        ActiveDriveBanner(
+                            live,
+                            settings.useMetric,
+                            passenger = passengerOn,
+                            onPassenger = { askPassenger = true },
+                            onTrackAnyway = { setPassenger(com.miletrack.app.domain.passenger.PassengerState.OFF) },
+                        )
                     }
                 }
                 if (!mergeSelectMode && categoryFilter == null) {
@@ -220,7 +300,12 @@ fun DriveListScreen(
                     val selected = selectedForMerge.contains(drive.id)
                     DriveRow(
                         drive = drive,
+                        startLabel = com.miletrack.app.domain.places.SavedPlaceLabel
+                            .nameAt(drive.startLatitude, drive.startLongitude, placeLabels) ?: drive.startAddress,
+                        endLabel = com.miletrack.app.domain.places.SavedPlaceLabel
+                            .nameAt(drive.endLatitude, drive.endLongitude, placeLabels) ?: drive.endAddress,
                         mergeSelectMode = mergeSelectMode,
+                        organizations = organizations,
                         useMetric = settings.useMetric,
                         selectedForMerge = selected,
                         onToggleSelect = {
@@ -232,23 +317,51 @@ fun DriveListScreen(
                                 selectedForMerge
                             }
                         },
-                        onBusiness = {
+                        onBusiness = { org ->
                             TrackingNotificationHelper.dismissDriveComplete(appContext, drive.id)
-                            scope.launch { container.repository.updateCategory(drive.id, DriveCategory.BUSINESS) }
+                            scope.launch { container.repository.updateCategory(drive.id, DriveCategory.BUSINESS, org) }
                         },
-                        onPersonal = {
+                        onPersonal = { org ->
                             TrackingNotificationHelper.dismissDriveComplete(appContext, drive.id)
-                            scope.launch { container.repository.updateCategory(drive.id, DriveCategory.PERSONAL) }
+                            scope.launch { container.repository.updateCategory(drive.id, DriveCategory.PERSONAL, org) }
                         },
-                        onVolunteer = {
+                        onVolunteer = { org ->
                             TrackingNotificationHelper.dismissDriveComplete(appContext, drive.id)
-                            scope.launch { container.repository.updateCategory(drive.id, DriveCategory.VOLUNTEER) }
+                            scope.launch { container.repository.updateCategory(drive.id, DriveCategory.VOLUNTEER, org) }
                         },
                         onDelete = {
                             TrackingNotificationHelper.dismissDriveComplete(appContext, drive.id)
-                            scope.launch { container.repository.deleteDrive(drive.id) }
+                            scope.launch {
+                                container.safetyCopies?.takeNow()
+                                val deleted = container.repository.deleteDriveUndoable(drive.id) ?: return@launch
+                                val result = snackbarHostState.showSnackbar(
+                                    message = "Trip deleted",
+                                    actionLabel = "Undo",
+                                    withDismissAction = true,
+                                    duration = androidx.compose.material3.SnackbarDuration.Long,
+                                )
+                                if (result == androidx.compose.material3.SnackbarResult.ActionPerformed) {
+                                    container.repository.undoDelete(deleted)
+                                }
+                            }
                         },
                         onOpen = { onEditDrive(drive.id) },
+                        onPassenger = {
+                            TrackingNotificationHelper.dismissDriveComplete(appContext, drive.id)
+                            scope.launch {
+                                container.safetyCopies?.takeNow()
+                                val deleted = container.repository.deleteDriveUndoable(drive.id) ?: return@launch
+                                val result = snackbarHostState.showSnackbar(
+                                    message = "Passenger trip removed",
+                                    actionLabel = "Undo",
+                                    withDismissAction = true,
+                                    duration = androidx.compose.material3.SnackbarDuration.Long,
+                                )
+                                if (result == androidx.compose.material3.SnackbarResult.ActionPerformed) {
+                                    container.repository.undoDelete(deleted)
+                                }
+                            }
+                        },
                     )
                 }
             }
@@ -301,19 +414,66 @@ private fun RoadTripSuggestionCard(
 private fun ActiveDriveBanner(
     snapshot: com.miletrack.app.tracking.ActiveDriveSnapshot,
     useMetric: Boolean,
+    passenger: Boolean,
+    onPassenger: () -> Unit,
+    onTrackAnyway: () -> Unit,
 ) {
     val unit = if (useMetric) "km" else "mi"
     val distance = if (useMetric) snapshot.distanceMiles * 1.60934 else snapshot.distanceMiles
     val minutes = TimeUnit.MILLISECONDS.toMinutes(snapshot.elapsedMillis()).coerceAtLeast(0)
-    Card(
-        modifier = Modifier
-            .fillMaxWidth()
-            .padding(horizontal = 16.dp, vertical = 8.dp),
-        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.primaryContainer),
+    com.miletrack.app.ui.components.GlassCard(
+        modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
     ) {
-        Column(Modifier.padding(16.dp)) {
-            Text("Drive in progress", style = MaterialTheme.typography.titleMedium, fontWeight = androidx.compose.ui.text.font.FontWeight.Bold)
-            Text("%.1f %s · %d min".format(distance, unit, minutes))
+        Column {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(
+                    if (passenger) "Riding as a passenger" else "Drive in progress",
+                    style = MaterialTheme.typography.titleMedium,
+                    modifier = Modifier.weight(1f),
+                )
+                if (passenger) {
+                    com.miletrack.app.ui.components.StatusPill("Not saving", MaterialTheme.colorScheme.onSurfaceVariant)
+                } else {
+                    com.miletrack.app.ui.components.StatusPill("● Live", androidx.compose.ui.graphics.Color(0xFF2FB36B))
+                }
+            }
+            Text(
+                "%.1f %s".format(distance, unit),
+                style = MaterialTheme.typography.headlineMedium,
+                modifier = Modifier.padding(top = 4.dp),
+            )
+            Text(
+                if (passenger) "$minutes min so far · this ride won't be saved" else "$minutes min so far",
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+            androidx.compose.material3.OutlinedButton(
+                onClick = if (passenger) onTrackAnyway else onPassenger,
+                modifier = Modifier.fillMaxWidth().padding(top = 12.dp),
+            ) {
+                Icon(Icons.Default.AirlineSeatReclineNormal, contentDescription = null)
+                androidx.compose.foundation.layout.Spacer(Modifier.width(8.dp))
+                Text(if (passenger) "I'm driving, save this trip" else "I'm a passenger, don't save")
+            }
+            val context = LocalContext.current
+            androidx.compose.material3.Button(
+                onClick = {
+                    context.startActivity(com.miletrack.app.emergency.EmergencyAlertActivity.intent(context))
+                },
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(top = 12.dp)
+                    .height(64.dp),
+                colors = androidx.compose.material3.ButtonDefaults.buttonColors(
+                    containerColor = androidx.compose.ui.graphics.Color(0xFFB3261E),
+                    contentColor = androidx.compose.ui.graphics.Color.White,
+                ),
+            ) {
+                Text(
+                    "I need help",
+                    style = MaterialTheme.typography.titleLarge,
+                    fontWeight = androidx.compose.ui.text.font.FontWeight.Bold,
+                )
+            }
         }
     }
 }
@@ -322,81 +482,89 @@ private fun ActiveDriveBanner(
 @Composable
 private fun DriveRow(
     drive: DriveEntity,
+    startLabel: String,
+    endLabel: String,
     mergeSelectMode: Boolean,
+    organizations: List<String>,
     useMetric: Boolean,
     selectedForMerge: Boolean,
     onToggleSelect: () -> Unit,
-    onBusiness: () -> Unit,
-    onPersonal: () -> Unit,
-    onVolunteer: () -> Unit,
+    onBusiness: (String) -> Unit,
+    onPersonal: (String) -> Unit,
+    onVolunteer: (String) -> Unit,
     onDelete: () -> Unit,
+    onPassenger: () -> Unit,
     onOpen: () -> Unit,
 ) {
     val context = LocalContext.current
     val cardModifier = Modifier
         .fillMaxWidth()
         .padding(horizontal = 16.dp, vertical = 6.dp)
-        .then(
-            if (selectedForMerge) {
-                Modifier.border(
-                    width = 2.dp,
-                    color = MaterialTheme.colorScheme.primary,
-                    shape = RoundedCornerShape(12.dp),
-                )
-            } else {
-                Modifier
-            },
-        )
 
-  val cardContent = @Composable {
-        Card(
+    val cardContent = @Composable {
+        com.miletrack.app.ui.components.GlassCard(
             modifier = cardModifier,
-            onClick = {
-                if (mergeSelectMode) onToggleSelect() else onOpen()
-            },
-            colors = if (selectedForMerge) {
-                CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.primaryContainer)
-            } else {
-                CardDefaults.cardColors()
-            },
+            highlighted = selectedForMerge,
+            onClick = { if (mergeSelectMode) onToggleSelect() else onOpen() },
         ) {
-            Column(modifier = Modifier.padding(16.dp)) {
-                Row(
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically,
-                    modifier = Modifier.fillMaxWidth(),
-                ) {
-                    MilesBadge(drive.distanceMiles, useMetric)
-                    CategoryChip(drive.category)
-                    if (mergeSelectMode) {
-                        Text(
-                            if (selectedForMerge) "Selected" else "Tap to select",
-                            style = MaterialTheme.typography.labelSmall,
-                        )
-                    }
-                }
-                Text(
-                    AndroidMileTrackTimeFormat.formatTripTimestamp(context, drive.startTimeMillis),
-                    style = MaterialTheme.typography.bodySmall,
-                )
-                Text(drive.startAddress, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.padding(top = 4.dp))
-                Text("→ ${drive.endAddress}", style = MaterialTheme.typography.bodyMedium)
-                if (drive.organization.isNotBlank()) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                modifier = Modifier.fillMaxWidth(),
+            ) {
+                MilesBadge(drive.distanceMiles, useMetric)
+                Spacer(Modifier.weight(1f))
+                if (mergeSelectMode) {
                     Text(
-                        drive.organization,
-                        style = MaterialTheme.typography.labelMedium,
-                        color = MaterialTheme.colorScheme.primary,
+                        if (selectedForMerge) "Selected" else "Tap to select",
+                        style = MaterialTheme.typography.labelSmall,
+                        modifier = Modifier.padding(end = 8.dp),
                     )
                 }
-                if (!mergeSelectMode) {
-                    Row(
-                        modifier = Modifier.padding(top = 8.dp),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    ) {
-                        TextButton(onClick = onPersonal) { Text("Personal") }
-                        TextButton(onClick = onBusiness) { Text("Business") }
-                        TextButton(onClick = onVolunteer) { Text("Volunteer") }
-                    }
+                com.miletrack.app.ui.components.StatusPill(
+                    if (drive.category == DriveCategory.UNCLASSIFIED) "To review" else drive.category.label,
+                    drive.category.color(),
+                )
+            }
+            TripRoute(
+                startLabel = startLabel,
+                endLabel = endLabel,
+                startTime = AndroidMileTrackTimeFormat.formatTripTimestamp(context, drive.startTimeMillis),
+                endTime = android.text.format.DateFormat.getTimeFormat(context).format(java.util.Date(drive.endTimeMillis)),
+                accent = drive.category.color(),
+            )
+            val reviewing = !mergeSelectMode && drive.category == DriveCategory.UNCLASSIFIED
+            var org by androidx.compose.runtime.saveable.rememberSaveable(drive.id, drive.organization) {
+                mutableStateOf(drive.organization)
+            }
+            if (drive.organization.isNotBlank() && !reviewing) {
+                Text(
+                    drive.organization,
+                    style = MaterialTheme.typography.labelMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.padding(top = 8.dp),
+                )
+            }
+            // Quick-pick buttons only for trips still waiting on a category; once a trip has one
+            // they were easy to bump by accident. Change it from the trip detail instead.
+            if (reviewing) {
+                OrganizationField(org, { org = it }, organizations, Modifier.padding(top = 12.dp))
+                com.miletrack.app.ui.components.EvenButtonRow(Modifier.fillMaxWidth().padding(top = 10.dp)) {
+                    QuickCategoryButton(DriveCategory.PERSONAL, { onPersonal(org) })
+                    QuickCategoryButton(DriveCategory.BUSINESS, { onBusiness(org) })
+                    QuickCategoryButton(DriveCategory.VOLUNTEER, { onVolunteer(org) })
+                }
+                TextButton(
+                    onClick = onPassenger,
+                    modifier = Modifier.align(Alignment.CenterHorizontally),
+                ) {
+                    Icon(
+                        Icons.Default.AirlineSeatReclineNormal,
+                        contentDescription = null,
+                        modifier = Modifier.size(18.dp),
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                    androidx.compose.foundation.layout.Spacer(Modifier.width(6.dp))
+                    Text("I was a passenger, remove it", color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
             }
         }
@@ -405,28 +573,189 @@ private fun DriveRow(
     if (mergeSelectMode) {
         cardContent()
     } else {
+        // The card's width and how far it has actually been dragged. A quick sideways flick while
+        // scrolling counts as a "fling" and would dismiss the card from a few pixels of movement,
+        // so a delete only happens once the card has really been dragged most of the way across.
+        var cardWidth by remember { mutableStateOf(0) }
+        var askDelete by remember { mutableStateOf(false) }
+        if (askDelete) {
+            androidx.compose.material3.AlertDialog(
+                onDismissRequest = { askDelete = false },
+                title = { Text("Delete this trip?") },
+                text = { Text("${if (useMetric) "%.1f km".format(drive.distanceMiles * 1.60934) else "%.1f mi".format(drive.distanceMiles)} on ${java.text.SimpleDateFormat("MMM d, h:mm a", java.util.Locale.getDefault()).format(java.util.Date(drive.startTimeMillis))}") },
+                confirmButton = {
+                    androidx.compose.material3.TextButton(onClick = { askDelete = false; onDelete() }) {
+                        Text("Delete", color = MaterialTheme.colorScheme.error)
+                    }
+                },
+                dismissButton = {
+                    androidx.compose.material3.TextButton(onClick = { askDelete = false }) { Text("Cancel") }
+                },
+            )
+        }
+        val stateHolder = remember { arrayOfNulls<androidx.compose.material3.SwipeToDismissBoxState>(1) }
         val state = rememberSwipeToDismissBoxState(
-            confirmValueChange = {
-                if (it == SwipeToDismissBoxValue.EndToStart) {
-                    onDelete()
-                    true
-                } else {
-                    false
+            positionalThreshold = { total -> total * 0.6f },
+            confirmValueChange = { value ->
+                val dragged = stateHolder[0]?.let { runCatching { kotlin.math.abs(it.requireOffset()) }.getOrNull() } ?: 0f
+                if (value == SwipeToDismissBoxValue.EndToStart && cardWidth > 0 && dragged >= cardWidth * 0.5f) {
+                    askDelete = true
                 }
+                // The card always springs back; the trip is only deleted after "Delete" is tapped.
+                false
             },
         )
+        stateHolder[0] = state
         SwipeToDismissBox(
+            modifier = Modifier.onSizeChanged { cardWidth = it.width },
             state = state,
             enableDismissFromStartToEnd = false,
-            backgroundContent = {
-                Text(
-                    "Delete",
-                    color = MaterialTheme.colorScheme.error,
-                    modifier = Modifier.padding(16.dp),
-                )
-            },
+            backgroundContent = { SwipeDeleteBackground(state, cardWidth) },
         ) {
             cardContent()
+        }
+    }
+}
+
+/** Optional organization/client box on a trip waiting for a category, with one-tap suggestions. */
+@Composable
+private fun OrganizationField(
+    value: String,
+    onValue: (String) -> Unit,
+    suggestions: List<String>,
+    modifier: Modifier = Modifier,
+) {
+    Column(modifier) {
+        androidx.compose.material3.OutlinedTextField(
+            value = value,
+            onValueChange = onValue,
+            singleLine = true,
+            label = { Text("Organization or client (optional)") },
+            modifier = Modifier.fillMaxWidth(),
+        )
+        val matches = suggestions
+            .filter { it != value && (value.isBlank() || it.contains(value.trim(), ignoreCase = true)) }
+            .take(6)
+        if (matches.isNotEmpty()) {
+            androidx.compose.foundation.lazy.LazyRow(
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                modifier = Modifier.padding(top = 6.dp),
+            ) {
+                items(matches.size) { i ->
+                    androidx.compose.material3.SuggestionChip(
+                        onClick = { onValue(matches[i]) },
+                        label = { Text(matches[i], maxLines = 1) },
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun QuickCategoryButton(category: DriveCategory, onClick: () -> Unit, modifier: Modifier = Modifier) {
+    androidx.compose.material3.OutlinedButton(
+        onClick = onClick,
+        modifier = modifier,
+        contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 12.dp, vertical = 8.dp),
+        border = androidx.compose.foundation.BorderStroke(1.dp, category.color().copy(alpha = 0.6f)),
+        colors = androidx.compose.material3.ButtonDefaults.outlinedButtonColors(contentColor = category.color()),
+    ) { Text(category.label, maxLines = 1, softWrap = false) }
+}
+
+/** Start and end of a trip on either side of a route line, like a boarding pass. */
+@Composable
+private fun TripRoute(
+    startLabel: String,
+    endLabel: String,
+    startTime: String,
+    endTime: String,
+    accent: androidx.compose.ui.graphics.Color,
+) {
+    val scheme = MaterialTheme.colorScheme
+    Column(Modifier.padding(top = 12.dp)) {
+        Row(Modifier.fillMaxWidth()) {
+            Column(Modifier.weight(1f).padding(end = 8.dp)) {
+                com.miletrack.app.ui.components.SectionLabel("From")
+                Text(startLabel, style = MaterialTheme.typography.titleSmall, maxLines = 2, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
+                Text(startTime, style = MaterialTheme.typography.bodySmall, color = scheme.onSurfaceVariant)
+            }
+            Column(Modifier.weight(1f).padding(start = 8.dp), horizontalAlignment = Alignment.End) {
+                com.miletrack.app.ui.components.SectionLabel("To")
+                Text(
+                    endLabel,
+                    style = MaterialTheme.typography.titleSmall,
+                    maxLines = 2,
+                    overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
+                    textAlign = androidx.compose.ui.text.style.TextAlign.End,
+                )
+                Text(endTime, style = MaterialTheme.typography.bodySmall, color = scheme.onSurfaceVariant)
+            }
+        }
+        val track = scheme.outlineVariant
+        androidx.compose.foundation.Canvas(
+            Modifier
+                .fillMaxWidth()
+                .padding(top = 10.dp)
+                .height(14.dp),
+        ) {
+            val y = size.height / 2
+            val r = size.height / 2.6f
+            drawLine(track, androidx.compose.ui.geometry.Offset(r, y), androidx.compose.ui.geometry.Offset(size.width - r, y), strokeWidth = 4f)
+            drawLine(
+                brush = androidx.compose.ui.graphics.Brush.horizontalGradient(
+                    listOf(accent.copy(alpha = 0.35f), accent),
+                ),
+                start = androidx.compose.ui.geometry.Offset(r, y),
+                end = androidx.compose.ui.geometry.Offset(size.width - r, y),
+                strokeWidth = 6f,
+                cap = androidx.compose.ui.graphics.StrokeCap.Round,
+            )
+            drawCircle(accent.copy(alpha = 0.35f), radius = r, center = androidx.compose.ui.geometry.Offset(r, y))
+            drawCircle(accent, radius = r * 0.55f, center = androidx.compose.ui.geometry.Offset(r, y))
+            drawCircle(accent, radius = r, center = androidx.compose.ui.geometry.Offset(size.width - r, y))
+            drawCircle(androidx.compose.ui.graphics.Color.White, radius = r * 0.4f, center = androidx.compose.ui.geometry.Offset(size.width - r, y))
+        }
+    }
+}
+
+/**
+ * Shown behind a trip card while it is pulled left: a red "Delete" area that turns solid, with
+ * "Release to delete" and a small vibration, once the card is far enough across to delete.
+ */
+@Composable
+private fun SwipeDeleteBackground(state: androidx.compose.material3.SwipeToDismissBoxState, cardWidth: Int) {
+    val dragged = runCatching { kotlin.math.abs(state.requireOffset()) }.getOrDefault(0f)
+    if (dragged < 1f || cardWidth <= 0) return
+    val fraction = (dragged / cardWidth).coerceIn(0f, 1f)
+    val armed = fraction >= 0.5f
+    val haptics = androidx.compose.ui.platform.LocalHapticFeedback.current
+    LaunchedEffect(armed) {
+        if (armed) haptics.performHapticFeedback(androidx.compose.ui.hapticfeedback.HapticFeedbackType.LongPress)
+    }
+    val error = MaterialTheme.colorScheme.error
+    val bg = if (armed) error else error.copy(alpha = 0.18f + 0.5f * (fraction / 0.5f).coerceAtMost(1f) * 0.6f)
+    val fg = if (armed) MaterialTheme.colorScheme.onError else error
+    androidx.compose.foundation.layout.Box(
+        contentAlignment = androidx.compose.ui.Alignment.CenterEnd,
+        modifier = Modifier
+            .fillMaxSize()
+            .clip(androidx.compose.foundation.shape.RoundedCornerShape(22.dp))
+            .background(bg)
+            .padding(horizontal = 24.dp),
+    ) {
+        androidx.compose.foundation.layout.Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
+            androidx.compose.material3.Icon(
+                androidx.compose.material.icons.Icons.Default.Delete,
+                contentDescription = null,
+                tint = fg,
+            )
+            androidx.compose.foundation.layout.Spacer(Modifier.width(8.dp))
+            Text(
+                if (armed) "Let go to delete" else "Delete",
+                color = fg,
+                style = MaterialTheme.typography.titleSmall,
+            )
         }
     }
 }

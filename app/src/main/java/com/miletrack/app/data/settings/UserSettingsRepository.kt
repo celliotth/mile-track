@@ -28,6 +28,12 @@ data class UserSettings(
     val workHoursEnd: LocalTime = LocalTime.of(17, 0),
     val trackingEnabled: Boolean = true,
     val themeMode: ThemeMode = ThemeMode.SYSTEM,
+    /** Which dark map to show in dark mode. */
+    val darkMapLook: com.miletrack.app.map.DarkMapLook = com.miletrack.app.map.DarkMapLook.D,
+    /** Passenger mode: trips detected while it is on are not saved. Not backed up. */
+    val passenger: com.miletrack.app.domain.passenger.PassengerState = com.miletrack.app.domain.passenger.PassengerState.OFF,
+    /** The app's main color, picked in Settings › Appearance. */
+    val accentColor: com.miletrack.app.ui.theme.AccentColor = com.miletrack.app.ui.theme.AccentColor.ORANGE,
     /** Use the IRS business rate in effect on each trip's date instead of [mileageRate]. */
     val useIrsRates: Boolean = true,
     /** Bluetooth MAC addresses of the user's car(s); connecting starts a trip, disconnecting ends it. */
@@ -39,6 +45,8 @@ data class UserSettings(
     /** Road trip merge suggestions the user said "Not now" to, as "previousId-nextId" pairs. */
     val dismissedMergeSuggestions: Set<String> = emptySet(),
     val weeklyReminderEnabled: Boolean = true,
+    /** Colors the user picked per category (ARGB). Missing categories use the default color. */
+    val categoryColors: Map<com.miletrack.app.domain.model.DriveCategory, Long> = emptyMap(),
 )
 
 class UserSettingsRepository(private val context: Context) {
@@ -54,12 +62,21 @@ class UserSettingsRepository(private val context: Context) {
             workHoursEnd = parseTime(prefs[Keys.WORK_HOURS_END], LocalTime.of(17, 0)),
             trackingEnabled = prefs[Keys.TRACKING_ENABLED] ?: true,
             themeMode = parseTheme(prefs[Keys.THEME_MODE]),
+            darkMapLook = com.miletrack.app.map.DarkMapLook.entries.firstOrNull { it.name == prefs[Keys.DARK_MAP_LOOK] }
+                ?: com.miletrack.app.map.DarkMapLook.D,
+            passenger = com.miletrack.app.domain.passenger.PassengerState(
+                fromMillis = prefs[Keys.PASSENGER_FROM] ?: 0L,
+                untilMillis = prefs[Keys.PASSENGER_UNTIL] ?: 0L,
+                oneRide = prefs[Keys.PASSENGER_ONE_RIDE] ?: false,
+            ),
+            accentColor = com.miletrack.app.ui.theme.AccentColor.parse(prefs[Keys.ACCENT_COLOR]),
             useIrsRates = prefs[Keys.USE_IRS_RATES] ?: true,
             carBluetoothAddresses = prefs[Keys.CAR_BT_ADDRESSES] ?: emptySet(),
             joinStopsMinutes = prefs[Keys.JOIN_STOPS_MIN] ?: 10,
             joinRoadTrips = prefs[Keys.JOIN_ROAD_TRIPS] ?: true,
             dismissedMergeSuggestions = prefs[Keys.DISMISSED_MERGES] ?: emptySet(),
             weeklyReminderEnabled = prefs[Keys.WEEKLY_REMINDER] ?: true,
+            categoryColors = parseColors(prefs[Keys.CATEGORY_COLORS]),
         )
     }
 
@@ -75,12 +92,19 @@ class UserSettingsRepository(private val context: Context) {
             prefs[Keys.WORK_HOURS_END] = next.workHoursEnd.format(timeFmt)
             prefs[Keys.TRACKING_ENABLED] = next.trackingEnabled
             prefs[Keys.THEME_MODE] = next.themeMode.name
+            prefs[Keys.DARK_MAP_LOOK] = next.darkMapLook.name
+            prefs[Keys.PASSENGER_FROM] = next.passenger.fromMillis
+            prefs[Keys.PASSENGER_UNTIL] = next.passenger.untilMillis
+            prefs[Keys.PASSENGER_ONE_RIDE] = next.passenger.oneRide
+            prefs[Keys.ACCENT_COLOR] = next.accentColor.name
             prefs[Keys.USE_IRS_RATES] = next.useIrsRates
             prefs[Keys.CAR_BT_ADDRESSES] = next.carBluetoothAddresses
             prefs[Keys.JOIN_STOPS_MIN] = next.joinStopsMinutes
             prefs[Keys.JOIN_ROAD_TRIPS] = next.joinRoadTrips
             prefs[Keys.DISMISSED_MERGES] = next.dismissedMergeSuggestions
             prefs[Keys.WEEKLY_REMINDER] = next.weeklyReminderEnabled
+            prefs[Keys.CATEGORY_COLORS] = next.categoryColors.entries
+                .joinToString(";") { (c, argb) -> "${c.name}=${java.lang.Long.toHexString(argb)}" }
         }
     }
 
@@ -92,6 +116,14 @@ class UserSettingsRepository(private val context: Context) {
     private fun parseTheme(raw: String?): ThemeMode =
         runCatching { ThemeMode.valueOf(raw ?: ThemeMode.SYSTEM.name) }.getOrDefault(ThemeMode.SYSTEM)
 
+    private fun parseColors(raw: String?): Map<com.miletrack.app.domain.model.DriveCategory, Long> =
+        raw.orEmpty().split(';').mapNotNull { part ->
+            val (name, hex) = part.split('=').takeIf { it.size == 2 } ?: return@mapNotNull null
+            val cat = runCatching { com.miletrack.app.domain.model.DriveCategory.valueOf(name) }.getOrNull()
+            val argb = hex.toLongOrNull(16)
+            if (cat != null && argb != null) cat to argb else null
+        }.toMap()
+
     private object Keys {
         val USE_METRIC = booleanPreferencesKey("use_metric")
         val STOP_TIMEOUT_MIN = intPreferencesKey("stop_timeout_min")
@@ -101,11 +133,17 @@ class UserSettingsRepository(private val context: Context) {
         val WORK_HOURS_END = stringPreferencesKey("work_hours_end")
         val TRACKING_ENABLED = booleanPreferencesKey("tracking_enabled")
         val THEME_MODE = stringPreferencesKey("theme_mode")
+        val DARK_MAP_LOOK = stringPreferencesKey("dark_map_look")
+        val PASSENGER_FROM = androidx.datastore.preferences.core.longPreferencesKey("passenger_from")
+        val PASSENGER_UNTIL = androidx.datastore.preferences.core.longPreferencesKey("passenger_until")
+        val PASSENGER_ONE_RIDE = androidx.datastore.preferences.core.booleanPreferencesKey("passenger_one_ride")
+        val ACCENT_COLOR = stringPreferencesKey("accent_color")
         val USE_IRS_RATES = booleanPreferencesKey("use_irs_rates")
         val CAR_BT_ADDRESSES = stringSetPreferencesKey("car_bt_addresses")
         val JOIN_STOPS_MIN = intPreferencesKey("join_stops_min")
         val JOIN_ROAD_TRIPS = booleanPreferencesKey("join_road_trips")
         val DISMISSED_MERGES = stringSetPreferencesKey("dismissed_merge_suggestions")
         val WEEKLY_REMINDER = booleanPreferencesKey("weekly_reminder")
+        val CATEGORY_COLORS = stringPreferencesKey("category_colors")
     }
 }

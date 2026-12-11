@@ -8,17 +8,20 @@ enum class PremiumFeature {
 }
 
 /**
- * MVP ships with premium enabled for sideload testing; flip [forcePremium] later for Play billing.
+ * Which features are on. [isPro] answers "has this phone unlocked MileTrack Pro" (Google Play
+ * purchase today, an unlock code later). [unlockAll] keeps everything on in test builds.
  */
 class EntitlementManager(
-    private val forcePremium: Boolean = true,
+    private val unlockAll: Boolean = true,
+    private val isPro: () -> Boolean = { false },
 ) {
     fun has(feature: PremiumFeature): Boolean = when (feature) {
-        PremiumFeature.CLASSIFICATION_RULES -> forcePremium
-        PremiumFeature.WORK_HOURS_RULE -> forcePremium
-        PremiumFeature.ADVANCED_REPORTS -> forcePremium
-        PremiumFeature.RULE_SUGGESTIONS -> forcePremium
+        PremiumFeature.CLASSIFICATION_RULES,
+        PremiumFeature.WORK_HOURS_RULE,
+        PremiumFeature.ADVANCED_REPORTS,
+        PremiumFeature.RULE_SUGGESTIONS,
+        -> isPremium()
     }
 
-    fun isPremium(): Boolean = forcePremium
+    fun isPremium(): Boolean = unlockAll || isPro()
 }

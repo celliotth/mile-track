@@ -55,4 +55,31 @@ class DashboardAggregatorTest {
         assertEquals(5.0, data.categorySlices.single { it.category == DriveCategory.VOLUNTEER }.miles, 0.001)
         assertEquals(7.0, data.bars.sumOf { it.totalMiles }, 0.001)
     }
+
+    @Test
+    fun monthHasOneBarPerDayInOrder() {
+        val zone = ZoneId.of("UTC")
+        val period = PeriodRangeCalculator.period(SummaryPeriodKind.MONTH, LocalDate.of(2026, 12, 1), zone)
+        val day3 = LocalDate.of(2026, 12, 3).atStartOfDay(zone).toInstant().toEpochMilli() + 3_600_000
+        val data = DashboardAggregator.aggregate(period, listOf(drive(day3, 20.0, DriveCategory.PERSONAL)), emptyList(), 0.67)
+        assertEquals(31, data.bars.size)
+        assertEquals("1", data.bars.first().label)
+        assertEquals("31", data.bars.last().label)
+        assertEquals(20.0, data.bars[2].totalMiles, 0.001)
+    }
+
+    @Test
+    fun topDestinationsUseSavedPlaceNames() {
+        val zone = ZoneId.of("UTC")
+        val period = PeriodRangeCalculator.period(SummaryPeriodKind.MONTH, LocalDate.of(2026, 11, 1), zone)
+        val home = com.miletrack.app.domain.places.PlaceLabelCandidate("Home", 0.01, 0.01, 200.0)
+        val data = DashboardAggregator.aggregate(
+            period,
+            listOf(drive(1000, 2.0, DriveCategory.PERSONAL)),
+            emptyList(),
+            com.miletrack.app.domain.model.MileageRateResolver.fixed(0.67),
+            placeLabels = listOf(home),
+        )
+        assertEquals("Home", data.insights.topDestinations.single().first)
+    }
 }

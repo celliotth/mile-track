@@ -37,6 +37,8 @@ import com.miletrack.app.domain.rules.RuleMatchInput
 import com.miletrack.app.domain.rules.RuleSuggestion
 import com.miletrack.app.domain.rules.RulesEngine
 import com.miletrack.app.domain.rules.WorkHoursConfig
+import com.miletrack.app.domain.split.RoutePoint
+import com.miletrack.app.domain.split.TripSplit
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.first
 import java.time.YearMonth
@@ -256,9 +258,15 @@ class DriveRepository(
 
     suspend fun deleteAllOdometer() = odometerDao.deleteAll()
 
-    suspend fun updateCategory(driveId: Long, category: DriveCategory) {
+    suspend fun updateCategory(driveId: Long, category: DriveCategory, organization: String? = null) {
         val drive = driveDao.getById(driveId) ?: return
-        driveDao.update(drive.copy(category = category, appliedRuleId = null))
+        driveDao.update(
+            drive.copy(
+                category = category,
+                appliedRuleId = null,
+                organization = organization?.trim() ?: drive.organization,
+            ),
+        )
         maybeSuggestRules()
     }
 
@@ -295,6 +303,60 @@ class DriveRepository(
         driveDao.update(merged)
     }
 
+    /**
+     * Splits a recorded trip at route point [index] into two trips: the first ends there and the
+     * second starts there, each keeping its part of the route. Miles divide by route distance.
+     * Returns the new (second) trip's id, or null if the trip can't be split.
+     */
+    suspend fun splitDrive(driveId: Long, index: Int): Long? {
+        val drive = driveDao.getById(driveId) ?: return null
+        val points = drivePointDao.getForDrive(driveId)
+        val route = points.map { RoutePoint(it.latitude, it.longitude, it.timestampMillis) }
+        if (!TripSplit.canSplit(route) || index !in TripSplit.splitRange(route)) return null
+        val plan = TripSplit.preview(route, index, drive.distanceMiles)
+        val at = points[index]
+        val splitAddress = geocoder.resolve(at.latitude, at.longitude)
+        val second = drive.copy(
+            id = 0,
+            startTimeMillis = at.timestampMillis,
+            startLatitude = at.latitude,
+            startLongitude = at.longitude,
+            startAddress = splitAddress,
+            distanceMiles = plan.secondMiles,
+            isManual = true,
+        )
+        val secondId = driveDao.insert(second)
+        // Points after the split move to the new trip; the split point itself belongs to both.
+        drivePointDao.reassignAfter(driveId, secondId, at.timestampMillis)
+        drivePointDao.insertAll(listOf(at.copy(id = 0, driveId = secondId)))
+        driveDao.update(
+            drive.copy(
+                endTimeMillis = at.timestampMillis,
+                endLatitude = at.latitude,
+                endLongitude = at.longitude,
+                endAddress = splitAddress,
+                distanceMiles = plan.firstMiles,
+                isManual = true,
+            ),
+        )
+        return secondId
+    }
+
+    /** A deleted trip and its route, kept so Undo can put it back exactly. */
+    data class DeletedDrive(val drive: DriveEntity, val points: List<DrivePointEntity>)
+
+    suspend fun deleteDriveUndoable(id: Long): DeletedDrive? {
+        val drive = driveDao.getById(id) ?: return null
+        val points = drivePointDao.getForDrive(id)
+        deleteDrive(id)
+        return DeletedDrive(drive, points)
+    }
+
+    suspend fun undoDelete(deleted: DeletedDrive) {
+        driveDao.insert(deleted.drive)
+        if (deleted.points.isNotEmpty()) drivePointDao.insertAll(deleted.points)
+    }
+
     /** Joins several trips into the first one, in order, e.g. the legs of one road trip. */
     suspend fun mergeAll(ids: List<Long>) {
         if (ids.size < 2) return
@@ -306,7 +368,11 @@ class DriveRepository(
     suspend fun roadTripSuggestions(drives: List<DriveEntity>, dismissedPairs: Set<String>): List<List<DriveEntity>> {
         val byId = drives.associateBy { it.id }
         val places = placeDao.getAll().map { it.toPlaceCircle() }
-        return RoadTripPolicy.suggestionGroups(drives.map { it.toTripLeg() }, places, dismissedPairs)
+        // Never offer to re-join trips the user typed in or split apart on purpose.
+        val blocked = drives.sortedBy { it.startTimeMillis }.zipWithNext()
+            .filter { (a, b) -> a.isManual || b.isManual }
+            .map { (a, b) -> RoadTripPolicy.pairKey(a.id, b.id) }
+        return RoadTripPolicy.suggestionGroups(drives.map { it.toTripLeg() }, places, dismissedPairs + blocked)
             .map { group -> group.mapNotNull { byId[it] } }
             .sortedByDescending { group -> group.first().startTimeMillis }
     }
@@ -339,11 +405,21 @@ class DriveRepository(
         return CsvExporter(ZoneId.systemDefault(), rateResolver(), use24HourTime).export(rows).csv
     }
 
+    /** Saved places reduced to what's needed to name a trip's start or end. */
+    suspend fun placeLabels(): List<com.miletrack.app.domain.places.PlaceLabelCandidate> =
+        placeDao.getAll().map {
+            com.miletrack.app.domain.places.PlaceLabelCandidate(it.name, it.latitude, it.longitude, it.radiusMeters)
+        }
+
+    /** Trips in a range, oldest first, for building a report. */
+    suspend fun drivesBetween(fromMillis: Long, toMillis: Long): List<DriveEntity> =
+        driveDao.getBetween(fromMillis, toMillis).sortedBy { it.startTimeMillis }
+
     suspend fun dashboardForPeriod(period: ReportingPeriod, locale: Locale = Locale.getDefault()): DashboardData {
         val drives = driveDao.getBetween(period.fromMillis, period.toMillis)
         val previous = PeriodRangeCalculator.previousPeriod(period, locale)
         val prevDrives = driveDao.getBetween(previous.fromMillis, previous.toMillis)
-        return DashboardAggregator.aggregate(period, drives, prevDrives, rateResolver(), locale)
+        return DashboardAggregator.aggregate(period, drives, prevDrives, rateResolver(), locale, placeLabels())
     }
 
     suspend fun monthSummary(month: YearMonth): MonthSummary {
@@ -414,12 +490,115 @@ class DriveRepository(
         )
     }
 
+    /**
+     * Adds a rule the user made by hand: trips that start or end at [placeId] get [category].
+     * With [applyToPastTrips], unclassified trips already recorded there are classified too.
+     * Returns how many past trips it classified.
+     */
+    suspend fun addRule(
+        placeId: Long,
+        anchor: RuleAnchor,
+        category: DriveCategory,
+        applyToPastTrips: Boolean,
+    ): Int {
+        val place = placeDao.getAll().firstOrNull { it.id == placeId }?.toNamed() ?: return 0
+        val all = ruleDao.getAll()
+        val existing = all.firstOrNull { it.placeId == placeId && it.anchor == anchor }
+        // A "to or from" rule covers the place's separate start/end rules, so it replaces them.
+        if (anchor == RuleAnchor.EITHER) {
+            all.filter { it.placeId == placeId && it.anchor != RuleAnchor.EITHER }.forEach { ruleDao.delete(it) }
+        }
+        val entity = RuleEntity(
+            id = existing?.id ?: 0,
+            placeId = placeId,
+            anchor = anchor,
+            category = category,
+            radiusMeters = place.radiusMeters,
+            enabled = true,
+            suggested = false,
+        )
+        val ruleId = ruleDao.insert(entity)
+        if (!applyToPastTrips) return 0
+        val rule = ClassificationRule(
+            id = ruleId,
+            placeId = placeId,
+            placeName = place.name,
+            anchor = anchor,
+            category = category,
+            radiusMeters = place.radiusMeters,
+            enabled = true,
+            suggested = false,
+        )
+        val unclassified = driveDao.getBetween(0, Long.MAX_VALUE)
+            .filter { it.category == DriveCategory.UNCLASSIFIED }
+        val byId = unclassified.associateBy { it.id }
+        val ids = rulesEngine.drivesMatchingRule(
+            rule,
+            place,
+            unclassified.map {
+                it.id to RuleMatchInput(
+                    it.startLatitude,
+                    it.startLongitude,
+                    it.endLatitude,
+                    it.endLongitude,
+                    it.startTimeMillis,
+                    it.endTimeMillis,
+                )
+            },
+        )
+        ids.forEach { id ->
+            byId[id]?.let { driveDao.update(it.copy(category = category, appliedRuleId = ruleId)) }
+        }
+        return ids.size
+    }
+
+    /**
+     * Turns a place's matching "start at" + "end at" rules (same category) into one
+     * "to or from" rule. Trips those rules classified point at the new rule. Returns how many merged.
+     */
+    suspend fun mergeStartEndRules(): Int {
+        val rules = ruleDao.getAll()
+        val merges = com.miletrack.app.domain.rules.RuleMerge.plan(
+            rules.map {
+                com.miletrack.app.domain.rules.RuleMerge.Item(it.id, it.placeId, it.anchor, it.category, it.enabled, it.suggested)
+            },
+        )
+        if (merges.isEmpty()) return 0
+        val byId = rules.associateBy { it.id }
+        val drives = driveDao.getBetween(0, Long.MAX_VALUE)
+        for (m in merges) {
+            val newId = ruleDao.insert(
+                RuleEntity(
+                    placeId = m.placeId,
+                    anchor = RuleAnchor.EITHER,
+                    category = m.category,
+                    radiusMeters = m.replaces.maxOf { byId.getValue(it).radiusMeters },
+                    enabled = m.enabled,
+                    suggested = m.suggested,
+                ),
+            )
+            drives.filter { it.appliedRuleId in m.replaces }
+                .forEach { driveDao.update(it.copy(appliedRuleId = newId)) }
+            m.replaces.forEach { id -> byId[id]?.let { ruleDao.delete(it) } }
+        }
+        return merges.size
+    }
+
+    suspend fun setRuleEnabled(rule: RuleEntity, enabled: Boolean) {
+        ruleDao.update(rule.copy(enabled = enabled, suggested = false))
+    }
+
+    suspend fun deleteRule(rule: RuleEntity) {
+        ruleDao.delete(rule)
+    }
+
     private suspend fun maybeSuggestRules() {
         val suggestions = pendingRuleSuggestions()
         val existing = ruleDao.getAll()
         for (s in suggestions) {
             val duplicate = existing.any {
-                it.placeId == s.place.id && it.anchor == s.anchor && it.category == s.category
+                // Any rule already about this place and category covers the suggestion.
+                it.placeId == s.place.id && it.category == s.category
             }
             if (!duplicate) {
                 ruleDao.insert(

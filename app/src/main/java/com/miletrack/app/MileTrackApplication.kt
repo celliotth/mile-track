@@ -22,7 +22,7 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 
-class MileTrackApplication : Application() {
+open class MileTrackApplication : Application() {
     private val appScope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
 
     val database by lazy { MileTrackDatabase.get(this) }
@@ -40,6 +40,13 @@ class MileTrackApplication : Application() {
         )
     }
     val addressSearchService by lazy { AddressSearchService(this) }
+    val proStore by lazy { com.miletrack.app.billing.ProStore(this) }
+    val entitlements by lazy {
+        com.miletrack.app.domain.entitlements.EntitlementManager(
+            unlockAll = com.miletrack.app.billing.ProStore.allUnlockedForTesting,
+            isPro = { proStore.isOwned() },
+        )
+    }
     val repository by lazy {
         DriveRepository(
             database.driveDao(),
@@ -49,8 +56,11 @@ class MileTrackApplication : Application() {
             settingsRepository,
             database.drivePointDao(),
             database.odometerDao(),
+            entitlements = entitlements,
         )
     }
+    val safetyCopies by lazy { com.miletrack.app.data.backup.SafetyCopies(this, backupManager) }
+
     val backupManager by lazy {
         BackupManager(
             this,
@@ -66,12 +76,11 @@ class MileTrackApplication : Application() {
 
     override fun onCreate() {
         super.onCreate()
-        org.osmdroid.config.Configuration.getInstance().userAgentValue =
-            "MileTrack/${BuildConfig.VERSION_NAME} (com.miletrack.app; on-device mileage tracker)"
-        org.osmdroid.config.Configuration.getInstance().load(
-            this,
-            getSharedPreferences("osmdroid", MODE_PRIVATE),
-        )
+        startBackgroundWork()
+    }
+
+    /** Notification channels and scheduled workers. Screenshot tests skip this (no WorkManager there). */
+    protected open fun startBackgroundWork() {
         TrackingNotificationHelper.ensureChannels(this)
         PermissionHealthAlert.ensureChannel(this)
         PermissionHealthWorker.schedule(this)
@@ -80,5 +89,7 @@ class MileTrackApplication : Application() {
         appScope.launch {
             AutoBackupWorker.reschedule(this@MileTrackApplication)
         }
+        appScope.launch { safetyCopies.takeIfDue() }
+        proStore.connect()
     }
 }

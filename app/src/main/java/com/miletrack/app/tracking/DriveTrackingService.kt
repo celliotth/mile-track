@@ -26,12 +26,6 @@ import com.google.android.gms.location.ActivityRecognition
 import com.google.android.gms.location.ActivityTransition
 import com.google.android.gms.location.ActivityTransitionRequest
 import com.google.android.gms.location.DetectedActivity
-import com.google.android.gms.location.FusedLocationProviderClient
-import com.google.android.gms.location.LocationCallback
-import com.google.android.gms.location.LocationRequest
-import com.google.android.gms.location.LocationResult
-import com.google.android.gms.location.LocationServices
-import com.google.android.gms.location.Priority
 import com.miletrack.app.MileTrackApplication
 import com.miletrack.app.domain.detection.CompletedDrive
 import com.miletrack.app.domain.detection.DetectionPhase
@@ -48,11 +42,14 @@ import kotlinx.coroutines.launch
 
 class DriveTrackingService : Service() {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
-    private lateinit var fusedClient: FusedLocationProviderClient
+    private lateinit var locationFeed: com.miletrack.app.location.LocationFeed
     private lateinit var detectionEngine: DriveDetectionEngine
     private lateinit var detectionLog: DetectionLogRepository
     private var updatesActive = false
     private var useMetric = false
+
+    @Volatile
+    private var passengerOn = false
     private var lastForegroundUpdateMillis = 0L
     private var lastKnownSample: GpsSample? = null
     private lateinit var activeStore: ActiveDriveStore
@@ -122,13 +119,6 @@ class DriveTrackingService : Service() {
         armSignificantMotion()
     }
 
-    private val locationCallback = object : LocationCallback() {
-        override fun onLocationResult(result: LocationResult) {
-            for (location in result.locations) {
-                handleLocation(location)
-            }
-        }
-    }
 
     private fun handleLocation(location: Location) {
         // A cached fix from getCurrentLocation can be older than one already processed.
@@ -193,7 +183,7 @@ class DriveTrackingService : Service() {
     override fun onCreate() {
         super.onCreate()
         serviceRunning.set(true)
-        fusedClient = LocationServices.getFusedLocationProviderClient(this)
+        locationFeed = com.miletrack.app.location.LocationFeed(this) { handleLocation(it) }
         detectionEngine = DriveDetectionEngine()
         detectionLog = DetectionLogRepository(this)
         activeStore = ActiveDriveStore(this)
@@ -215,6 +205,11 @@ class DriveTrackingService : Service() {
                 detectionEngine.stopTimeoutMillis = settings.stopTimeoutMinutes * 60_000L
                 useMetric = settings.useMetric
                 carAddresses = settings.carBluetoothAddresses
+                val on = settings.passenger.isOn(System.currentTimeMillis())
+                if (on != passengerOn) {
+                    passengerOn = on
+                    mainHandler.post { if (detectionEngine.phase != DetectionPhase.IDLE) maybeRefreshForegroundNotification(force = true) }
+                }
             }
         }
         mainHandler.postDelayed(tick, FIRST_TICK_MILLIS)
@@ -262,7 +257,7 @@ class DriveTrackingService : Service() {
             significantMotionSensor?.let { sensorManager?.cancelTriggerSensor(motionListener, it) }
             motionArmed = false
         }
-        fusedClient.removeLocationUpdates(locationCallback)
+        locationFeed.stop()
         updatesActive = false
         serviceRunning.set(false)
         super.onDestroy()
@@ -294,6 +289,7 @@ class DriveTrackingService : Service() {
                 useMetric,
                 start,
                 elapsed,
+                passenger = passengerOn,
             )
         }
 
@@ -305,6 +301,11 @@ class DriveTrackingService : Service() {
     }
 
     private fun registerActivityTransitions() {
+        if (!com.miletrack.app.location.DeviceLocation.hasPlayServices(this)) {
+            // No Google Play services (e.g. GrapheneOS): trips are found by motion sensor, GPS and car Bluetooth.
+            scope.launch { detectionLog.append("No Google Play services: using ${locationFeed.sourceName} and the motion sensor") }
+            return
+        }
         if (ContextCompat.checkSelfPermission(this, Manifest.permission.ACTIVITY_RECOGNITION)
             != PackageManager.PERMISSION_GRANTED
         ) {
@@ -338,25 +339,16 @@ class DriveTrackingService : Service() {
         ) {
             return
         }
-        if (updatesActive) {
-            fusedClient.removeLocationUpdates(locationCallback)
-        }
+        if (updatesActive) locationFeed.stop()
         val drivingLikely = carConnected ||
             vehicleHintKnown.get() && vehicleInVehicle.get() ||
             detectionEngine.phase != DetectionPhase.IDLE ||
             System.currentTimeMillis() < probeUntilMillis
-        val request = if (drivingLikely) {
-            LocationRequest.Builder(Priority.PRIORITY_HIGH_ACCURACY, 5_000L)
-                .setMinUpdateIntervalMillis(3_000L)
-                .setMinUpdateDistanceMeters(10f)
-                .build()
+        if (drivingLikely) {
+            locationFeed.start(intervalMs = 5_000L, minIntervalMs = 3_000L, minDistanceM = 10f)
         } else {
-            LocationRequest.Builder(Priority.PRIORITY_HIGH_ACCURACY, 20_000L)
-                .setMinUpdateIntervalMillis(10_000L)
-                .setMinUpdateDistanceMeters(15f)
-                .build()
+            locationFeed.start(intervalMs = 20_000L, minIntervalMs = 10_000L, minDistanceM = 15f)
         }
-        fusedClient.requestLocationUpdates(request, locationCallback, Looper.getMainLooper())
         updatesActive = true
     }
 
@@ -393,8 +385,7 @@ class DriveTrackingService : Service() {
         ) {
             return
         }
-        fusedClient.getCurrentLocation(Priority.PRIORITY_HIGH_ACCURACY, null)
-            .addOnSuccessListener { location -> location?.let { handleLocation(it) } }
+        locationFeed.freshFix()
     }
 
     private fun onCarConnected() {
@@ -467,6 +458,15 @@ class DriveTrackingService : Service() {
         val app = application as MileTrackApplication
         val settings = app.settingsRepository.settings.first()
         useMetric = settings.useMetric
+        if (settings.passenger.shouldDiscard(completed.startTimeMillis, completed.endTimeMillis)) {
+            // Riding as a passenger: this trip isn't the user's mileage, so it isn't saved.
+            if (settings.passenger.oneRide) {
+                app.settingsRepository.update { it.copy(passenger = com.miletrack.app.domain.passenger.PassengerState.OFF) }
+            }
+            detectionLog.append("Passenger mode: trip not saved (${"%.2f".format(completed.distanceMiles)} mi)")
+            mainHandler.post { onPhaseChanged() }
+            return
+        }
         val saved = app.repository.saveCompletedDrive(completed)
         if (saved.joinedPrevious) {
             detectionLog.append("Joined onto previous trip after a short stop (now ${"%.2f".format(saved.distanceMiles)} mi)")
@@ -476,7 +476,8 @@ class DriveTrackingService : Service() {
             TrackingNotificationHelper.dismissDriveComplete(this, saved.id)
         } else {
             // Same drive id → replaces the earlier prompt with the combined distance.
-            TrackingNotificationHelper.showDriveComplete(this, saved.id, saved.distanceMiles, settings.useMetric)
+            // A trip a rule already sorted gets a "saved as …" note instead of the classify buttons.
+            TrackingNotificationHelper.showDriveComplete(this, saved.id, saved.distanceMiles, settings.useMetric, saved.category)
         }
         mainHandler.post { onPhaseChanged() }
     }

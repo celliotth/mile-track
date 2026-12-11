@@ -49,12 +49,30 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.PathEffect
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.material.icons.filled.DirectionsCar
+import androidx.compose.material.icons.filled.EmojiEvents
+import androidx.compose.material.icons.filled.Flag
+import androidx.compose.material.icons.filled.Route
+import com.miletrack.app.ui.components.GlassCard
+import com.miletrack.app.ui.components.IconBadge
+import com.miletrack.app.ui.components.MileHeader
+import com.miletrack.app.ui.components.SectionLabel
+import com.miletrack.app.ui.components.StatusPill
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.text.rememberTextMeasurer
+import androidx.compose.ui.text.drawText
 import androidx.core.content.FileProvider
 import com.miletrack.app.domain.model.DriveCategory
 import com.miletrack.app.domain.reporting.DashboardData
@@ -74,6 +92,17 @@ import java.time.ZoneId
 import java.util.Locale
 import kotlin.math.min
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+import android.widget.Toast
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.runtime.saveable.rememberSaveable
+import com.miletrack.app.data.export.ReportExporter
+import com.miletrack.app.domain.export.ReportDetail
+import com.miletrack.app.domain.export.ReportFormat
+import com.miletrack.app.ui.components.ExportReportDialog
+import com.miletrack.app.ui.time.AndroidMileTrackTimeFormat
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -103,195 +132,539 @@ fun SummaryDashboardScreen(
         anchor = PeriodRangeCalculator.shiftAnchor(kind, anchor, delta)
     }
 
+    val units = Units(settings.useMetric)
+
+    val exporter = remember(container) { ReportExporter(container.repository) }
+    val pdfAccent = com.miletrack.app.ui.theme.LocalAccent.current.light.toArgb()
+    var showExport by remember { mutableStateOf(false) }
+    val isPro = com.miletrack.app.ui.settings.rememberIsPro()
+    var exportFormat by rememberSaveable { mutableStateOf(ReportFormat.PDF) }
+    var exportDetail by rememberSaveable { mutableStateOf(ReportDetail.FULL) }
+    var exportBusy by remember { mutableStateOf(false) }
+    var exportCategories by remember { mutableStateOf(DriveCategory.entries.toSet()) }
+    var exportOrg by remember { mutableStateOf<String?>(null) }
+    var organizations by remember { mutableStateOf(emptyList<String>()) }
+    LaunchedEffect(showExport) { if (showExport) organizations = exporter.organizations() }
+    var pendingSave by remember { mutableStateOf<ByteArray?>(null) }
+
+    suspend fun buildReport() = exporter.build(
+        periodLabel = period.label,
+        fromMillis = period.fromMillis,
+        toMillisExclusive = period.toMillis,
+        use24HourTime = AndroidMileTrackTimeFormat.is24Hour(context),
+        zone = zone,
+        filter = com.miletrack.app.domain.export.ReportFilter(exportCategories, exportOrg),
+    )
+
+    fun onSaveResult(uri: android.net.Uri?) {
+        val bytes = pendingSave
+        pendingSave = null
+        if (uri == null || bytes == null) return
+        scope.launch {
+            val ok = withContext(Dispatchers.IO) {
+                runCatching {
+                    context.contentResolver.openOutputStream(uri)?.use { it.write(bytes) } != null
+                }.getOrDefault(false)
+            }
+            Toast.makeText(context, if (ok) "Report saved" else "Couldn't save the report", Toast.LENGTH_SHORT).show()
+            if (ok) showExport = false
+        }
+    }
+    val savePdf = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/pdf")) { onSaveResult(it) }
+    val saveCsv = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("text/csv")) { onSaveResult(it) }
+
     Scaffold(
         contentWindowInsets = WindowInsets(0, 0, 0, 0),
-        topBar = { TopAppBar(title = { Text("Dashboard") }) },
+        containerColor = MaterialTheme.colorScheme.background,
+        topBar = { MileHeader(title = "Summary", subtitle = "Your mileage at a glance") },
     ) { padding ->
         val data = dashboard
         LazyColumn(
             modifier = Modifier
                 .fillMaxSize()
                 .padding(padding),
-            contentPadding = PaddingValues(16.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp),
+            contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 4.dp, bottom = 24.dp),
+            verticalArrangement = Arrangement.spacedBy(14.dp),
         ) {
-            item {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                ) {
-                    SummaryPeriodKind.entries.forEach { option ->
-                        FilterChip(
-                            selected = kind == option,
-                            onClick = { kind = option },
-                            label = { Text(option.name.lowercase().replaceFirstChar { it.titlecase() }) },
-                        )
-                    }
-                }
-            }
+            item { PeriodTabs(kind) { kind = it } }
             item {
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
                     modifier = Modifier.fillMaxWidth(),
                 ) {
-                    IconButton(onClick = { shift(-1) }) {
-                        Icon(Icons.AutoMirrored.Filled.KeyboardArrowLeft, contentDescription = "Previous")
-                    }
+                    RoundIconButton(Icons.AutoMirrored.Filled.KeyboardArrowLeft, "Previous") { shift(-1) }
                     Text(
                         period.label,
                         style = MaterialTheme.typography.titleLarge,
-                        fontWeight = FontWeight.SemiBold,
+                        textAlign = TextAlign.Center,
                         modifier = Modifier.weight(1f),
                     )
-                    IconButton(onClick = { shift(1) }) {
-                        Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, contentDescription = "Next")
-                    }
+                    RoundIconButton(Icons.AutoMirrored.Filled.KeyboardArrowRight, "Next") { shift(1) }
                 }
             }
             if (data == null) {
-                item { Text("Loading…") }
+                item { Text("Loading…", color = MaterialTheme.colorScheme.onSurfaceVariant) }
             } else if (data.totals.driveCount == 0) {
                 item {
-                    Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant)) {
+                    GlassCard {
+                        Text("No drives in ${period.label}", style = MaterialTheme.typography.titleMedium)
                         Text(
-                            "No drives yet in ${period.label}.",
-                            modifier = Modifier.padding(16.dp),
-                            style = MaterialTheme.typography.bodyLarge,
+                            "Trips you take will show up here with charts and totals.",
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
                     }
                 }
             } else {
-                item { KpiGrid(data, settings.useMetric, onUnclassified = {
-                    DriveListFilterState.pendingCategory = DriveCategory.UNCLASSIFIED
-                    onOpenUnclassifiedDrives()
-                }) }
-                item { MilesBarChart(data, settings.useMetric) }
-                item { CategoryDonut(data, settings.useMetric) }
-                item { InsightsCard(data, settings.useMetric) }
+                item { HeroCard(data, units) }
+                item { TrendCard(data, units, period) }
+                item { BreakdownCard(data, units) }
+                item {
+                    StatTiles(data, units, onUnclassified = {
+                        DriveListFilterState.pendingCategory = DriveCategory.UNCLASSIFIED
+                        onOpenUnclassifiedDrives()
+                    })
+                }
+                if (data.insights.topDestinations.isNotEmpty()) {
+                    item { DestinationsCard(data, units) }
+                }
             }
-            item {
+            if (!isPro) {
+                item {
+                    com.miletrack.app.ui.settings.ProUpsellCard(
+                        "Full reports turn any month or year into a PDF or spreadsheet you can send or print.",
+                    )
+                }
+            }
+            if (isPro) item {
                 Button(
-                    onClick = {
-                        scope.launch {
-                            val csv = container.repository.exportCsv(period.fromMillis, period.toMillis)
-                            when (kind) {
-                                SummaryPeriodKind.MONTH -> {
-                                    val ym = YearMonth.from(period.anchor)
-                                    container.backupManager.saveMonthlySummaryCsv(ym)
-                                    val file = File(context.cacheDir, "miletrack-${ym}.csv")
-                                    file.writeText(csv)
-                                    shareFile(context, file, "Export CSV")
-                                }
-                                SummaryPeriodKind.YEAR -> {
-                                    val y = Year.from(period.anchor)
-                                    container.backupManager.saveYearlySummaryCsv(y)
-                                    val file = File(context.cacheDir, "miletrack-${y}.csv")
-                                    file.writeText(csv)
-                                    shareFile(context, file, "Export CSV")
-                                }
-                                else -> {
-                                    val file = File(context.cacheDir, "miletrack-export.csv")
-                                    file.writeText(csv)
-                                    shareFile(context, file, "Export CSV")
-                                }
-                            }
-                        }
-                    },
-                    modifier = Modifier.fillMaxWidth(),
+                    onClick = { showExport = true },
+                    modifier = Modifier.fillMaxWidth().height(52.dp),
+                    shape = RoundedCornerShape(18.dp),
                 ) {
-                    Text("Export CSV")
+                    Text("Export report")
+                }
+            }
+        }
+    }
+
+    if (showExport) {
+        ExportReportDialog(
+            periodLabel = period.label,
+            format = exportFormat,
+            detail = exportDetail,
+            busy = exportBusy,
+            categories = exportCategories,
+            onCategories = { exportCategories = it },
+            organizations = organizations,
+            organization = exportOrg,
+            onOrganization = { exportOrg = it },
+            onFormat = { exportFormat = it },
+            onDetail = { exportDetail = it },
+            onSave = {
+                scope.launch {
+                    exportBusy = true
+                    runCatching {
+                        val report = buildReport()
+                        pendingSave = exporter.bytes(report, exportFormat, exportDetail, { com.miletrack.app.ui.theme.CategoryPalette.argbFor(it) }, pdfAccent)
+                        val name = report.fileName(exportFormat, exportDetail)
+                        when (exportFormat) {
+                            ReportFormat.PDF -> savePdf.launch(name)
+                            ReportFormat.CSV -> saveCsv.launch(name)
+                        }
+                    }.onFailure {
+                        Toast.makeText(context, "Couldn't make the report: ${it.message}", Toast.LENGTH_LONG).show()
+                    }
+                    exportBusy = false
+                }
+            },
+            onShare = {
+                scope.launch {
+                    exportBusy = true
+                    runCatching {
+                        val report = buildReport()
+                        val bytes = exporter.bytes(report, exportFormat, exportDetail, { com.miletrack.app.ui.theme.CategoryPalette.argbFor(it) }, pdfAccent)
+                        val dir = File(context.cacheDir, "reports").apply { mkdirs() }
+                        val file = File(dir, report.fileName(exportFormat, exportDetail))
+                        withContext(Dispatchers.IO) { file.writeBytes(bytes) }
+                        shareFile(context, file, exportFormat.mimeType, "Share report")
+                        showExport = false
+                    }.onFailure {
+                        Toast.makeText(context, "Couldn't make the report: ${it.message}", Toast.LENGTH_LONG).show()
+                    }
+                    exportBusy = false
+                }
+            },
+            onDismiss = { showExport = false },
+        )
+    }
+}
+
+private class Units(val metric: Boolean) {
+    val unit = if (metric) "km" else "mi"
+    private val factor = if (metric) 1.60934 else 1.0
+    fun value(miles: Double) = miles * factor
+    fun fmt(miles: Double, decimals: Int = 1) = "%.${decimals}f %s".format(miles * factor, unit)
+}
+
+@Composable
+private fun RoundIconButton(icon: androidx.compose.ui.graphics.vector.ImageVector, label: String, onClick: () -> Unit) {
+    Box(
+        modifier = Modifier
+            .size(40.dp)
+            .clip(CircleShape)
+            .background(MaterialTheme.colorScheme.surface)
+            .clickable(onClick = onClick),
+        contentAlignment = Alignment.Center,
+    ) {
+        Icon(icon, contentDescription = label, tint = MaterialTheme.colorScheme.onSurface)
+    }
+}
+
+/** Segmented control for Day / Week / Month / Quarter / Year. */
+@Composable
+private fun PeriodTabs(selected: SummaryPeriodKind, onSelect: (SummaryPeriodKind) -> Unit) {
+    val scheme = MaterialTheme.colorScheme
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(18.dp))
+            .background(scheme.surface)
+            .padding(4.dp),
+    ) {
+        SummaryPeriodKind.entries.forEach { option ->
+            val on = option == selected
+            Box(
+                modifier = Modifier
+                    .weight(1f)
+                    .clip(RoundedCornerShape(14.dp))
+                    .background(if (on) scheme.primary else Color.Transparent)
+                    .clickable { onSelect(option) }
+                    .padding(vertical = 9.dp),
+                contentAlignment = Alignment.Center,
+            ) {
+                com.miletrack.app.ui.components.FitText(
+                    option.name.lowercase().replaceFirstChar { it.titlecase() },
+                    style = MaterialTheme.typography.labelLarge,
+                    color = if (on) scheme.onPrimary else scheme.onSurfaceVariant,
+                )
+            }
+        }
+    }
+}
+
+/** Big total with a trend pill, like a balance card. */
+@Composable
+private fun HeroCard(data: DashboardData, units: Units) {
+    val t = data.totals
+    val delta = data.comparison?.totalMilesDeltaPercent
+    GlassCard {
+        SectionLabel("Total distance")
+        Row(verticalAlignment = Alignment.Bottom, modifier = Modifier.padding(top = 4.dp)) {
+            Text(
+                "%.1f".format(units.value(t.totalMiles)),
+                style = MaterialTheme.typography.displaySmall,
+                fontWeight = FontWeight.Bold,
+            )
+            Text(
+                " ${units.unit}",
+                style = MaterialTheme.typography.titleLarge,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.padding(bottom = 6.dp),
+            )
+            Spacer(Modifier.weight(1f))
+            if (delta != null) {
+                val up = delta >= 0
+                StatusPill(
+                    (if (up) "▲ " else "▼ ") + "%.0f%% vs last".format(kotlin.math.abs(delta)),
+                    if (up) Color(0xFF2FB36B) else Color(0xFFE5484D),
+                    modifier = Modifier.padding(bottom = 10.dp),
+                )
+            }
+        }
+        Text(
+            "${t.driveCount} trips  ·  $%.2f business deduction".format(t.deductionEstimate) +
+                if (t.volunteerDeductionEstimate > 0) "  ·  $%.2f charitable".format(t.volunteerDeductionEstimate) else "",
+            style = MaterialTheme.typography.bodyMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+    }
+}
+
+/** What one bar means for each period, so the chart explains itself. */
+private fun chartWording(period: ReportingPeriod): Triple<String, String, String> {
+    val monthName = period.anchor.month.getDisplayName(java.time.format.TextStyle.FULL, Locale.getDefault())
+    return when (period.kind) {
+        SummaryPeriodKind.DAY -> Triple("Miles by hour", "Each bar is one hour of the day.", "Time of day")
+        SummaryPeriodKind.WEEK -> Triple("Miles per day", "Each bar is one day of this week.", "Day of the week")
+        SummaryPeriodKind.MONTH -> Triple("Miles per day", "Each bar is one day in $monthName.", "Day of $monthName")
+        SummaryPeriodKind.QUARTER -> Triple("Miles per month", "Each bar is one month of this quarter.", "Month")
+        SummaryPeriodKind.YEAR -> Triple("Miles per month", "Each bar is one month of ${period.anchor.year}.", "Month")
+    }
+}
+
+/** Which bars get an x-axis label, so labels never crowd each other. */
+private fun labelIndices(kind: SummaryPeriodKind, count: Int): Set<Int> = when {
+    count <= 12 -> (0 until count).toSet()
+    kind == SummaryPeriodKind.DAY -> setOf(0, 6, 12, 18, 23).filter { it < count }.toSet()
+    else -> ((0 until count step 7).toSet() + (count - 1)).let { set ->
+        // Drop a label that would sit right next to the last one.
+        if ((count - 1) - ((count - 2) / 7 * 7) < 4) set - ((count - 2) / 7 * 7) else set
+    }
+}
+
+/** Stacked bars of distance per day or month, colored by category, with labeled axes. */
+@Composable
+private fun TrendCard(data: DashboardData, units: Units, period: ReportingPeriod) {
+    val bars = data.bars
+    val (title, caption, xTitle) = chartWording(period)
+    GlassCard {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text(title, style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f))
+            val best = bars.maxByOrNull { it.totalMiles }
+            if (best != null && best.totalMiles > 0) {
+                Text(
+                    "Busiest " + units.fmt(best.totalMiles),
+                    style = MaterialTheme.typography.labelMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+        }
+        Text(
+            "$caption Colors show the category.",
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.padding(top = 2.dp),
+        )
+        if (bars.isEmpty() || bars.all { it.totalMiles <= 0.0 }) {
+            Text(
+                "No miles yet.",
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.padding(vertical = 16.dp),
+            )
+            return@GlassCard
+        }
+        val maxRaw = bars.maxOf { units.value(it.totalMiles) }
+        val top = niceCeiling(maxRaw)
+        val grid = MaterialTheme.colorScheme.outlineVariant
+        val track = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f)
+        val labelColor = MaterialTheme.colorScheme.onSurfaceVariant
+        val labelStyle = MaterialTheme.typography.labelSmall.copy(color = labelColor)
+        val measurer = rememberTextMeasurer()
+        val shown = labelIndices(period.kind, bars.size)
+        Row(Modifier.padding(top = 14.dp)) {
+            // Y axis: miles (or km) with the unit spelled out on the top tick.
+            Column(
+                verticalArrangement = Arrangement.SpaceBetween,
+                horizontalAlignment = Alignment.End,
+                modifier = Modifier.height(170.dp).padding(end = 6.dp),
+            ) {
+                Text("%.0f %s".format(top, units.unit), style = MaterialTheme.typography.labelSmall, color = labelColor)
+                Text(if (top >= 4) "%.0f".format(top / 2) else "%.1f".format(top / 2), style = MaterialTheme.typography.labelSmall, color = labelColor)
+                Text("0", style = MaterialTheme.typography.labelSmall, color = labelColor)
+            }
+            Canvas(
+                Modifier
+                    .weight(1f)
+                    .height(192.dp),
+            ) {
+                val chartH = 170.dp.toPx()
+                val w = size.width
+                val dash = PathEffect.dashPathEffect(floatArrayOf(8f, 8f))
+                // Gridlines line up with the tick labels (labels are centered on their row).
+                val tickPad = 7.dp.toPx()
+                val yTop = tickPad
+                val yBottom = chartH - tickPad
+                val plotH = yBottom - yTop
+                listOf(yTop, yTop + plotH / 2).forEach { y ->
+                    drawLine(grid, Offset(0f, y), Offset(w, y), strokeWidth = 2f, pathEffect = dash)
+                }
+                val slot = w / bars.size
+                val barW = (slot * 0.62f).coerceAtMost(28.dp.toPx())
+                val radius = (barW / 2).coerceAtMost(6.dp.toPx())
+                bars.forEachIndexed { i, bar ->
+                    val cx = slot * i + slot / 2
+                    val left = cx - barW / 2
+                    // Faint full-height track so empty days still read as days.
+                    drawRoundRect(
+                        track,
+                        topLeft = Offset(left, yTop),
+                        size = Size(barW, plotH),
+                        cornerRadius = androidx.compose.ui.geometry.CornerRadius(radius, radius),
+                    )
+                    var y = yBottom
+                    val parts = CategoryDisplayOrder.map { c -> c to units.value(bar.milesFor(c)) }.filter { it.second > 0 }
+                    parts.forEachIndexed { pi, (c, v) ->
+                        val h = (v / top * plotH).toFloat()
+                        val isTop = pi == parts.lastIndex
+                        val path = Path().apply {
+                            val r = if (isTop) radius.coerceAtMost(h) else 0f
+                            addRoundRect(
+                                androidx.compose.ui.geometry.RoundRect(
+                                    left = left, top = y - h, right = left + barW, bottom = y,
+                                    topLeftCornerRadius = androidx.compose.ui.geometry.CornerRadius(r, r),
+                                    topRightCornerRadius = androidx.compose.ui.geometry.CornerRadius(r, r),
+                                ),
+                            )
+                        }
+                        drawPath(path, Brush.verticalGradient(listOf(c.color(), c.color().copy(alpha = 0.75f)), startY = y - h, endY = y))
+                        y -= h
+                    }
+                }
+                drawLine(grid, Offset(0f, yBottom), Offset(w, yBottom), strokeWidth = 2f)
+                // X labels centered under their bars.
+                bars.forEachIndexed { i, bar ->
+                    if (i !in shown) return@forEachIndexed
+                    val layout = measurer.measure(bar.label, labelStyle)
+                    val cx = slot * i + slot / 2
+                    val x = (cx - layout.size.width / 2f).coerceIn(0f, w - layout.size.width)
+                    drawText(layout, topLeft = Offset(x, chartH + 2.dp.toPx()))
+                }
+            }
+        }
+        Text(
+            xTitle,
+            style = MaterialTheme.typography.labelMedium,
+            color = labelColor,
+            textAlign = TextAlign.Center,
+            modifier = Modifier.fillMaxWidth().padding(top = 2.dp),
+        )
+        val present = CategoryDisplayOrder.filter { c -> bars.any { it.milesFor(c) > 0 } }
+        com.miletrack.app.ui.components.ChipRow(
+            horizontalArrangement = Arrangement.spacedBy(14.dp, Alignment.CenterHorizontally),
+            modifier = Modifier.fillMaxWidth().padding(top = 10.dp),
+        ) {
+            present.forEach { c ->
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    ColorDot(c.color(), 8.dp)
+                    Spacer(Modifier.width(5.dp))
+                    Text(c.label, style = MaterialTheme.typography.labelMedium, color = labelColor)
                 }
             }
         }
     }
 }
 
-@Composable
-private fun KpiGrid(
-    data: DashboardData,
-    useMetric: Boolean,
-    onUnclassified: () -> Unit,
-) {
-    val unit = if (useMetric) "km" else "mi"
-    val factor = if (useMetric) 1.60934 else 1.0
-    fun fmt(miles: Double) = "%.1f %s".format(miles * factor, unit)
-    val delta = data.comparison?.totalMilesDeltaPercent
-    val deltaText = when {
-        delta == null -> "No prior period"
-        delta >= 0 -> "▲ %.0f%% vs prior".format(delta)
-        else -> "▼ %.0f%% vs prior".format(-delta)
-    }
-    val t = data.totals
-    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        KpiRow(
-            { KpiCard("Total", fmt(t.totalMiles), deltaText, it) },
-            { KpiCard("Drives", "${t.driveCount}", "trips this period", it) },
-        )
-        KpiRow(
-            { KpiCard("Business", fmt(t.businessMiles), "$%.2f deduction".format(t.deductionEstimate), it, DriveCategory.BUSINESS) },
-            { KpiCard("Personal", fmt(t.personalMiles), "not deductible", it, DriveCategory.PERSONAL) },
-        )
-        KpiRow(
-            {
-                KpiCard(
-                    "Volunteer",
-                    fmt(t.volunteerMiles),
-                    "$%.2f charitable".format(t.volunteerDeductionEstimate),
-                    it,
-                    DriveCategory.VOLUNTEER,
-                )
-            },
-            {
-                KpiCard(
-                    "Unclassified",
-                    fmt(t.unclassifiedMiles),
-                    "Tap to review",
-                    it.clickable(onClick = onUnclassified),
-                    DriveCategory.UNCLASSIFIED,
-                )
-            },
-        )
-    }
+private fun SubPeriodBar.milesFor(c: DriveCategory): Double = when (c) {
+    DriveCategory.BUSINESS -> businessMiles
+    DriveCategory.PERSONAL -> personalMiles
+    DriveCategory.VOLUNTEER -> volunteerMiles
+    DriveCategory.UNCLASSIFIED -> unclassifiedMiles
 }
 
-/** Two cards side by side, always the same height. */
-@Composable
-private fun KpiRow(left: @Composable (Modifier) -> Unit, right: @Composable (Modifier) -> Unit) {
-    Row(
-        horizontalArrangement = Arrangement.spacedBy(8.dp),
-        modifier = Modifier.fillMaxWidth().height(IntrinsicSize.Min),
-    ) {
-        left(Modifier.weight(1f).fillMaxHeight())
-        right(Modifier.weight(1f).fillMaxHeight())
+/** Rounds the top of the y-axis up to a tidy number whose half is also tidy (10, 20, 30, 40…). */
+private fun niceCeiling(v: Double): Double {
+    if (v <= 0) return 1.0
+    val mag = Math.pow(10.0, kotlin.math.floor(kotlin.math.log10(v)))
+    for (m in listOf(1.0, 2.0, 3.0, 4.0, 5.0, 6.0, 8.0, 10.0)) {
+        if (v <= m * mag) return m * mag
     }
+    return 10 * mag
 }
 
+private fun DashboardData.milesByCategory(): Map<DriveCategory, Double> = mapOf(
+    DriveCategory.BUSINESS to totals.businessMiles,
+    DriveCategory.PERSONAL to totals.personalMiles,
+    DriveCategory.VOLUNTEER to totals.volunteerMiles,
+    DriveCategory.UNCLASSIFIED to totals.unclassifiedMiles,
+)
+
+/** One stacked bar for the split, then a colored progress bar per category. */
 @Composable
-private fun KpiCard(
-    title: String,
-    value: String,
-    subtitle: String,
-    modifier: Modifier = Modifier,
-    category: DriveCategory? = null,
-) {
-    Card(
-        modifier = modifier.heightIn(min = 96.dp),
-        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant),
-    ) {
-        Column(Modifier.padding(12.dp)) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                if (category != null) {
-                    ColorDot(category.color())
-                    Spacer(Modifier.width(6.dp))
+private fun BreakdownCard(data: DashboardData, units: Units) {
+    val byCat = data.milesByCategory()
+    val total = byCat.values.sum().coerceAtLeast(0.0001)
+    val track = MaterialTheme.colorScheme.surfaceVariant
+    // Biggest share first: top of the list, left of the bar.
+    val used = CategoryDisplayOrder.filter { (byCat[it] ?: 0.0) > 0.0 }.sortedByDescending { byCat[it] ?: 0.0 }
+    val unused = CategoryDisplayOrder - used.toSet()
+    GlassCard {
+        Text("Where the miles went", style = MaterialTheme.typography.titleMedium)
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(top = 12.dp)
+                .height(14.dp)
+                .clip(RoundedCornerShape(7.dp))
+                .background(track),
+            horizontalArrangement = Arrangement.spacedBy(3.dp),
+        ) {
+            used.forEach { c ->
+                val share = (byCat[c] ?: 0.0) / total
+                if (share > 0) {
+                    Box(
+                        Modifier
+                            .weight(share.toFloat())
+                            .fillMaxHeight()
+                            .background(c.color()),
+                    )
                 }
-                Text(title, style = MaterialTheme.typography.labelMedium)
             }
-            Text(value, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+        }
+        // A one-color bar can look broken, so say what it means.
+        Text(
+            if (used.size == 1) {
+                "All ${units.fmt(byCat[used.first()] ?: 0.0)} were ${used.first().label}"
+            } else {
+                used.joinToString("  ·  ") { c -> "${c.label} %.0f%%".format((byCat[c] ?: 0.0) / total * 100) }
+            },
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.padding(top = 6.dp),
+        )
+        Column(Modifier.padding(top = 16.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
+            used.forEach { c ->
+                val miles = byCat[c] ?: 0.0
+                val share = (miles / total).toFloat()
+                val note = when (c) {
+                    DriveCategory.BUSINESS -> "$%.2f deduction".format(data.totals.deductionEstimate)
+                    DriveCategory.VOLUNTEER -> "$%.2f charitable".format(data.totals.volunteerDeductionEstimate)
+                    DriveCategory.PERSONAL -> "Not deductible"
+                    DriveCategory.UNCLASSIFIED -> "Needs a category"
+                }
+                Column {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        ColorDot(c.color())
+                        Spacer(Modifier.width(8.dp))
+                        Text(c.label, style = MaterialTheme.typography.titleSmall, modifier = Modifier.weight(1f))
+                        Text(
+                            "%.0f%%".format(share * 100),
+                            style = MaterialTheme.typography.labelLarge,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.padding(end = 10.dp),
+                        )
+                        Text(units.fmt(miles), style = MaterialTheme.typography.titleSmall)
+                    }
+                    Box(
+                        Modifier
+                            .fillMaxWidth()
+                            .padding(top = 6.dp)
+                            .height(8.dp)
+                            .clip(RoundedCornerShape(4.dp))
+                            .background(track),
+                    ) {
+                        Box(
+                            Modifier
+                                .fillMaxWidth(share.coerceIn(0f, 1f))
+                                .fillMaxHeight()
+                                .clip(RoundedCornerShape(4.dp))
+                                .background(Brush.horizontalGradient(listOf(c.color().copy(alpha = 0.7f), c.color()))),
+                        )
+                    }
+                    Text(
+                        note,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.padding(top = 2.dp),
+                    )
+                }
+            }
+        }
+        if (unused.isNotEmpty()) {
             Text(
-                subtitle,
+                "No " + unused.joinToString(", ") { it.label.lowercase() } + " miles this period.",
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
-                maxLines = 1,
+                modifier = Modifier.padding(top = 12.dp),
             )
         }
     }
@@ -302,180 +675,110 @@ private fun ColorDot(color: Color, size: androidx.compose.ui.unit.Dp = 10.dp) {
     Box(
         Modifier
             .size(size)
-            .clip(androidx.compose.foundation.shape.CircleShape)
+            .clip(CircleShape)
             .background(color),
     )
 }
 
-/** Color key: one row per category with miles and share of the total. */
+/** Four small tiles: trips, average, longest, and trips waiting for a category. */
 @Composable
-private fun CategoryLegend(milesByCategory: Map<DriveCategory, Double>, useMetric: Boolean) {
-    val unit = if (useMetric) "km" else "mi"
-    val factor = if (useMetric) 1.60934 else 1.0
-    val total = milesByCategory.values.sum()
-    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-        CategoryDisplayOrder.forEach { category ->
-            val miles = milesByCategory[category] ?: 0.0
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                ColorDot(category.color(), 12.dp)
-                Spacer(Modifier.width(8.dp))
-                Text(category.label, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.weight(1f))
-                Text(
-                    "%.1f %s".format(miles * factor, unit) +
-                        if (total > 0) "  ·  %.0f%%".format(miles / total * 100) else "",
-                    style = MaterialTheme.typography.bodyMedium,
-                )
-            }
+private fun StatTiles(data: DashboardData, units: Units, onUnclassified: () -> Unit) {
+    val i = data.insights
+    val unclassified = data.totals.unclassifiedMiles
+    Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        Row(horizontalArrangement = Arrangement.spacedBy(12.dp), modifier = Modifier.height(IntrinsicSize.Min)) {
+            StatTile(Icons.Default.DirectionsCar, "Trips", "${data.totals.driveCount}", i.busiestDayLabel?.let { "Busiest: $it" } ?: "this period", MaterialTheme.colorScheme.primary, Modifier.weight(1f).fillMaxHeight())
+            StatTile(Icons.Default.Route, "Average trip", i.averageDriveMiles?.let { units.fmt(it) } ?: "—", "per trip", Color(0xFF1EA7E0), Modifier.weight(1f).fillMaxHeight())
+        }
+        Row(horizontalArrangement = Arrangement.spacedBy(12.dp), modifier = Modifier.height(IntrinsicSize.Min)) {
+            StatTile(Icons.Default.EmojiEvents, "Longest", i.longestDriveMiles?.let { units.fmt(it) } ?: "—", "single trip", Color(0xFFFFB020), Modifier.weight(1f).fillMaxHeight())
+            StatTile(
+                Icons.Default.Flag,
+                "To review",
+                units.fmt(unclassified),
+                if (unclassified > 0) "Tap to classify" else "All caught up",
+                if (unclassified > 0) Color(0xFFE5484D) else Color(0xFF2FB36B),
+                Modifier.weight(1f).fillMaxHeight(),
+                onClick = if (unclassified > 0) onUnclassified else null,
+            )
         }
     }
 }
 
-private fun DashboardData.milesByCategory(): Map<DriveCategory, Double> = mapOf(
-    DriveCategory.BUSINESS to totals.businessMiles,
-    DriveCategory.PERSONAL to totals.personalMiles,
-    DriveCategory.VOLUNTEER to totals.volunteerMiles,
-    DriveCategory.UNCLASSIFIED to totals.unclassifiedMiles,
-)
-
-private fun SubPeriodBar.miles(category: DriveCategory): Double = when (category) {
-    DriveCategory.BUSINESS -> businessMiles
-    DriveCategory.PERSONAL -> personalMiles
-    DriveCategory.VOLUNTEER -> volunteerMiles
-    DriveCategory.UNCLASSIFIED -> unclassifiedMiles
+@Composable
+private fun StatTile(
+    icon: androidx.compose.ui.graphics.vector.ImageVector,
+    title: String,
+    value: String,
+    caption: String,
+    tint: Color,
+    modifier: Modifier = Modifier,
+    onClick: (() -> Unit)? = null,
+) {
+    GlassCard(modifier = modifier, onClick = onClick, contentPadding = 14.dp) {
+        IconBadge(icon, tint, size = 34.dp)
+        Text(
+            title,
+            style = MaterialTheme.typography.labelMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.padding(top = 10.dp),
+        )
+        Text(value, style = MaterialTheme.typography.titleLarge, maxLines = 1)
+        Text(caption, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1)
+    }
 }
 
 @Composable
-private fun MilesBarChart(data: DashboardData, useMetric: Boolean) {
-    val factor = if (useMetric) 1.60934 else 1.0
-    Card {
-        Column(Modifier.padding(12.dp)) {
-            Text("Miles by period", style = MaterialTheme.typography.titleMedium)
-            Text(
-                "Each bar is split by category; the number on top is that bar's total.",
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
-            val bars = data.bars.takeLast(12)
-            if (bars.isEmpty() || bars.all { it.totalMiles <= 0.0 }) {
-                Text("No drives in this period.", modifier = Modifier.padding(vertical = 16.dp))
-                return@Column
-            }
-            val maxMiles = bars.maxOf { it.totalMiles }.coerceAtLeast(0.1)
-            val gridColor = MaterialTheme.colorScheme.outlineVariant
-            // Totals above each bar
-            Row(Modifier.fillMaxWidth().padding(top = 8.dp)) {
-                bars.forEach { bar ->
-                    Text(
-                        if (bar.totalMiles > 0) "%.1f".format(bar.totalMiles * factor) else "",
-                        style = MaterialTheme.typography.labelSmall,
-                        textAlign = TextAlign.Center,
-                        maxLines = 1,
-                        modifier = Modifier.weight(1f),
-                    )
-                }
-            }
-            Canvas(Modifier.fillMaxWidth().height(150.dp)) {
-                val barWidth = size.width / bars.size
-                drawLine(gridColor, Offset(0f, size.height), Offset(size.width, size.height), strokeWidth = 2f)
-                bars.forEachIndexed { i, bar ->
-                    val total = bar.totalMiles
-                    if (total <= 0.0) return@forEachIndexed
-                    val left = i * barWidth + barWidth * 0.2f
-                    val w = barWidth * 0.6f
-                    var bottom = size.height
-                    CategoryDisplayOrder.forEach { category ->
-                        val h = (bar.miles(category) / maxMiles * size.height).toFloat()
-                        if (h > 0f) {
-                            drawRect(category.color(), Offset(left, bottom - h), Size(w, h))
-                            bottom -= h
+private fun DestinationsCard(data: DashboardData, units: Units) {
+    val top = data.insights.topDestinations
+    val maxMiles = top.maxOf { it.second }.coerceAtLeast(0.0001)
+    val track = MaterialTheme.colorScheme.surfaceVariant
+    val accent = MaterialTheme.colorScheme.primary
+    GlassCard {
+        Text("Top destinations", style = MaterialTheme.typography.titleMedium)
+        Column(Modifier.padding(top = 12.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            top.forEachIndexed { index, (name, miles) ->
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Box(
+                        Modifier
+                            .size(28.dp)
+                            .clip(CircleShape)
+                            .background(accent.copy(alpha = 0.15f)),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Text("${index + 1}", style = MaterialTheme.typography.labelLarge, color = accent)
+                    }
+                    Column(Modifier.weight(1f).padding(horizontal = 12.dp)) {
+                        Text(name, style = MaterialTheme.typography.bodyMedium, maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
+                        Box(
+                            Modifier
+                                .fillMaxWidth()
+                                .padding(top = 4.dp)
+                                .height(6.dp)
+                                .clip(RoundedCornerShape(3.dp))
+                                .background(track),
+                        ) {
+                            Box(
+                                Modifier
+                                    .fillMaxWidth((miles / maxMiles).toFloat())
+                                    .fillMaxHeight()
+                                    .clip(RoundedCornerShape(3.dp))
+                                    .background(accent),
+                            )
                         }
                     }
-                }
-            }
-            // Period labels under each bar (every other one when crowded)
-            val step = if (bars.size > 7) 2 else 1
-            Row(Modifier.fillMaxWidth().padding(top = 4.dp, bottom = 12.dp)) {
-                bars.forEachIndexed { i, bar ->
-                    Text(
-                        if (i % step == 0) bar.label else "",
-                        style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        textAlign = TextAlign.Center,
-                        maxLines = 1,
-                        modifier = Modifier.weight(1f),
-                    )
-                }
-            }
-            CategoryLegend(data.milesByCategory(), useMetric)
-        }
-    }
-}
-
-@Composable
-private fun CategoryDonut(data: DashboardData, useMetric: Boolean) {
-    Card(Modifier.fillMaxWidth()) {
-        Column(Modifier.padding(12.dp)) {
-            Text("Miles by category", style = MaterialTheme.typography.titleMedium)
-            val slices = data.categorySlices
-            if (slices.isEmpty()) {
-                Text("No drives in this period.", modifier = Modifier.padding(vertical = 16.dp))
-                return@Column
-            }
-            val total = slices.sumOf { it.miles }.coerceAtLeast(0.01)
-            val ring = MaterialTheme.colorScheme.surfaceVariant
-            Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(top = 8.dp)) {
-                Canvas(Modifier.size(120.dp)) {
-                    var start = -90f
-                    val d = min(size.width, size.height)
-                    CategoryDisplayOrder.forEach { category ->
-                        val miles = slices.firstOrNull { it.category == category }?.miles ?: 0.0
-                        if (miles <= 0.0) return@forEach
-                        val sweep = (miles / total * 360f).toFloat()
-                        drawArc(category.color(), start, sweep, useCenter = true, size = Size(d, d))
-                        start += sweep
-                    }
-                    // Donut hole for readability
-                    drawCircle(ring, radius = d * 0.28f, center = Offset(d / 2, d / 2))
-                }
-                Spacer(Modifier.width(16.dp))
-                Column(Modifier.weight(1f)) {
-                    CategoryLegend(data.milesByCategory(), useMetric)
+                    Text(units.fmt(miles), style = MaterialTheme.typography.labelLarge)
                 }
             }
         }
     }
 }
 
-@Composable
-private fun InsightsCard(data: DashboardData, useMetric: Boolean) {
-    val unit = if (useMetric) "km" else "mi"
-    val factor = if (useMetric) 1.60934 else 1.0
-    Card {
-        Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-            Text("Insights", style = MaterialTheme.typography.titleMedium)
-            data.insights.longestDriveMiles?.let {
-                Text("Longest drive: %.1f %s".format(it * factor, unit))
-            }
-            data.insights.averageDriveMiles?.let {
-                Text("Average length: %.1f %s".format(it * factor, unit))
-            }
-            data.insights.busiestDayLabel?.let {
-                Text("Busiest day: $it")
-            }
-            if (data.insights.topDestinations.isNotEmpty()) {
-                Text("Top destinations", fontWeight = FontWeight.SemiBold)
-                data.insights.topDestinations.forEach { (name, miles) ->
-                    Text("• $name — %.1f %s".format(miles * factor, unit))
-                }
-            }
-        }
-    }
-}
-
-private fun shareFile(context: android.content.Context, file: File, title: String) {
+private fun shareFile(context: android.content.Context, file: File, mimeType: String, title: String) {
     val uri = FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", file)
     val share = Intent(Intent.ACTION_SEND).apply {
-        type = "text/csv"
+        type = mimeType
+        putExtra(Intent.EXTRA_SUBJECT, file.nameWithoutExtension.replace('-', ' '))
         putExtra(Intent.EXTRA_STREAM, uri)
         addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
     }

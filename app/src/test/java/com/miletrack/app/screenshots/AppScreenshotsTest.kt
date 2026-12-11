@@ -1,0 +1,310 @@
+package com.miletrack.app.screenshots
+
+import android.graphics.Bitmap
+import androidx.activity.ComponentActivity
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.asAndroidBitmap
+import androidx.compose.ui.test.captureToImage
+import androidx.compose.ui.test.junit4.createAndroidComposeRule
+import androidx.compose.ui.test.onRoot
+import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performClick
+import androidx.test.core.app.ApplicationProvider
+import com.miletrack.app.data.local.DriveEntity
+import com.miletrack.app.data.local.DrivePointEntity
+import com.miletrack.app.data.local.PlaceEntity
+import com.miletrack.app.data.local.RuleEntity
+import com.miletrack.app.domain.model.DriveCategory
+import com.miletrack.app.domain.model.RuleAnchor
+import com.miletrack.app.ui.AppContainer
+import com.miletrack.app.ui.BackupUiActions
+import com.miletrack.app.ui.HealthUiActions
+import com.miletrack.app.ui.LocalAppContainer
+import com.miletrack.app.ui.LocalBackupUiActions
+import com.miletrack.app.ui.LocalHealthActions
+import com.miletrack.app.ui.navigation.MileTrackNavHost
+import com.miletrack.app.ui.theme.MileTrackTheme
+import com.miletrack.app.ui.theme.ThemeMode
+import kotlinx.coroutines.runBlocking
+import org.junit.Assume.assumeTrue
+import org.junit.Before
+import org.junit.Rule
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
+import org.robolectric.annotation.GraphicsMode
+import java.io.File
+
+/**
+ * Renders the main tabs with sample trips, in light and dark, to build/screenshots.
+ * Only runs with -Pscreenshots=true (the UI screenshots workflow); skipped in normal test runs.
+ */
+@RunWith(RobolectricTestRunner::class)
+@GraphicsMode(GraphicsMode.Mode.NATIVE)
+@Config(sdk = [34], application = ScreenshotApp::class, qualifiers = "w393dp-h1100dp-xxhdpi")
+class AppScreenshotsTest {
+    @get:Rule
+    val compose = createAndroidComposeRule<ComponentActivity>()
+
+    private val app get() = ApplicationProvider.getApplicationContext<ScreenshotApp>()
+    private val outDir = File(System.getProperty("miletrack.screenshotDir") ?: "build/screenshots")
+
+    @Before
+    fun seed() {
+        assumeTrue(System.getProperty("miletrack.screenshots") == "true")
+        outDir.mkdirs()
+        runBlocking { SampleData.insert(app) }
+    }
+
+    @Test
+    fun lightTheme() = renderAll(ThemeMode.LIGHT, "light")
+
+    @Test
+    fun darkTheme() = renderAll(ThemeMode.DARK, "dark")
+
+    /** A different app color picked in Settings. */
+    @Test
+    fun blueAccent() =
+        renderAll(ThemeMode.LIGHT, "light_blue", listOf("drives", "summary"), com.miletrack.app.ui.theme.AccentColor.BLUE)
+
+    @Test
+    fun greenAccentDark() =
+        renderAll(ThemeMode.DARK, "dark_green", listOf("drives", "settings"), com.miletrack.app.ui.theme.AccentColor.GREEN)
+
+    /** Phones with bigger text: the tab bar labels must still fit. */
+    @Test
+    fun largeText() {
+        org.robolectric.RuntimeEnvironment.setFontScale(1.3f)
+        renderAll(ThemeMode.DARK, "dark_bigtext", listOf("drives", "summary"))
+    }
+
+    /**
+     * A small phone (320dp wide) with large text: every tab and the Add rule dialog must lay out
+     * without a word split across lines. Fails the build if one is.
+     */
+    @Test
+    @Config(qualifiers = "w320dp-h1100dp-xhdpi")
+    fun narrowPhoneLargeText() {
+        org.robolectric.RuntimeEnvironment.setFontScale(1.3f)
+        renderAll(ThemeMode.LIGHT, "narrow_bigtext")
+        val broken = mutableListOf<String>()
+        listOf("drives", "summary", "places", "settings").forEach { tab ->
+            compose.onNodeWithTag("nav_$tab").performClick()
+            settle()
+            broken += brokenWords().map { "$tab: $it" }
+        }
+        compose.onNodeWithTag("nav_drives").performClick()
+        settle()
+        compose.onNodeWithText("Rules").performClick()
+        settle()
+        save("rules_narrow_bigtext")
+        broken += brokenWords().map { "rules: $it" }
+        compose.onNodeWithText("Add rule").performClick()
+        settle()
+        save("add_rule_narrow_bigtext")
+        broken += brokenWords().map { "add rule: $it" }
+        if (broken.isNotEmpty()) throw AssertionError("Words split across lines:\n" + broken.distinct().joinToString("\n"))
+    }
+
+    /** Text on screen where a line ends in the middle of a word ("Volun|teer"). */
+    private fun brokenWords(): List<String> {
+        val bad = mutableListOf<String>()
+        val key = androidx.compose.ui.semantics.SemanticsActions.GetTextLayoutResult
+        compose.onAllNodes(androidx.compose.ui.test.SemanticsMatcher.keyIsDefined(key), useUnmergedTree = true)
+            .fetchSemanticsNodes()
+            .forEach { node ->
+                val results = mutableListOf<androidx.compose.ui.text.TextLayoutResult>()
+                node.config[key].action?.invoke(results)
+                results.forEach { r ->
+                    val text = r.layoutInput.text.text
+                    for (line in 0 until r.lineCount - 1) {
+                        val end = r.getLineEnd(line)
+                        if (end in 1 until text.length && text[end - 1].isLetterOrDigit() && text[end].isLetterOrDigit()) {
+                            bad += "\"$text\" breaks after \"${text.substring(0, end).takeLast(12)}\""
+                        }
+                    }
+                }
+            }
+        return bad
+    }
+
+    /** Tall window so the whole Summary and Settings pages fit in one picture. */
+    @Test
+    @Config(qualifiers = "w393dp-h2600dp-xxhdpi")
+    fun fullPages() {
+        renderAll(ThemeMode.DARK, "dark_full", listOf("summary", "settings"))
+        compose.onNodeWithTag("nav_summary").performClick()
+        settle()
+        compose.onNodeWithText("Export report").performClick()
+        settle()
+        save("export_dialog_dark")
+    }
+
+    /** The PDF report pages, drawn exactly as they go into the PDF (at 2x). */
+    @Test
+    fun pdfReports() {
+        val repo = AppContainer(app).repository
+        val zone = java.time.ZoneId.systemDefault()
+        val month = java.time.YearMonth.now()
+        val from = month.atDay(1).atStartOfDay(zone).toInstant().toEpochMilli()
+        val to = month.plusMonths(1).atDay(1).atStartOfDay(zone).toInstant().toEpochMilli()
+        val all = runBlocking { repo.drivesBetween(0, Long.MAX_VALUE) }
+        // Repeat the sample trips across the month so the report runs onto a second page.
+        val drives = (0 until 6).flatMap { week ->
+            all.map { d ->
+                val shift = week * 5L * 86_400_000L
+                val start = from + ((d.startTimeMillis - from).mod(5L * 86_400_000L)) + shift
+                d.copy(id = 0, startTimeMillis = start, endTimeMillis = start + (d.endTimeMillis - d.startTimeMillis))
+            }
+        }.filter { it.startTimeMillis < to }
+        val places = runBlocking { repo.placeLabels() }
+        val report = com.miletrack.app.domain.export.MileageReportBuilder.build(
+            periodLabel = month.format(java.time.format.DateTimeFormatter.ofPattern("MMMM yyyy")),
+            fromMillis = from,
+            toMillisExclusive = to,
+            drives = drives.map { it.copy(purposeNotes = if (it.category == DriveCategory.VOLUNTEER) "Troop committee meeting" else "") },
+            places = places,
+            rates = com.miletrack.app.domain.model.MileageRateResolver.irs(zone),
+            zone = zone,
+        )
+        com.miletrack.app.domain.export.ReportDetail.entries.forEach { detail ->
+            val renderer = com.miletrack.app.data.export.PdfReportRenderer(report, detail)
+            (0 until minOf(renderer.pageCount, 2)).forEach { page ->
+                val bmp = Bitmap.createBitmap(1224, 1584, Bitmap.Config.ARGB_8888)
+                val canvas = android.graphics.Canvas(bmp)
+                canvas.scale(2f, 2f)
+                renderer.drawPage(canvas, page)
+                File(outDir, "pdf_${detail.name.lowercase()}_p${page + 1}.png").outputStream().use {
+                    bmp.compress(Bitmap.CompressFormat.PNG, 100, it)
+                }
+            }
+        }
+    }
+
+    private fun save(name: String) {
+        val bitmap = captureWindow()
+        File(outDir, "$name.png").outputStream().use { bitmap.compress(Bitmap.CompressFormat.PNG, 100, it) }
+    }
+
+    /** Lets Room, flows and recomposition catch up without waiting for "idle" (maps never are). */
+    private fun settle() {
+        repeat(15) {
+            Thread.sleep(100)
+            org.robolectric.Shadows.shadowOf(android.os.Looper.getMainLooper()).idle()
+            compose.mainClock.advanceTimeBy(250)
+        }
+    }
+
+    /** Draws the whole window into a bitmap (PixelCopy-based capture isn't available here). */
+    private fun captureWindow(): Bitmap {
+        val view = compose.activity.window.decorView
+        val bitmap = Bitmap.createBitmap(view.width, view.height, Bitmap.Config.ARGB_8888)
+        view.draw(android.graphics.Canvas(bitmap))
+        return bitmap
+    }
+
+    private fun renderAll(
+        mode: ThemeMode,
+        suffix: String,
+        tabs: List<String> = listOf("drives", "summary", "places", "settings"),
+        accent: com.miletrack.app.ui.theme.AccentColor = com.miletrack.app.ui.theme.AccentColor.ORANGE,
+    ) {
+        compose.mainClock.autoAdvance = false
+        compose.setContent {
+            MileTrackTheme(themeMode = mode, accent = accent) {
+                Surface(modifier = Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
+                    CompositionLocalProvider(
+                        LocalAppContainer provides AppContainer(app),
+                        LocalHealthActions provides HealthUiActions({}, {}, {}, {}),
+                        LocalBackupUiActions provides BackupUiActions({}, {}),
+                    ) {
+                        MileTrackNavHost()
+                    }
+                }
+            }
+        }
+        settle()
+        val failures = mutableListOf<String>()
+        tabs.forEach { tab ->
+            runCatching {
+                if (tab != "drives") compose.onNodeWithTag("nav_$tab").performClick()
+                settle()
+                val bitmap = captureWindow()
+                File(outDir, "${tab}_$suffix.png").outputStream().use {
+                    bitmap.compress(Bitmap.CompressFormat.PNG, 100, it)
+                }
+            }.onFailure {
+                it.printStackTrace()
+                failures += "$tab: $it"
+            }
+        }
+        if (failures.isNotEmpty()) throw AssertionError(failures.joinToString("\n"))
+    }
+}
+
+private object SampleData {
+    private const val HOUR = 3_600_000L
+
+    suspend fun insert(app: ScreenshotApp) {
+        val db = app.database
+        if (db.driveDao().getBetween(0, Long.MAX_VALUE).isNotEmpty()) return
+        val home = PlaceEntity(name = "Home", formattedAddress = "4680 E 145th St S, Bixby, OK", latitude = 35.9420, longitude = -95.9270, radiusMeters = 200.0)
+        val office = PlaceEntity(name = "BOK Tower", formattedAddress = "1 Williams Center, Tulsa, OK", latitude = 36.1560, longitude = -95.9910, radiusMeters = 400.0, organization = "Work")
+        val scouts = PlaceEntity(name = "Scout Resource Center", formattedAddress = "4295 S Garnett Rd, Tulsa, OK", latitude = 36.0980, longitude = -95.8540, radiusMeters = 100.0, organization = "Scouts")
+        val homeId = db.placeDao().insert(home)
+        val officeId = db.placeDao().insert(office)
+        val scoutsId = db.placeDao().insert(scouts)
+        db.ruleDao().insert(RuleEntity(placeId = officeId, anchor = RuleAnchor.END, category = DriveCategory.BUSINESS, radiusMeters = 400.0))
+        db.ruleDao().insert(RuleEntity(placeId = scoutsId, anchor = RuleAnchor.END, category = DriveCategory.VOLUNTEER, radiusMeters = 100.0))
+
+        val now = System.currentTimeMillis()
+        val trips = listOf(
+            Triple(home, office, DriveCategory.BUSINESS),
+            Triple(office, home, DriveCategory.UNCLASSIFIED),
+            Triple(home, scouts, DriveCategory.VOLUNTEER),
+            Triple(scouts, home, DriveCategory.PERSONAL),
+            Triple(home, office, DriveCategory.BUSINESS),
+            Triple(office, home, DriveCategory.BUSINESS),
+            Triple(home, scouts, DriveCategory.VOLUNTEER),
+            Triple(home, office, DriveCategory.PERSONAL),
+        )
+        val miles = listOf(20.8, 21.6, 14.2, 13.9, 20.5, 21.1, 14.4, 20.9)
+        trips.forEachIndexed { i, (from, to, category) ->
+            val start = now - (i * 26 + 3) * HOUR
+            val end = start + 35 * 60_000L
+            val id = db.driveDao().insert(
+                DriveEntity(
+                    startTimeMillis = start,
+                    endTimeMillis = end,
+                    startLatitude = from.latitude,
+                    startLongitude = from.longitude,
+                    endLatitude = to.latitude,
+                    endLongitude = to.longitude,
+                    startAddress = from.formattedAddress,
+                    endAddress = to.formattedAddress,
+                    distanceMiles = miles[i],
+                    category = category,
+                    organization = to.organization,
+                ),
+            )
+            val steps = 12
+            db.drivePointDao().insertAll(
+                (0..steps).map { s ->
+                    val f = s.toDouble() / steps
+                    DrivePointEntity(
+                        driveId = id,
+                        timestampMillis = start + (end - start) * s / steps,
+                        latitude = from.latitude + (to.latitude - from.latitude) * f,
+                        longitude = from.longitude + (to.longitude - from.longitude) * f,
+                    )
+                },
+            )
+        }
+    }
+}

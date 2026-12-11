@@ -213,6 +213,7 @@ object BackupCodec {
         put("workHoursEnd", s.workHoursEnd.toString())
         put("trackingEnabled", s.trackingEnabled)
         put("themeMode", s.themeMode.name)
+        put("accentColor", s.accentColor.name)
         put("useIrsRates", s.useIrsRates)
         put("joinStopsMinutes", s.joinStopsMinutes)
         put("joinRoadTrips", s.joinRoadTrips)
@@ -231,6 +232,7 @@ object BackupCodec {
         themeMode = com.miletrack.app.ui.theme.ThemeMode.valueOf(
             o.optString("themeMode", com.miletrack.app.ui.theme.ThemeMode.SYSTEM.name),
         ),
+        accentColor = com.miletrack.app.ui.theme.AccentColor.parse(o.optString("accentColor", "ORANGE")),
         useIrsRates = o.optBoolean("useIrsRates", true),
         joinStopsMinutes = o.optInt("joinStopsMinutes", 10),
         joinRoadTrips = o.optBoolean("joinRoadTrips", true),

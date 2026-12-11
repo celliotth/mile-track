@@ -25,16 +25,38 @@ class RulesEngine {
         val placeById = places.associateBy { it.id }
         for (rule in rules.filter { it.enabled && !it.suggested }) {
             val place = placeById[rule.placeId] ?: continue
-            val (lat, lon) = when (rule.anchor) {
-                RuleAnchor.START -> input.startLatitude to input.startLongitude
-                RuleAnchor.END -> input.endLatitude to input.endLongitude
-            }
-            val distance = DistanceCalculator.haversineMeters(lat, lon, place.latitude, place.longitude)
-            if (distance <= rule.radiusMeters) {
+            if (touches(rule.anchor, input, place, rule.radiusMeters)) {
                 return rule.category to rule.id
             }
         }
         return null to null
+    }
+
+    /**
+     * Which of [drives] (id to trip) a new rule would classify: trips that start or end (per the
+     * rule's anchor) within the rule's radius of [place]. Used to apply a rule to past trips.
+     */
+    fun drivesMatchingRule(
+        rule: ClassificationRule,
+        place: NamedPlace,
+        drives: List<Pair<Long, RuleMatchInput>>,
+    ): List<Long> = drives.filter { (_, input) ->
+        touches(rule.anchor, input, place, rule.radiusMeters)
+    }.map { it.first }
+
+    /** Whether the trip starts and/or ends (per [anchor]) within [radius] of [place]. */
+    private fun touches(anchor: RuleAnchor, input: RuleMatchInput, place: NamedPlace, radius: Double): Boolean {
+        fun near(lat: Double, lon: Double) =
+            // 0,0 means the trip has no recorded location.
+            (lat != 0.0 || lon != 0.0) &&
+                DistanceCalculator.haversineMeters(lat, lon, place.latitude, place.longitude) <= radius
+        val atStart = { near(input.startLatitude, input.startLongitude) }
+        val atEnd = { near(input.endLatitude, input.endLongitude) }
+        return when (anchor) {
+            RuleAnchor.START -> atStart()
+            RuleAnchor.END -> atEnd()
+            RuleAnchor.EITHER -> atStart() || atEnd()
+        }
     }
 
     fun applyWorkHours(
@@ -70,22 +92,14 @@ class RulesEngine {
         val suggestions = mutableListOf<RuleSuggestion>()
 
         for (place in places) {
-            for (anchor in RuleAnchor.entries) {
-                for (category in listOf(DriveCategory.BUSINESS, DriveCategory.PERSONAL, DriveCategory.VOLUNTEER)) {
-                    var count = 0
-                    for (i in history.indices) {
-                        if (classifications[i] != category) continue
-                        val input = history[i]
-                        val (lat, lon) = when (anchor) {
-                            RuleAnchor.START -> input.startLatitude to input.startLongitude
-                            RuleAnchor.END -> input.endLatitude to input.endLongitude
-                        }
-                        val d = DistanceCalculator.haversineMeters(lat, lon, place.latitude, place.longitude)
-                        if (d <= place.radiusMeters) count++
-                    }
-                    if (count >= minRepeats) {
-                        suggestions += RuleSuggestion(place, anchor, category, count)
-                    }
+            // One suggestion per place and category: trips to or from the place.
+            for (category in listOf(DriveCategory.BUSINESS, DriveCategory.PERSONAL, DriveCategory.VOLUNTEER)) {
+                val count = history.indices.count { i ->
+                    classifications[i] == category &&
+                        touches(RuleAnchor.EITHER, history[i], place, place.radiusMeters)
+                }
+                if (count >= minRepeats) {
+                    suggestions += RuleSuggestion(place, RuleAnchor.EITHER, category, count)
                 }
             }
         }

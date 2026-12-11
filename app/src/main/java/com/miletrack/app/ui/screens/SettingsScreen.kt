@@ -7,6 +7,7 @@ import android.content.IntentFilter
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
@@ -48,6 +49,7 @@ import com.miletrack.app.ui.components.PermissionHealthChecklist
 import com.miletrack.app.ui.components.MileTrackScaffold
 import com.miletrack.app.ui.components.SettingsSectionCard
 import com.miletrack.app.ui.components.SettingsSectionHeader
+import com.miletrack.app.ui.components.CollapsibleSettingsSection
 import com.miletrack.app.ui.components.SettingSwitchRow
 import com.miletrack.app.ui.components.TimePickerField
 import com.miletrack.app.ui.time.AndroidMileTrackTimeFormat
@@ -123,20 +125,20 @@ fun SettingsScreen() {
                     "(build ${com.miletrack.app.BuildConfig.VERSION_CODE})",
                 style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = Modifier.padding(top = 8.dp, bottom = 4.dp),
+                modifier = Modifier.padding(top = 0.dp, bottom = 4.dp),
             )
             PermissionHealthChecklist(
                 report = health,
                 onFix = { row -> healthActions.onFix(row) },
             )
 
-            SettingsSectionHeader("Appearance")
-            SettingsSectionCard {
+            com.miletrack.app.ui.settings.EmergencySection()
+
+            com.miletrack.app.ui.settings.ProSection()
+
+            CollapsibleSettingsSection("Appearance", summary = "Theme: ${settings.themeMode.name.lowercase().replaceFirstChar { it.uppercase() }} · ${settings.accentColor.label}") {
                 Text("Theme", style = MaterialTheme.typography.bodyMedium)
-                androidx.compose.foundation.layout.Row(
-                    modifier = Modifier.padding(top = 8.dp),
-                    horizontalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(8.dp),
-                ) {
+                com.miletrack.app.ui.components.ChipRow(modifier = Modifier.padding(top = 8.dp)) {
                     ThemeMode.entries.forEach { mode ->
                         FilterChip(
                             selected = settings.themeMode == mode,
@@ -145,10 +147,39 @@ fun SettingsScreen() {
                         )
                     }
                 }
+                Text("Dark map look", style = MaterialTheme.typography.bodyMedium, modifier = Modifier.padding(top = 16.dp))
+                Text(
+                    "The map's colors when the app is in dark mode.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                com.miletrack.app.map.DarkMapLook.entries.forEach { look ->
+                    androidx.compose.foundation.layout.Row(
+                        verticalAlignment = androidx.compose.ui.Alignment.CenterVertically,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .selectable(
+                                selected = settings.darkMapLook == look,
+                                onClick = { persist { it.copy(darkMapLook = look) } },
+                            ),
+                    ) {
+                        androidx.compose.material3.RadioButton(selected = settings.darkMapLook == look, onClick = null)
+                        Text(look.label, modifier = Modifier.padding(start = 8.dp))
+                    }
+                }
+                com.miletrack.app.ui.settings.AccentColorPicker(
+                    selected = settings.accentColor,
+                    onSelect = { accent -> persist { it.copy(accentColor = accent) } },
+                )
             }
 
-            SettingsSectionHeader("Tracking")
-            SettingsSectionCard {
+            com.miletrack.app.ui.settings.CategoryColorsSection(settings) { transform -> persist(transform) }
+
+            CollapsibleSettingsSection(
+                "Tracking",
+                summary = (if (settings.trackingEnabled) "On" else "Off") +
+                    " · ${if (settings.useMetric) "Kilometers" else "Miles"} · trip ends after ${settings.stopTimeoutMinutes} min stopped",
+            ) {
                 SettingSwitchRow(
                     title = "Enable background tracking",
                     subtitle = "Records drives while you are not in the app",
@@ -188,6 +219,17 @@ fun SettingsScreen() {
                     checked = settings.joinRoadTrips,
                     onCheckedChange = { on -> persist { s -> s.copy(joinRoadTrips = on) } },
                 )
+            }
+
+            CollapsibleSettingsSection(
+                "Mileage rate",
+                summary = if (settings.useIrsRates) {
+                    "IRS rate ($%.3f/mi today)".format(com.miletrack.app.domain.model.IrsMileageRates.businessRateOn(java.time.LocalDate.now()))
+                } else {
+                    "Custom rate ($%.3f/mi)".format(settings.mileageRate)
+                },
+                subtitle = "Used for the business deduction estimate.",
+            ) {
                 com.miletrack.app.ui.settings.IrsRateRow(settings) { transform -> persist(transform) }
                 OutlinedTextField(
                     value = rate,
@@ -196,12 +238,50 @@ fun SettingsScreen() {
                     enabled = !settings.useIrsRates,
                     modifier = Modifier.fillMaxWidth(),
                 )
+            }
+
+            CollapsibleSettingsSection("Reminders", summary = if (settings.weeklyReminderEnabled) "Weekly reminder on" else "Weekly reminder off") {
                 SettingSwitchRow(
                     title = "Weekly reminder",
                     subtitle = "Sunday evening nudge if any trips are unclassified",
                     checked = settings.weeklyReminderEnabled,
                     onCheckedChange = { on -> persist { s -> s.copy(weeklyReminderEnabled = on) } },
                 )
+            }
+
+            CollapsibleSettingsSection(
+                "Work hours",
+                summary = if (settings.workHoursEnabled) {
+                    "On · ${AndroidMileTrackTimeFormat.formatLocalTime(context, settings.workHoursStart)} – ${AndroidMileTrackTimeFormat.formatLocalTime(context, settings.workHoursEnd)}"
+                } else {
+                    "Off"
+                },
+            ) {
+                SettingSwitchRow(
+                    title = "Work-hours business rule",
+                    subtitle = "Unclassified trips during work hours count as Business",
+                    checked = settings.workHoursEnabled,
+                    onCheckedChange = { enabled -> persist { s -> s.copy(workHoursEnabled = enabled) } },
+                )
+                TimePickerField(
+                    label = "Work start",
+                    time = settings.workHoursStart,
+                    onTimePicked = { picked -> persist { it.copy(workHoursStart = picked) } },
+                    modifier = Modifier.fillMaxWidth(),
+                )
+                TimePickerField(
+                    label = "Work end",
+                    time = settings.workHoursEnd,
+                    onTimePicked = { picked -> persist { it.copy(workHoursEnd = picked) } },
+                    modifier = Modifier.fillMaxWidth(),
+                )
+            }
+
+            CollapsibleSettingsSection(
+                "Trip detection",
+                summary = "Time zone and detection log, for troubleshooting",
+                subtitle = "For troubleshooting when a drive isn't recorded.",
+            ) {
                 Text(
                     "Time zone: $timeZoneLabel",
                     style = MaterialTheme.typography.bodySmall,
@@ -229,30 +309,21 @@ fun SettingsScreen() {
                         }
                     }
                 }
-                SettingSwitchRow(
-                    title = "Work-hours business rule",
-                    subtitle = "Unclassified trips during work hours count as Business",
-                    checked = settings.workHoursEnabled,
-                    onCheckedChange = { enabled -> persist { s -> s.copy(workHoursEnabled = enabled) } },
-                )
-                TimePickerField(
-                    label = "Work start",
-                    time = settings.workHoursStart,
-                    onTimePicked = { picked -> persist { it.copy(workHoursStart = picked) } },
-                    modifier = Modifier.fillMaxWidth(),
-                )
-                TimePickerField(
-                    label = "Work end",
-                    time = settings.workHoursEnd,
-                    onTimePicked = { picked -> persist { it.copy(workHoursEnd = picked) } },
-                    modifier = Modifier.fillMaxWidth(),
-                )
             }
 
             com.miletrack.app.ui.settings.CarBluetoothSection(settings) { transform -> persist(transform) }
 
-            SettingsSectionHeader("Backup & reports (Google Drive)")
-            SettingsSectionCard {
+            com.miletrack.app.ui.settings.SafetyCopiesSection()
+
+            CollapsibleSettingsSection(
+                "Backup & reports (Google Drive)",
+                summary = if (backupSettings.backupFolderUri == null) {
+                    "No backup folder chosen"
+                } else {
+                    lastBackupLine + if (backupSettings.nightlyBackupEnabled) " · nightly on" else ""
+                },
+                startExpanded = statusNote != null,
+            ) {
                 Text(
                     "Pick your Google Drive (My Drive) — MileTrack makes its own folder.",
                     style = MaterialTheme.typography.bodySmall,
@@ -381,8 +452,7 @@ fun SettingsScreen() {
                 )
             }
 
-            SettingsSectionHeader("Export")
-            SettingsSectionCard {
+            CollapsibleSettingsSection("Export", summary = "Last 30 days as a spreadsheet. For any month or year, use Export report on Summary.") {
                 androidx.compose.material3.Button(
                     onClick = {
                         scope.launch {
@@ -426,6 +496,7 @@ fun SettingsScreen() {
 
             com.miletrack.app.ui.settings.OdometerSection()
             com.miletrack.app.ui.settings.CombinedReportSection()
+            com.miletrack.app.ui.settings.SupportSection()
 
             androidx.compose.material3.Button(
                 onClick = {

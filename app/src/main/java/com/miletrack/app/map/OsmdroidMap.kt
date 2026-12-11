@@ -1,8 +1,9 @@
 package com.miletrack.app.map
 
-import android.graphics.Paint
+import android.os.Build
 import android.view.View
 import android.view.ViewGroup
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
@@ -14,13 +15,17 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
@@ -28,16 +33,28 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import com.miletrack.app.data.local.PlaceEntity
-import org.osmdroid.events.MapEventsReceiver
-import org.osmdroid.tileprovider.tilesource.TileSourceFactory
-import org.osmdroid.util.BoundingBox
+import java.util.concurrent.atomic.AtomicBoolean
+import org.maplibre.android.MapLibre
+import org.maplibre.android.camera.CameraUpdateFactory
+import org.maplibre.android.geometry.LatLng
+import org.maplibre.android.geometry.LatLngBounds
+import org.maplibre.android.maps.MapLibreMap
+import org.maplibre.android.maps.MapView
+import org.maplibre.android.maps.Style
+import org.maplibre.android.style.expressions.Expression
+import org.maplibre.android.style.layers.CircleLayer
+import org.maplibre.android.style.layers.FillLayer
+import org.maplibre.android.style.layers.LineLayer
+import org.maplibre.android.style.layers.Property
+import org.maplibre.android.style.layers.PropertyFactory
+import org.maplibre.android.style.layers.SymbolLayer
+import org.maplibre.android.style.sources.GeoJsonSource
+import org.maplibre.geojson.Feature
+import org.maplibre.geojson.FeatureCollection
+import org.maplibre.geojson.LineString
+import org.maplibre.geojson.Point
+import org.maplibre.geojson.Polygon
 import org.osmdroid.util.GeoPoint
-import org.osmdroid.views.CustomZoomButtonsController
-import org.osmdroid.views.MapView
-import org.osmdroid.views.overlay.MapEventsOverlay
-import org.osmdroid.views.overlay.Marker
-import org.osmdroid.views.overlay.Polygon
-import org.osmdroid.views.overlay.Polyline
 
 data class RouteOverlay(
     val startLat: Double,
@@ -49,8 +66,15 @@ data class RouteOverlay(
 )
 
 private val DEFAULT_MAP_CENTER = GeoPoint(39.5, -98.35)
-private const val MAP_LOADING_BACKGROUND = 0xFF1C1C1E.toInt()
 
+/**
+ * The app's map: OpenFreeMap's clean "Positron" (light) and "Dark" styles, free with no account or
+ * limits, with shops, buildings, house numbers, rail, boundaries and land-use shading hidden.
+ * Places, pins, radius circles and trip routes are drawn on top in the app color.
+ *
+ * Zoom levels passed in use the old street-map scale; this map's scale is one level lower for the
+ * same view, so [toMapZoom] converts.
+ */
 @Composable
 fun OsmdroidMapView(
     modifier: Modifier = Modifier,
@@ -66,230 +90,156 @@ fun OsmdroidMapView(
     animateCamera: Boolean = true,
     followUserLocation: Boolean = true,
     fitPlacesBounds: Boolean = false,
-    onMapReady: ((MapView) -> Unit)? = null,
     onLongPress: ((GeoPoint) -> Unit)? = null,
     onTap: ((GeoPoint) -> Unit)? = null,
     showOfflineHint: Boolean = true,
     clipMapToRoundedRect: Boolean = true,
 ) {
+    val dark = com.miletrack.app.ui.theme.LocalIsDarkTheme.current
+    val boxModifier = if (clipMapToRoundedRect) modifier.clip(RoundedCornerShape(12.dp)) else modifier
+    if (Build.FINGERPRINT == "robolectric") {
+        // UI screenshot tests can't run the map's graphics engine; show its background instead.
+        Box(boxModifier.background(if (dark) Color(0xFF1B1D22) else Color(0xFFF2F3F0)))
+        return
+    }
     val context = LocalContext.current
     val lifecycleOwner = LocalLifecycleOwner.current
-    var tileError by remember { mutableStateOf(false) }
+    val accent = MaterialTheme.colorScheme.primary.toArgb()
+    var mapError by remember { mutableStateOf(false) }
+    var loadedStyle by remember(mapInstanceKey) { mutableStateOf<Style?>(null) }
+    var map by remember(mapInstanceKey) { mutableStateOf<MapLibreMap?>(null) }
+    val tapState = rememberUpdatedState(onTap)
+    val longPressState = rememberUpdatedState(onLongPress)
 
-    val bootCenter = initialCenter ?: centerOn ?: userLocation ?: DEFAULT_MAP_CENTER
+    val bootCenter = initialCenter ?: centerOn ?: route?.let { GeoPoint(it.startLat, it.startLon) }
+        ?: userLocation ?: DEFAULT_MAP_CENTER
     val bootZoom = initialZoom ?: zoomLevel
+    // Set once a real camera move (fit to route, center on a spot) has been asked for, so the
+    // first-layout camera doesn't undo it (that once sent a trip's map to the middle of Kansas).
+    val cameraClaimed = remember(mapInstanceKey) { AtomicBoolean(false) }
 
     val mapView = remember(mapInstanceKey) {
+        MapLibre.getInstance(context)
         MapView(context).apply {
-            layoutParams = ViewGroup.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT,
-                ViewGroup.LayoutParams.MATCH_PARENT,
-            )
-            setBackgroundColor(MAP_LOADING_BACKGROUND)
-            setTileSource(TileSourceFactory.MAPNIK)
-            setMultiTouchControls(true)
-            zoomController.setVisibility(CustomZoomButtonsController.Visibility.NEVER)
-            isTilesScaledToDpi = true
-            isHorizontalMapRepetitionEnabled = false
-            isVerticalMapRepetitionEnabled = false
-            setUseDataConnection(true)
-            controller.setZoom(bootZoom.coerceIn(3.0, 20.0))
-            controller.setCenter(bootCenter)
-            // In a bottom sheet the map starts at zero size; camera moves made then are lost and
-            // osmdroid shows 0,0 (ocean off Africa). Re-apply once it has real dimensions.
+            layoutParams = ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT)
+            onCreate(null)
+            addOnDidFailLoadingMapListener { mapError = true }
+            addOnDidFinishLoadingStyleListener { mapError = false }
+            getMapAsync { m ->
+                m.uiSettings.setRotateGesturesEnabled(false)
+                m.uiSettings.setTiltGesturesEnabled(false)
+                m.uiSettings.setCompassEnabled(false)
+                m.uiSettings.setLogoEnabled(false)
+                // Keep the small "i" credit button: OpenStreetMap and OpenFreeMap ask for credit.
+                m.uiSettings.setAttributionEnabled(true)
+                m.moveCamera(CameraUpdateFactory.newLatLngZoom(bootCenter.toLatLng(), toMapZoom(bootZoom)))
+                m.addOnMapClickListener { p -> tapState.value?.let { it(GeoPoint(p.latitude, p.longitude)); true } ?: false }
+                m.addOnMapLongClickListener { p ->
+                    longPressState.value?.let { it(GeoPoint(p.latitude, p.longitude)); true } ?: false
+                }
+                map = m
+            }
+            // In a bottom sheet the map starts at zero size; re-apply the camera once it is sized.
             whenSized {
-                controller.setZoom(bootZoom.coerceIn(3.0, 20.0))
-                controller.setCenter(bootCenter)
+                if (!cameraClaimed.get()) {
+                    map?.moveCamera(CameraUpdateFactory.newLatLngZoom(bootCenter.toLatLng(), toMapZoom(bootZoom)))
+                }
             }
         }
     }
 
-    fun resumeMap() {
-        mapView.onResume()
-        mapView.post {
-            mapView.layoutParams?.height = mapView.height.coerceAtLeast(1)
-            mapView.invalidate()
+    // Load the light or dark style; overlays are re-added each time a style finishes loading.
+    val settingsFlow = com.miletrack.app.ui.LocalAppContainer.current.settingsRepository.settings
+    val look by settingsFlow.collectAsState(initial = null)
+    val darkLook = look?.darkMapLook ?: DarkMapLook.D
+    LaunchedEffect(map, dark, darkLook) {
+        val m = map ?: return@LaunchedEffect
+        loadedStyle = null
+        m.setStyle(Style.Builder().fromUri(if (dark) darkLook.styleUrl else STYLE_LIGHT)) { style ->
+            simplify(style)
+            if (dark) darkLook.palette?.let { recolor(style, it) }
+            readableLabels(style, dark)
+            loadedStyle = style
         }
     }
 
-    DisposableEffect(lifecycleOwner, mapView, mapInstanceKey) {
+    DisposableEffect(lifecycleOwner, mapView) {
         val observer = LifecycleEventObserver { _, event ->
             when (event) {
-                Lifecycle.Event.ON_RESUME -> resumeMap()
+                Lifecycle.Event.ON_START -> mapView.onStart()
+                Lifecycle.Event.ON_RESUME -> mapView.onResume()
                 Lifecycle.Event.ON_PAUSE -> mapView.onPause()
+                Lifecycle.Event.ON_STOP -> mapView.onStop()
                 else -> Unit
             }
         }
         lifecycleOwner.lifecycle.addObserver(observer)
-        resumeMap()
+        if (lifecycleOwner.lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED)) mapView.onStart()
+        if (lifecycleOwner.lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)) mapView.onResume()
         onDispose {
             lifecycleOwner.lifecycle.removeObserver(observer)
             mapView.onPause()
+            mapView.onStop()
+            mapView.onDestroy()
         }
     }
 
-    LaunchedEffect(places, userLocation, pin, route, onLongPress, onTap) {
-        mapView.overlays.clear()
-        if (onLongPress != null || onTap != null) {
-            val receiver = object : MapEventsReceiver {
-                override fun singleTapConfirmedHelper(p: GeoPoint): Boolean {
-                    onTap?.invoke(p)
-                    return true
-                }
-
-                override fun longPressHelper(p: GeoPoint): Boolean {
-                    onLongPress?.invoke(p)
-                    return true
-                }
-            }
-            mapView.overlays.add(MapEventsOverlay(receiver))
-        }
-
-        userLocation?.let { loc ->
-            val dot = Polygon().apply {
-                points = Polygon.pointsAsCircle(loc, 12.0)
-                fillPaint.color = 0xCC2196F3.toInt()
-                outlinePaint.color = 0xFFFFFFFF.toInt()
-                outlinePaint.strokeWidth = 3f
-                outlinePaint.style = Paint.Style.STROKE
-            }
-            mapView.overlays.add(dot)
-        }
-
-        places.forEach { place ->
-            val point = GeoPoint(place.latitude, place.longitude)
-            mapView.overlays.add(
-                Marker(mapView).apply {
-                    position = point
-                    title = place.name
-                    snippet = place.displayAddress()
-                    setAnchor(Marker.ANCHOR_CENTER, Marker.ANCHOR_BOTTOM)
-                },
-            )
-            mapView.overlays.add(
-                Polygon().apply {
-                    points = Polygon.pointsAsCircle(point, place.radiusMeters)
-                    fillPaint.color = 0x331565C0
-                    outlinePaint.color = 0xFF1565C0.toInt()
-                    outlinePaint.strokeWidth = 2f
-                    outlinePaint.style = Paint.Style.STROKE
-                },
-            )
-        }
-
-        pin?.let { p ->
-            val point = GeoPoint(p.latitude, p.longitude)
-            mapView.overlays.add(
-                Marker(mapView).apply {
-                    position = point
-                    title = if (p.isDraft) "New place" else "Selected"
-                    setAnchor(Marker.ANCHOR_CENTER, Marker.ANCHOR_BOTTOM)
-                },
-            )
-            if (p.isDraft) {
-                mapView.overlays.add(
-                    Polygon().apply {
-                        points = Polygon.pointsAsCircle(point, 18.0)
-                        fillPaint.color = 0xE6FF6F00.toInt()
-                        outlinePaint.color = 0xFFFFFFFF.toInt()
-                        outlinePaint.strokeWidth = 4f
-                        outlinePaint.style = Paint.Style.STROKE
-                    },
-                )
-            }
-            p.radiusMeters?.let { radius ->
-                mapView.overlays.add(
-                    Polygon().apply {
-                        points = Polygon.pointsAsCircle(point, radius)
-                        fillPaint.color = if (p.isDraft) 0x33FF6F00 else 0x4400897B
-                        outlinePaint.color = if (p.isDraft) 0xFFFF6F00.toInt() else 0xFF00897B.toInt()
-                        outlinePaint.strokeWidth = 3f
-                        outlinePaint.style = Paint.Style.STROKE
-                    },
-                )
-            }
-        }
-
+    LaunchedEffect(loadedStyle, places, userLocation, pin, route, accent) {
+        val style = loadedStyle ?: return@LaunchedEffect
+        val m = map ?: return@LaunchedEffect
+        drawOverlays(context, style, accent, places, userLocation, pin, route)
         route?.let { r ->
-            val start = GeoPoint(r.startLat, r.startLon)
-            val end = GeoPoint(r.endLat, r.endLon)
-            val linePoints = if (r.path.size >= 2) r.path else listOf(start, end)
-            val hasLine = r.path.size >= 2 ||
-                start.latitude != end.latitude || start.longitude != end.longitude
-            if (hasLine) {
-                val line = Polyline().apply {
-                    setPoints(linePoints)
-                    outlinePaint.color = 0xFF00897B.toInt()
-                    outlinePaint.strokeWidth = 8f
-                    outlinePaint.strokeCap = Paint.Cap.ROUND
-                    outlinePaint.strokeJoin = Paint.Join.ROUND
-                }
-                mapView.overlays.add(line)
-                mapView.whenSized { mapView.zoomToBoundingBox(line.bounds, false, 80) }
+            cameraClaimed.set(true)
+            val pts = (if (r.path.size >= 2) r.path.map { it.toLatLng() } else listOf(LatLng(r.startLat, r.startLon), LatLng(r.endLat, r.endLon)))
+                .distinct()
+            if (pts.size >= 2) {
+                val bounds = LatLngBounds.Builder().includes(pts).build()
+                mapView.whenSized { m.moveCamera(CameraUpdateFactory.newLatLngBounds(bounds, (40 * context.resources.displayMetrics.density).toInt())) }
+            } else {
+                mapView.whenSized { m.moveCamera(CameraUpdateFactory.newLatLngZoom(LatLng(r.startLat, r.startLon), toMapZoom(15.0))) }
             }
-            mapView.overlays.add(Marker(mapView).apply {
-                position = start
-                title = "Start"
-                setAnchor(Marker.ANCHOR_CENTER, Marker.ANCHOR_BOTTOM)
-            })
-            mapView.overlays.add(Marker(mapView).apply {
-                position = end
-                title = "End"
-                setAnchor(Marker.ANCHOR_CENTER, Marker.ANCHOR_BOTTOM)
-            })
         }
-
-        mapView.invalidate()
     }
 
-    LaunchedEffect(centerOn, zoomLevel, fitPlacesBounds, places.size, userLocation, pin, route, followUserLocation) {
-        val zoom = zoomLevel.coerceIn(3.0, 20.0)
-        val animate = animateCamera
+    LaunchedEffect(map, centerOn, zoomLevel, fitPlacesBounds, places.size, userLocation, pin, route, followUserLocation) {
+        val m = map ?: return@LaunchedEffect
+        val zoom = toMapZoom(zoomLevel.coerceIn(3.0, 20.0))
         when {
             centerOn != null -> {
-                applyCamera(mapView, centerOn, zoom, animate)
+                cameraClaimed.set(true)
+                mapView.applyCamera(m, centerOn.toLatLng(), zoom, animateCamera)
             }
             fitPlacesBounds && places.isNotEmpty() -> {
-                val box = placesBoundingBox(places)
-                mapView.whenSized { mapView.zoomToBoundingBox(box, false, 100) }
+                cameraClaimed.set(true)
+                val pad = 0.01
+                val bounds = LatLngBounds.from(
+                    places.maxOf { it.latitude } + pad,
+                    places.maxOf { it.longitude } + pad,
+                    places.minOf { it.latitude } - pad,
+                    places.minOf { it.longitude } - pad,
+                )
+                mapView.whenSized { m.moveCamera(CameraUpdateFactory.newLatLngBounds(bounds, (50 * context.resources.displayMetrics.density).toInt())) }
             }
-            followUserLocation &&
-                userLocation != null &&
-                pin == null &&
-                route == null &&
-                !fitPlacesBounds -> {
-                applyCamera(mapView, userLocation, zoom, animate)
+            followUserLocation && userLocation != null && pin == null && route == null && !fitPlacesBounds -> {
+                cameraClaimed.set(true)
+                mapView.applyCamera(m, userLocation.toLatLng(), zoom, animateCamera)
             }
         }
-        onMapReady?.invoke(mapView)
     }
 
-    val boxModifier = if (clipMapToRoundedRect) {
-        modifier.clip(RoundedCornerShape(12.dp))
-    } else {
-        modifier
-    }
-    Box(modifier = boxModifier) {
-        // AndroidView only calls factory once. Callers swap in a fresh MapView by changing
-        // mapInstanceKey (e.g. after picking an address in Add place); without key() the old
-        // MapView stayed on screen at its starting spot while camera moves went to the new one.
+    Box(modifier = boxModifier.background(if (dark) Color(0xFF1B1D22) else Color(0xFFF2F3F0))) {
+        // AndroidView only calls factory once; callers swap in a fresh map by changing mapInstanceKey.
         key(mapInstanceKey) {
-            AndroidView(
-                modifier = Modifier.fillMaxSize(),
-                factory = { mapView },
-                update = { },
-            )
+            AndroidView(modifier = Modifier.fillMaxSize(), factory = { mapView }, update = { })
         }
-        if (tileError && showOfflineHint) {
+        if (mapError && showOfflineHint) {
             Surface(
-                modifier = Modifier
-                    .align(Alignment.BottomCenter)
-                    .padding(12.dp),
+                modifier = Modifier.align(Alignment.BottomCenter).padding(12.dp),
                 color = MaterialTheme.colorScheme.errorContainer,
                 shape = MaterialTheme.shapes.medium,
             ) {
                 Text(
-                    "Map tiles unavailable. Check network.",
+                    "Map unavailable. Check network.",
                     modifier = Modifier.padding(12.dp),
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onErrorContainer,
@@ -299,20 +249,270 @@ fun OsmdroidMapView(
     }
 }
 
-private fun applyCamera(mapView: MapView, center: GeoPoint, zoom: Double, animate: Boolean) {
-    val alreadySized = mapView.isSized()
-    mapView.whenSized {
-        mapView.controller.setZoom(zoom)
-        // Animating from an unsized map's bogus 0,0 position goes wrong; jump instead.
-        if (animate && alreadySized) {
-            mapView.controller.animateTo(center)
-        } else {
-            mapView.controller.setCenter(center)
+private const val STYLE_LIGHT = "https://tiles.openfreemap.org/styles/positron"
+
+/** Old street-map zoom → this map's zoom for the same view. */
+internal fun toMapZoom(streetMapZoom: Double): Double = (streetMapZoom - 1.0).coerceIn(1.0, 20.0)
+
+/** Map layers hidden for a calmer map: shops/POIs, buildings, house numbers, rail, boundaries, land use. */
+internal fun isHiddenLayer(id: String): Boolean {
+    val l = id.lowercase()
+    if ("park" in l || "water" in l) return false
+    return HIDDEN.any { it in l }
+}
+
+private val HIDDEN = listOf(
+    "poi", "building", "housenumber", "boundary", "rail", "transit", "aeroway", "aerialway",
+    "landuse", "landcover", "ferry", "power", "pier", "mountain_peak", "airport",
+)
+
+private fun simplify(style: Style) {
+    style.layers.forEach { layer ->
+        if (isHiddenLayer(layer.id)) layer.setProperties(PropertyFactory.visibility(Property.NONE))
+    }
+}
+
+/** Colors for a recolored dark map. */
+data class DarkPalette(
+    val background: Int,
+    val water: Int,
+    val park: Int,
+    val otherFill: Int,
+    val minorRoad: Int,
+    val majorRoad: Int,
+    val otherLine: Int,
+)
+
+/** Dark map looks people can pick in Settings › Appearance. */
+enum class DarkMapLook(val label: String, val styleUrl: String, val palette: DarkPalette?) {
+    D("Dark (default)", "https://tiles.openfreemap.org/styles/dark", null),
+    A(
+        "Slate",
+        "https://tiles.openfreemap.org/styles/positron",
+        DarkPalette(0xFF2E333B.toInt(), 0xFF22303D.toInt(), 0xFF2D3A31.toInt(), 0xFF343941.toInt(), 0xFF4A515C.toInt(), 0xFF6E7682.toInt(), 0xFF3C424B.toInt()),
+    ),
+    B("Fiord (blue-gray)", "https://tiles.openfreemap.org/styles/fiord", null),
+    C(
+        "Charcoal",
+        "https://tiles.openfreemap.org/styles/positron",
+        DarkPalette(0xFF26282C.toInt(), 0xFF1B2733.toInt(), 0xFF27302A.toInt(), 0xFF2C2F34.toInt(), 0xFF43474E.toInt(), 0xFF646A73.toInt(), 0xFF33363C.toInt()),
+    ),
+}
+
+private fun isMajorRoad(id: String): Boolean {
+    val l = id.lowercase()
+    return listOf("motorway", "trunk", "primary", "major").any { it in l }
+}
+
+/** Paints a light style in [p]'s dark colors, road by road. */
+private fun recolor(style: Style, p: DarkPalette) {
+    style.layers.forEach { layer ->
+        if (layer.id.startsWith("mt-")) return@forEach
+        val id = layer.id.lowercase()
+        runCatching {
+            when (layer) {
+                is org.maplibre.android.style.layers.BackgroundLayer ->
+                    layer.setProperties(PropertyFactory.backgroundColor(p.background))
+                is FillLayer -> layer.setProperties(
+                    PropertyFactory.fillColor(
+                        when {
+                            "water" in id -> p.water
+                            "park" in id -> p.park
+                            else -> p.otherFill
+                        },
+                    ),
+                    PropertyFactory.fillOutlineColor(p.background),
+                )
+                is LineLayer -> layer.setProperties(
+                    PropertyFactory.lineColor(
+                        when {
+                            "water" in id -> p.water
+                            "highway" in id || "road" in id || "street" in id || "bridge" in id ->
+                                if (isMajorRoad(id)) p.majorRoad else p.minorRoad
+                            else -> p.otherLine
+                        },
+                    ),
+                )
+                else -> Unit
+            }
         }
     }
 }
 
-private fun MapView.isSized(): Boolean = isLayoutOccurred && width > 0 && height > 0
+/**
+ * Street and place names drawn in strong contrast: near-white with a dark outline on dark maps,
+ * dark gray with a white outline on the light map.
+ */
+private fun readableLabels(style: Style, dark: Boolean) {
+    if (!dark) return // the light map's labels already read well
+    style.layers.forEach { layer ->
+        if (layer is SymbolLayer && !layer.id.startsWith("mt-")) {
+            runCatching {
+                layer.setProperties(
+                    PropertyFactory.textColor(0xFFEDEFF2.toInt()),
+                    PropertyFactory.textHaloColor(0xE6181A1E.toInt()),
+                    PropertyFactory.textHaloWidth(1.6f),
+                )
+            }
+        }
+    }
+}
+
+private fun org.maplibre.android.style.layers.PropertyValue<String>.colorOrNull(): Int? =
+    if (isValue) runCatching { getColorInt() }.getOrNull() else null
+
+/** Moves [color] [amount] of the way toward white, keeping its alpha. */
+internal fun lift(color: Int, amount: Float): Int {
+    fun ch(shift: Int): Int {
+        val c = (color shr shift) and 0xFF
+        return (c + (255 - c) * amount).toInt().coerceIn(0, 255)
+    }
+    return (color and 0xFF000000.toInt()) or (ch(16) shl 16) or (ch(8) shl 8) or ch(0)
+}
+
+private const val SRC_AREAS = "mt-areas"
+private const val SRC_ROUTE = "mt-route"
+private const val SRC_SYMBOLS = "mt-symbols"
+private const val SRC_USER = "mt-user"
+
+private fun drawOverlays(
+    context: android.content.Context,
+    style: Style,
+    accent: Int,
+    places: List<PlaceEntity>,
+    userLocation: GeoPoint?,
+    pin: MapPinPreview?,
+    route: RouteOverlay?,
+) {
+    if (!style.isFullyLoaded) return
+    style.addImage("mt-pin", MapStyle.pin(context, accent))
+    style.addImage("mt-pin-big", MapStyle.pin(context, accent, 46f))
+    style.addImage("mt-dot", MapStyle.dot(context, accent))
+
+    val areas = mutableListOf<Feature>()
+    val symbols = mutableListOf<Feature>()
+    val accentHex = rgba(accent, 1f)
+    val accentSoft = rgba(accent, 0.18f)
+    places.forEach { p ->
+        areas += circleFeature(p.latitude, p.longitude, p.radiusMeters, accentSoft, accentHex)
+        symbols += Feature.fromGeometry(Point.fromLngLat(p.longitude, p.latitude)).apply {
+            addStringProperty("icon", "mt-pin")
+            addStringProperty("anchor", "bottom")
+        }
+    }
+    pin?.let { p ->
+        p.radiusMeters?.let { r ->
+            areas += if (p.isDraft) {
+                circleFeature(p.latitude, p.longitude, r, rgba(0xFFFF6F00.toInt(), 0.2f), rgba(0xFFFF6F00.toInt(), 1f))
+            } else {
+                circleFeature(p.latitude, p.longitude, r, rgba(0xFF00897B.toInt(), 0.27f), rgba(0xFF00897B.toInt(), 1f))
+            }
+        }
+        symbols += Feature.fromGeometry(Point.fromLngLat(p.longitude, p.latitude)).apply {
+            addStringProperty("icon", "mt-pin-big")
+            addStringProperty("anchor", "bottom")
+        }
+    }
+    var line: LineString? = null
+    route?.let { r ->
+        val pts = if (r.path.size >= 2) {
+            r.path.map { Point.fromLngLat(it.longitude, it.latitude) }
+        } else {
+            listOf(Point.fromLngLat(r.startLon, r.startLat), Point.fromLngLat(r.endLon, r.endLat))
+        }
+        if (pts.distinct().size >= 2) line = LineString.fromLngLats(pts)
+        symbols += Feature.fromGeometry(Point.fromLngLat(r.startLon, r.startLat)).apply {
+            addStringProperty("icon", "mt-dot")
+            addStringProperty("anchor", "center")
+        }
+        symbols += Feature.fromGeometry(Point.fromLngLat(r.endLon, r.endLat)).apply {
+            addStringProperty("icon", "mt-pin")
+            addStringProperty("anchor", "bottom")
+        }
+    }
+
+    upsertSource(style, SRC_AREAS, FeatureCollection.fromFeatures(areas))
+    upsertSource(style, SRC_ROUTE, FeatureCollection.fromFeatures(listOfNotNull(line?.let { Feature.fromGeometry(it) })))
+    upsertSource(
+        style,
+        SRC_USER,
+        FeatureCollection.fromFeatures(listOfNotNull(userLocation?.let { Feature.fromGeometry(Point.fromLngLat(it.longitude, it.latitude)) })),
+    )
+    upsertSource(style, SRC_SYMBOLS, FeatureCollection.fromFeatures(symbols))
+
+    if (style.getLayer("mt-areas-fill") == null) {
+        style.addLayer(FillLayer("mt-areas-fill", SRC_AREAS).withProperties(PropertyFactory.fillColor(Expression.toColor(Expression.get("fill")))))
+        style.addLayer(
+            LineLayer("mt-areas-line", SRC_AREAS).withProperties(
+                PropertyFactory.lineColor(Expression.toColor(Expression.get("line"))),
+                PropertyFactory.lineWidth(1.5f),
+            ),
+        )
+        style.addLayer(
+            LineLayer("mt-route-line", SRC_ROUTE).withProperties(
+                PropertyFactory.lineColor(accent),
+                PropertyFactory.lineWidth(4.5f),
+                PropertyFactory.lineCap(Property.LINE_CAP_ROUND),
+                PropertyFactory.lineJoin(Property.LINE_JOIN_ROUND),
+            ),
+        )
+        style.addLayer(
+            CircleLayer("mt-user-dot", SRC_USER).withProperties(
+                PropertyFactory.circleRadius(7f),
+                PropertyFactory.circleColor(0xFF2196F3.toInt()),
+                PropertyFactory.circleStrokeColor(0xFFFFFFFF.toInt()),
+                PropertyFactory.circleStrokeWidth(2.5f),
+            ),
+        )
+        style.addLayer(
+            SymbolLayer("mt-symbols", SRC_SYMBOLS).withProperties(
+                PropertyFactory.iconImage(Expression.get("icon")),
+                PropertyFactory.iconAnchor(Expression.get("anchor")),
+                PropertyFactory.iconAllowOverlap(true),
+                PropertyFactory.iconIgnorePlacement(true),
+            ),
+        )
+    } else {
+        style.getLayer("mt-route-line")?.setProperties(PropertyFactory.lineColor(accent))
+    }
+}
+
+private fun upsertSource(style: Style, id: String, data: FeatureCollection) {
+    val existing = style.getSourceAs<GeoJsonSource>(id)
+    if (existing != null) existing.setGeoJson(data) else style.addSource(GeoJsonSource(id, data))
+}
+
+/** A circle of [radiusMeters] around a point, as a polygon. */
+private fun circleFeature(lat: Double, lon: Double, radiusMeters: Double, fill: String, line: String): Feature {
+    val steps = 64
+    val earth = 6_371_000.0
+    val latR = Math.toRadians(lat)
+    val ring = (0..steps).map { i ->
+        val a = 2 * Math.PI * i / steps
+        val dLat = radiusMeters / earth * Math.cos(a)
+        val dLon = radiusMeters / (earth * Math.cos(latR)) * Math.sin(a)
+        Point.fromLngLat(lon + Math.toDegrees(dLon), lat + Math.toDegrees(dLat))
+    }
+    return Feature.fromGeometry(Polygon.fromLngLats(listOf(ring))).apply {
+        addStringProperty("fill", fill)
+        addStringProperty("line", line)
+    }
+}
+
+private fun rgba(argb: Int, alpha: Float): String =
+    "rgba(${(argb shr 16) and 0xFF}, ${(argb shr 8) and 0xFF}, ${argb and 0xFF}, $alpha)"
+
+private fun GeoPoint.toLatLng() = LatLng(latitude, longitude)
+
+private fun MapView.applyCamera(m: MapLibreMap, center: LatLng, zoom: Double, animate: Boolean) {
+    val alreadySized = isSized()
+    whenSized {
+        val update = CameraUpdateFactory.newLatLngZoom(center, zoom)
+        if (animate && alreadySized) m.animateCamera(update, 450) else m.moveCamera(update)
+    }
+}
+
+private fun MapView.isSized(): Boolean = isLaidOut && width > 0 && height > 0
 
 /** Runs [action] now if the map has been laid out with a real size, otherwise right after it is. */
 private fun MapView.whenSized(action: () -> Unit) {
@@ -322,17 +522,7 @@ private fun MapView.whenSized(action: () -> Unit) {
     }
     addOnLayoutChangeListener(
         object : View.OnLayoutChangeListener {
-            override fun onLayoutChange(
-                v: View,
-                left: Int,
-                top: Int,
-                right: Int,
-                bottom: Int,
-                oldLeft: Int,
-                oldTop: Int,
-                oldRight: Int,
-                oldBottom: Int,
-            ) {
+            override fun onLayoutChange(v: View, l: Int, t: Int, r: Int, b: Int, ol: Int, ot: Int, or: Int, ob: Int) {
                 if (v.width > 0 && v.height > 0) {
                     v.removeOnLayoutChangeListener(this)
                     v.post { action() }
@@ -340,19 +530,4 @@ private fun MapView.whenSized(action: () -> Unit) {
             }
         },
     )
-}
-
-private fun placesBoundingBox(places: List<PlaceEntity>): BoundingBox {
-    var minLat = places.first().latitude
-    var maxLat = minLat
-    var minLon = places.first().longitude
-    var maxLon = minLon
-    places.forEach { p ->
-        minLat = minOf(minLat, p.latitude)
-        maxLat = maxOf(maxLat, p.latitude)
-        minLon = minOf(minLon, p.longitude)
-        maxLon = maxOf(maxLon, p.longitude)
-    }
-    val pad = 0.01
-    return BoundingBox(maxLat + pad, maxLon + pad, minLat - pad, minLon - pad)
 }

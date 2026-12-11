@@ -8,4 +8,7 @@ import com.miletrack.app.domain.model.DriveCategory
 object DriveListFilterState {
     /** Observable so a notification tap can switch the already-open trip list to a filter. */
     var pendingCategory: DriveCategory? by mutableStateOf(null)
+
+    /** Set when another screen (e.g. the "I need help" alert) asks to open Settings. */
+    var pendingOpenSettings: Boolean by mutableStateOf(false)
 }

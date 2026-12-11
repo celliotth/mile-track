@@ -21,6 +21,19 @@ android {
         versionCode = if (ciBuild != null) 1000 + ciBuild else 100
         versionName = if (ciBuild != null) "$versionBase.$ciBuild" else "$versionBase-local"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
+        // MileTrack Pro. Test builds keep every Pro feature unlocked; set
+        // miletrack.proUnlockedForTesting=false in gradle.properties for the Play Store launch.
+        buildConfigField(
+            "boolean",
+            "PRO_UNLOCKED_FOR_TESTING",
+            providers.gradleProperty("miletrack.proUnlockedForTesting").getOrElse("true"),
+        )
+        // Buying on crcdigital.me and entering an unlock code; off until the website is ready.
+        buildConfigField(
+            "boolean",
+            "PRO_WEB_CODES_ENABLED",
+            providers.gradleProperty("miletrack.proWebCodes").getOrElse("false"),
+        )
         vectorDrawables {
             useSupportLibrary = true
         }
@@ -59,6 +72,20 @@ android {
         compose = true
         buildConfig = true
     }
+    testOptions {
+        unitTests {
+            isIncludeAndroidResources = true
+            all {
+                // ./gradlew testDebugUnitTest -Pscreenshots=true renders app screenshots to build/screenshots.
+                it.systemProperty("miletrack.screenshots", providers.gradleProperty("screenshots").getOrElse("false"))
+                it.systemProperty("miletrack.screenshotDir", layout.buildDirectory.dir("screenshots").get().asFile.path)
+                // The screenshot test needs the debug-only Compose test activity,
+                // and is only run on request (-Pscreenshots=true), so normal builds skip it entirely.
+                val wantScreenshots = providers.gradleProperty("screenshots").getOrElse("false") == "true"
+                if (it.name.contains("Release") || !wantScreenshots) it.exclude("**/screenshots/AppScreenshotsTest*")
+            }
+        }
+    }
     packaging {
         resources {
             excludes += "/META-INF/{AL2.0,LGPL2.1}"
@@ -94,6 +121,10 @@ dependencies {
     implementation("com.google.accompanist:accompanist-permissions:0.36.0")
     implementation("androidx.work:work-runtime-ktx:2.9.1")
     implementation("org.osmdroid:osmdroid-android:6.1.18")
+    // Map drawing for OpenFreeMap's free vector maps (no account, no usage limits).
+    implementation("org.maplibre.gl:android-sdk:12.3.1")
+    // Google Play in-app purchase for MileTrack Pro (one-time product "miletrack_pro").
+    implementation("com.android.billingclient:billing:8.0.0")
 
     debugImplementation("androidx.compose.ui:ui-tooling")
     debugImplementation("androidx.compose.ui:ui-test-manifest")
@@ -102,4 +133,6 @@ dependencies {
     testImplementation("org.jetbrains.kotlinx:kotlinx-coroutines-test:1.9.0")
     testImplementation("org.robolectric:robolectric:4.14.1")
     testImplementation("androidx.room:room-testing:2.6.1")
+    testImplementation(composeBom)
+    testImplementation("androidx.compose.ui:ui-test-junit4")
 }

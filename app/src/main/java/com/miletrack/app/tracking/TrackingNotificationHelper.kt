@@ -12,6 +12,7 @@ import android.text.format.DateFormat
 import androidx.core.app.NotificationCompat
 import com.miletrack.app.R
 import com.miletrack.app.domain.model.DriveCategory
+import com.miletrack.app.emergency.EmergencyAlertActivity
 import com.miletrack.app.ui.MainActivity
 import java.util.concurrent.TimeUnit
 
@@ -56,6 +57,7 @@ object TrackingNotificationHelper {
         useMetric: Boolean,
         startTimeMillis: Long,
         elapsedMillis: Long,
+        passenger: Boolean = false,
     ): Notification {
         val unit = if (useMetric) "km" else "mi"
         val distance = if (useMetric) distanceMiles * 1.60934 else distanceMiles
@@ -69,23 +71,65 @@ object TrackingNotificationHelper {
             started,
         )
         val end = actionPendingIntent(context, DriveTrackingActionReceiver.ACTION_END_DRIVE, 10)
-        val discard = actionPendingIntent(context, DriveTrackingActionReceiver.ACTION_NOT_A_DRIVE, 11)
+        // "Passenger" covers riding along and false starts: the trip isn't saved when it ends.
+        val passengerAction = if (passenger) {
+            actionPendingIntent(context, DriveTrackingActionReceiver.ACTION_PASSENGER_OFF, 13)
+        } else {
+            actionPendingIntent(context, DriveTrackingActionReceiver.ACTION_PASSENGER, 11)
+        }
+        val help = PendingIntent.getActivity(
+            context,
+            12,
+            EmergencyAlertActivity.intent(context),
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
+        )
         return baseBuilder(context)
-            .setContentTitle(context.getString(R.string.drive_in_progress_title))
-            .setContentText(text)
-            .setStyle(NotificationCompat.BigTextStyle().bigText(text))
+            .setContentTitle(
+                if (passenger) "Riding as a passenger" else context.getString(R.string.drive_in_progress_title),
+            )
+            .setContentText(if (passenger) "This ride won't be saved · $text" else text)
+            .setStyle(NotificationCompat.BigTextStyle().bigText(if (passenger) "This ride won't be saved · $text" else text))
             .setSmallIcon(R.drawable.ic_notification_car)
             .setOnlyAlertOnce(true)
+            // First, so it's the left-most button when the notification is pulled down.
+            .addAction(0, context.getString(R.string.action_need_help), help)
             .addAction(0, context.getString(R.string.action_end_drive), end)
-            .addAction(0, context.getString(R.string.action_not_a_drive), discard)
+            .addAction(0, if (passenger) "Save it after all" else "I'm a passenger", passengerAction)
             .build()
     }
 
-    fun showDriveComplete(context: Context, driveId: Long, miles: Double, useMetric: Boolean) {
+    fun showDriveComplete(
+        context: Context,
+        driveId: Long,
+        miles: Double,
+        useMetric: Boolean,
+        category: DriveCategory = DriveCategory.UNCLASSIFIED,
+    ) {
         ensureChannels(context)
         val unit = if (useMetric) "km" else "mi"
         val distance = if (useMetric) miles * 1.60934 else miles
         val mgr = context.getSystemService(NotificationManager::class.java)
+        if (category != DriveCategory.UNCLASSIFIED) {
+            // A rule already sorted this trip, so don't ask. Just say what it was saved as.
+            val open = PendingIntent.getActivity(
+                context,
+                0,
+                Intent(context, MainActivity::class.java),
+                PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
+            )
+            val sorted = NotificationCompat.Builder(context, CHANNEL_DRIVE_COMPLETE)
+                .setSmallIcon(R.drawable.ic_notification_car)
+                .setContentTitle(context.getString(R.string.drive_complete_title))
+                .setContentText(
+                    context.getString(R.string.drive_sorted_text, distance, unit, category.label),
+                )
+                .setContentIntent(open)
+                .setSilent(true)
+                .setAutoCancel(true)
+                .build()
+            mgr.notify(driveCompleteNotificationId(driveId), sorted)
+            return
+        }
         val personal = actionIntent(context, driveId, DriveCategory.PERSONAL)
         val business = actionIntent(context, driveId, DriveCategory.BUSINESS)
         val volunteer = actionIntent(context, driveId, DriveCategory.VOLUNTEER)

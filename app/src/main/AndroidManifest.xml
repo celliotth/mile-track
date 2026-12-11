@@ -19,6 +19,14 @@
         android:name="android.permission.BLUETOOTH"
         android:maxSdkVersion="30" />
     <uses-permission android:name="android.permission.BLUETOOTH_CONNECT" />
+    <!-- "I need help": text and call the user's emergency contacts. Asked for only when the
+         user sets up an emergency contact. Phones without telephony can still install the app. -->
+    <uses-permission android:name="android.permission.SEND_SMS" />
+    <uses-permission android:name="android.permission.CALL_PHONE" />
+    <uses-permission android:name="android.permission.VIBRATE" />
+    <uses-feature
+        android:name="android.hardware.telephony"
+        android:required="false" />
 
     <queries>
         <package android:name="com.google.android.apps.maps" />
@@ -52,6 +60,17 @@
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
         </activity>
+
+        <activity
+            android:name=".emergency.EmergencyAlertActivity"
+            android:exported="false"
+            android:launchMode="singleTask"
+            android:taskAffinity="com.miletrack.app.emergency"
+            android:excludeFromRecents="true"
+            android:showWhenLocked="true"
+            android:turnScreenOn="true"
+            android:configChanges="orientation|screenSize|screenLayout|keyboardHidden|uiMode"
+            android:theme="@style/Theme.MileTrack" />
 
         <service
             android:name=".tracking.DriveTrackingService"

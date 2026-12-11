@@ -13,6 +13,25 @@ On-device Android mileage tracker (MileIQ-style) for sideloading on two phones. 
 - Manual add/edit/delete drives, monthly summary, settings (units, stop timeout, mileage rate)
 - Boot restart of tracking when enabled
 
+## I need help (emergency contacts)
+
+During a drive, a big red **I need help** button sits on the drive card in the app, and an
+**🆘 I need help** button is first in the "Drive in progress" notification.
+
+1. Pressing it opens a full-screen alert with a loud alarm and one huge **FALSE ALARM – I'm OK**
+   button showing the countdown (5–60 s, default 10 s).
+2. If nobody taps it, MileTrack does what the user chose in **Settings → I need help**: texts every
+   emergency contact a Google Maps link to the current location, calls the first contact, or both.
+3. Afterwards the screen offers **Call 911** and **Text my location again**.
+
+Setup lives in **Settings → I need help**: your name (used in the text), up to 5 contacts (pick from
+the phone's contacts or type a number), the action, the countdown length, and **Send test text**.
+It needs the SMS and phone-call permissions, which are only asked for there. Without the call
+permission, the dialer opens with the number filled in. MileTrack never calls 911 on its own.
+
+**Google Play note:** sending texts needs an approved SMS permission declaration (the
+physical-safety / emergency-alert exception) before a Play release.
+
 ## Requirements
 
 - Android **8.0+** (API 26+), tested target SDK 35

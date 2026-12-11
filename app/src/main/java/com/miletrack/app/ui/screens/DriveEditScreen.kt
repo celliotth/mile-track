@@ -15,10 +15,12 @@ import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ExposedDropdownMenuBox
 import androidx.compose.material3.ExposedDropdownMenuDefaults
 import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.SuggestionChip
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableDoubleStateOf
@@ -67,6 +69,8 @@ fun DriveEditScreen(driveId: Long?, onDone: () -> Unit) {
     var showSaveStartPlace by remember { mutableStateOf(false) }
     var showSaveEndPlace by remember { mutableStateOf(false) }
     var routePath by remember { mutableStateOf<List<GeoPoint>>(emptyList()) }
+    var routePoints by remember { mutableStateOf<List<com.miletrack.app.domain.split.RoutePoint>>(emptyList()) }
+    var showSplit by remember { mutableStateOf(false) }
     // Exact stored distance, so opening and saving a trip without touching Miles doesn't round it.
     var originalMiles by remember { mutableStateOf<Double?>(null) }
     val appContext = LocalContext.current.applicationContext
@@ -98,9 +102,20 @@ fun DriveEditScreen(driveId: Long?, onDone: () -> Unit) {
                     zone,
                 )
             }
-            routePath = container.repository.getRoute(driveId).map { GeoPoint(it.latitude, it.longitude) }
+            val route = container.repository.getRoute(driveId)
+            routePath = route.map { GeoPoint(it.latitude, it.longitude) }
+            routePoints = route.map { com.miletrack.app.domain.split.RoutePoint(it.latitude, it.longitude, it.timestampMillis) }
         }
     }
+
+    val savedPlaces by container.repository.places.collectAsState(initial = emptyList())
+    val placeLabels = remember(savedPlaces) {
+        savedPlaces.map {
+            com.miletrack.app.domain.places.PlaceLabelCandidate(it.name, it.latitude, it.longitude, it.radiusMeters)
+        }
+    }
+    val startPlaceName = com.miletrack.app.domain.places.SavedPlaceLabel.nameAt(startLat, startLng, placeLabels)
+    val endPlaceName = com.miletrack.app.domain.places.SavedPlaceLabel.nameAt(endLat, endLng, placeLabels)
 
     val hasRoute = (startLat != 0.0 || startLng != 0.0) && (endLat != 0.0 || endLng != 0.0)
 
@@ -135,14 +150,24 @@ fun DriveEditScreen(driveId: Long?, onDone: () -> Unit) {
                 modifier = Modifier.fillMaxWidth(),
                 zoneId = zone,
             )
-            OutlinedTextField(startAddress, { startAddress = it }, label = { Text("Start address") }, modifier = Modifier.fillMaxWidth())
-            if (hasRoute) {
+            OutlinedTextField(
+                startAddress,
+                { startAddress = it },
+                label = { Text(startPlaceName?.let { "Start · $it" } ?: "Start address") },
+                modifier = Modifier.fillMaxWidth(),
+            )
+            if (hasRoute && startPlaceName == null) {
                 OutlinedButton(onClick = { showSaveStartPlace = true }, modifier = Modifier.padding(vertical = 4.dp)) {
                     Text("Save start as place")
                 }
             }
-            OutlinedTextField(endAddress, { endAddress = it }, label = { Text("End address") }, modifier = Modifier.fillMaxWidth())
-            if (hasRoute) {
+            OutlinedTextField(
+                endAddress,
+                { endAddress = it },
+                label = { Text(endPlaceName?.let { "End · $it" } ?: "End address") },
+                modifier = Modifier.fillMaxWidth(),
+            )
+            if (hasRoute && endPlaceName == null) {
                 OutlinedButton(onClick = { showSaveEndPlace = true }) { Text("Save end as place") }
             }
             OutlinedTextField(notes, { notes = it }, label = { Text("Purpose / notes") }, modifier = Modifier.fillMaxWidth())
@@ -189,40 +214,62 @@ fun DriveEditScreen(driveId: Long?, onDone: () -> Unit) {
                     }
                 }
             }
-            Button(
-                onClick = {
-                    scope.launch {
-                        val start = startDateTime.atZone(zone).toInstant().toEpochMilli()
-                        val end = endDateTime.atZone(zone).toInstant().toEpochMilli()
-                        val entity = DriveEntity(
-                            id = driveId ?: 0,
-                            startTimeMillis = start,
-                            endTimeMillis = end,
-                            startLatitude = startLat,
-                            startLongitude = startLng,
-                            endLatitude = endLat,
-                            endLongitude = endLng,
-                            startAddress = startAddress,
-                            endAddress = endAddress,
-                            distanceMiles = originalMiles
-                                ?.takeIf { miles == formatMiles(it) }
-                                ?: miles.toDoubleOrNull()
-                                ?: 0.0,
-                            category = category,
-                            purposeNotes = notes,
-                            organization = organization.trim(),
-                            isManual = driveId == null,
-                        )
-                        container.repository.upsertManual(entity)
-                        if (driveId != null && category != DriveCategory.UNCLASSIFIED) {
-                            TrackingNotificationHelper.dismissDriveComplete(appContext, driveId)
+            // Save and Split trip sit side by side; on a narrow screen or with large text they wrap to two rows.
+            com.miletrack.app.ui.components.EvenButtonRow(modifier = Modifier.fillMaxWidth().padding(top = 16.dp)) {
+                Button(
+                    onClick = {
+                        scope.launch {
+                            val start = startDateTime.atZone(zone).toInstant().toEpochMilli()
+                            val end = endDateTime.atZone(zone).toInstant().toEpochMilli()
+                            val entity = DriveEntity(
+                                id = driveId ?: 0,
+                                startTimeMillis = start,
+                                endTimeMillis = end,
+                                startLatitude = startLat,
+                                startLongitude = startLng,
+                                endLatitude = endLat,
+                                endLongitude = endLng,
+                                startAddress = startAddress,
+                                endAddress = endAddress,
+                                distanceMiles = originalMiles
+                                    ?.takeIf { miles == formatMiles(it) }
+                                    ?: miles.toDoubleOrNull()
+                                    ?: 0.0,
+                                category = category,
+                                purposeNotes = notes,
+                                organization = organization.trim(),
+                                isManual = driveId == null,
+                            )
+                            container.repository.upsertManual(entity)
+                            if (driveId != null && category != DriveCategory.UNCLASSIFIED) {
+                                TrackingNotificationHelper.dismissDriveComplete(appContext, driveId)
+                            }
+                            onDone()
                         }
-                        onDone()
+                    },
+                ) { Text("Save") }
+                if (driveId != null && com.miletrack.app.domain.split.TripSplit.canSplit(routePoints)) {
+                    OutlinedButton(onClick = { showSplit = true }) {
+                        Text("Split trip")
                     }
-                },
-                modifier = Modifier.padding(top = 16.dp),
-            ) { Text("Save") }
+                }
+            }
         }
+    }
+
+    if (showSplit && driveId != null) {
+        SplitTripDialog(
+            points = routePoints,
+            totalMiles = originalMiles ?: miles.toDoubleOrNull() ?: 0.0,
+            onDismiss = { showSplit = false },
+            onSplit = { index ->
+                showSplit = false
+                scope.launch {
+                    container.repository.splitDrive(driveId, index)
+                    onDone()
+                }
+            },
+        )
     }
 
     AddPlaceSheet(
@@ -250,3 +297,48 @@ private fun suggestPlaceName(address: String): String =
 
 /** One decimal place, like the odometer — 5.575124501209343 → "5.6". */
 private fun formatMiles(miles: Double): String = String.format(Locale.US, "%.1f", miles)
+
+@Composable
+private fun SplitTripDialog(
+    points: List<com.miletrack.app.domain.split.RoutePoint>,
+    totalMiles: Double,
+    onDismiss: () -> Unit,
+    onSplit: (Int) -> Unit,
+) {
+    val split = com.miletrack.app.domain.split.TripSplit
+    val range = split.splitRange(points)
+    var index by remember { mutableStateOf(split.suggestedIndex(points)) }
+    val preview = split.preview(points, index, totalMiles)
+    val context = LocalContext.current
+    val time = android.text.format.DateFormat.getTimeFormat(context).format(java.util.Date(preview.splitTimeMillis))
+    androidx.compose.material3.AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("Split trip") },
+        text = {
+            androidx.compose.foundation.layout.Column {
+                Text("Use this when one trip was really two (for example, you stopped and the app kept recording). Slide to where the first trip ended. It starts at your longest stop.")
+                Text(
+                    "Split at $time",
+                    style = androidx.compose.material3.MaterialTheme.typography.titleMedium,
+                    modifier = Modifier.padding(top = 12.dp),
+                )
+                if (range.first < range.last) {
+                    androidx.compose.material3.Slider(
+                        value = index.toFloat(),
+                        onValueChange = { index = it.toInt().coerceIn(range) },
+                        valueRange = range.first.toFloat()..range.last.toFloat(),
+                    )
+                }
+                Text("First trip: ${formatMiles(preview.firstMiles)} mi")
+                Text("Second trip: ${formatMiles(preview.secondMiles)} mi")
+                Text(
+                    "Both trips keep this trip's category and organization. You can change either afterwards.",
+                    style = androidx.compose.material3.MaterialTheme.typography.bodySmall,
+                    modifier = Modifier.padding(top = 8.dp),
+                )
+            }
+        },
+        confirmButton = { TextButton(onClick = { onSplit(index) }) { Text("Split") } },
+        dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } },
+    )
+}

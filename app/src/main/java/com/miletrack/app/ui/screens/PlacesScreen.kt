@@ -23,6 +23,7 @@ import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.MyLocation
 import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.Search
+import androidx.compose.material.icons.filled.Place
 import androidx.compose.material3.BottomSheetDefaults
 import androidx.compose.material3.BottomSheetScaffold
 import androidx.compose.material3.Card
@@ -236,19 +237,14 @@ fun PlacesScreen() {
                     .fillMaxWidth()
                     .padding(horizontal = 16.dp, vertical = 12.dp),
             ) {
+                com.miletrack.app.ui.places.PlacesListHeader(places)
                 if (places.isEmpty()) {
                     Text(
-                        "No saved places yet. Search, long-press the map, or tap + to add Home, Office, or client sites.",
+                        "No saved places yet. Search, long-press the map, or tap + to add Home, Office, or client sites. Got a places file from a coworker? Tap Import.",
                         style = MaterialTheme.typography.bodyMedium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                 } else {
-                    Text(
-                        "${places.size} saved place${if (places.size == 1) "" else "s"}",
-                        style = MaterialTheme.typography.titleMedium,
-                        fontWeight = FontWeight.SemiBold,
-                        modifier = Modifier.padding(bottom = 4.dp),
-                    )
                     LazyColumn(
                         contentPadding = PaddingValues(bottom = 24.dp),
                         verticalArrangement = Arrangement.spacedBy(8.dp),
@@ -505,22 +501,20 @@ private fun PlaceRow(
     onDelete: () -> Unit,
 ) {
     var menuOpen by remember { mutableStateOf(false) }
-    Card(
-        modifier = Modifier.fillMaxWidth(),
-        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant),
-    ) {
+    com.miletrack.app.ui.components.GlassCard(contentPadding = 0.dp) {
         Row(
             modifier = Modifier
                 .fillMaxWidth()
                 .clickable(onClick = onTap)
-                .padding(start = 16.dp, end = 4.dp, top = 16.dp, bottom = 16.dp),
+                .padding(start = 14.dp, end = 4.dp, top = 14.dp, bottom = 14.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            Column(modifier = Modifier.weight(1f)) {
+            com.miletrack.app.ui.components.IconBadge(Icons.Default.Place, MaterialTheme.colorScheme.primary, size = 40.dp)
+            Column(modifier = Modifier.weight(1f).padding(start = 12.dp)) {
                 Text(place.name, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
                 Text(place.displayAddress(), style = MaterialTheme.typography.bodyMedium)
                 if (place.organization.isNotBlank()) {
-                    Text(place.organization, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.primary)
+                    Text(place.organization, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
                 Text(
                     "Radius: ${PlaceRadiusFormatter.sliderLabel(place.radiusMeters, useMetric)}",
