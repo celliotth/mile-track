@@ -14,6 +14,8 @@ import androidx.compose.material3.Surface
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.lifecycleScope
@@ -52,7 +54,22 @@ class MainActivity : ComponentActivity() {
             DriveTrackingService.rereregisterActivityRecognition(this)
         }
         lifecycleScope.launch { app.permissionHealthMonitor.refresh() }
+        // Background location is its own step, after its own disclosure.
+        if (PermissionHealthFixer.needsBackgroundLocation(this)) {
+            disclosure = LocationDisclosure.BACKGROUND
+        }
     }
+
+    // On Android 11+ this opens the app's location settings page ("Allow all the time").
+    private val backgroundLocationLauncher = registerForActivityResult(
+        ActivityResultContracts.RequestPermission(),
+    ) {
+        maybeStartTracking()
+        lifecycleScope.launch { app.permissionHealthMonitor.refresh() }
+    }
+
+    /** The location disclosure dialog on screen, if any. */
+    private var disclosure by mutableStateOf<LocationDisclosure?>(null)
 
     private val backupTreeLauncher = registerForActivityResult(
         ActivityResultContracts.OpenDocumentTree(),
@@ -98,7 +115,7 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         enableEdgeToEdge()
         super.onCreate(savedInstanceState)
-        requestRuntimePermissions()
+        if (savedInstanceState == null) requestRuntimePermissions()
         lifecycleScope.launch { app.permissionHealthMonitor.refresh() }
         setContent {
             val settings by app.settingsRepository.settings.collectAsState(initial = UserSettings())
@@ -113,7 +130,7 @@ class MainActivity : ComponentActivity() {
                             onFix = { row -> handleFix(row) },
                             onFixKind = { kind -> handleFixKind(kind) },
                             requestPermissions = {
-                                permissionLauncher.launch(PermissionHealthFixer.runtimePermissionBatch())
+                                requestRuntimePermissions()
                             },
                             chooseBackupFolder = { launchBackupFolderPicker() },
                         ),
@@ -126,6 +143,23 @@ class MainActivity : ComponentActivity() {
                         ),
                     ) {
                         MileTrackNavHost()
+                    }
+                    disclosure?.let { kind ->
+                        LocationDisclosureDialog(
+                            kind = kind,
+                            onContinue = {
+                                disclosure = null
+                                when (kind) {
+                                    LocationDisclosure.FOREGROUND ->
+                                        permissionLauncher.launch(PermissionHealthFixer.runtimePermissionBatch())
+                                    LocationDisclosure.BACKGROUND ->
+                                        backgroundLocationLauncher.launch(
+                                            android.Manifest.permission.ACCESS_BACKGROUND_LOCATION,
+                                        )
+                                }
+                            },
+                            onNotNow = { disclosure = null },
+                        )
                     }
                 }
             }
@@ -179,9 +213,7 @@ class MainActivity : ComponentActivity() {
             else -> PermissionHealthFixer.apply(
                 this,
                 row.fixAction,
-                requestPermissions = {
-                    permissionLauncher.launch(PermissionHealthFixer.runtimePermissionBatch())
-                },
+                requestPermissions = { requestRuntimePermissions() },
             )
         }
     }
@@ -199,15 +231,21 @@ class MainActivity : ComponentActivity() {
             else -> PermissionHealthFixer.apply(
                 this,
                 kind,
-                requestPermissions = {
-                    permissionLauncher.launch(PermissionHealthFixer.runtimePermissionBatch())
-                },
+                requestPermissions = { requestRuntimePermissions() },
             )
         }
     }
 
+    /**
+     * Shows the location disclosure before Android's location prompt the first time; once location
+     * is granted, asks for the rest (activity, notifications) and then background location.
+     */
     private fun requestRuntimePermissions() {
-        permissionLauncher.launch(PermissionHealthFixer.runtimePermissionBatch())
+        if (PermissionHealthFixer.hasForegroundLocation(this)) {
+            permissionLauncher.launch(PermissionHealthFixer.runtimePermissionBatch())
+        } else {
+            disclosure = LocationDisclosure.FOREGROUND
+        }
     }
 
     private fun maybeStartTracking() {

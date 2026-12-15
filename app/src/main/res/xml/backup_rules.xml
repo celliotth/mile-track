@@ -2,5 +2,6 @@
 <full-backup-content>
     <include domain="database" path="." />
     <include domain="sharedpref" path="." />
-    <include domain="datastore" path="." />
+    <!-- DataStore files live under files/datastore. -->
+    <include domain="file" path="datastore/" />
 </full-backup-content>

@@ -69,7 +69,7 @@ fun SettingsScreen() {
     val healthActions = LocalHealthActions.current
     val backupActions = LocalBackupUiActions.current
     val backupSettings by container.backupSettingsRepository.settings.collectAsState(initial = BackupSettings())
-    // Phones set up before the rename keep their "MileTrack" folder; name the folder they actually use.
+    // Phones set up before the rename keep their "LocalMiles" folder; name the folder they actually use.
     val appFolder = if (backupSettings.backupFolderDisplayPath?.endsWith(" › $LEGACY_APP_ROOT_FOLDER") == true) {
         LEGACY_APP_ROOT_FOLDER
     } else {
