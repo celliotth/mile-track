@@ -215,28 +215,27 @@ data class FloatingNavItem(
 )
 
 /**
- * Rounded bottom bar that floats above the page. The selected tab gets a "headlight": a small lamp
- * along the bar's top edge with a beam of light fading down over its icon.
- * Light mode: white bar, grey icons, accent-coloured lamp and icon.
- * Dark mode: accent-coloured bar, white icons, white lamp and beam.
+ * Pill-shaped bottom bar that floats above the page. The selected tab gets the front of a car
+ * along the bar's top edge, its two headlights throwing beams down over the tab's icon and label.
+ * Light mode: white bar. Dark mode: near-black bar. Grey tabs, accent-coloured selected tab and car.
  */
 @Composable
 fun FloatingNavBar(items: List<FloatingNavItem>, modifier: Modifier = Modifier) {
     val dark = LocalIsDarkTheme.current
     val scheme = MaterialTheme.colorScheme
-    val barColor = if (dark) scheme.primary else Color.White
-    // On the colored bar the lamp is white, like a real headlight, whatever the accent color.
-    val idle = if (dark) Color.White.copy(alpha = 0.72f) else Color(0xFFB4B4B8)
-    val light = if (dark) Color.White else scheme.primary
+    val barColor = if (dark) Color(0xFF1C1F24) else Color.White
+    val idle = if (dark) Color(0xFF8B9099) else Color(0xFF9A9CA3)
+    val accent = scheme.primary
+    val beam = if (dark) Color(0xFFD9D9D9) else Color(0xFFFFB37A)
     Box(
         modifier = modifier
             .fillMaxWidth()
             .background(scheme.background)
             .navigationBarsPadding()
-            .padding(horizontal = 20.dp, vertical = 10.dp),
+            .padding(horizontal = 16.dp, vertical = 10.dp),
     ) {
         Surface(
-            shape = RoundedCornerShape(18.dp),
+            shape = RoundedCornerShape(percent = 50),
             color = barColor,
             border = if (dark) null else BorderStroke(1.dp, scheme.outlineVariant.copy(alpha = 0.6f)),
             shadowElevation = 8.dp,
@@ -245,27 +244,36 @@ fun FloatingNavBar(items: List<FloatingNavItem>, modifier: Modifier = Modifier) 
             Row(
                 verticalAlignment = Alignment.CenterVertically,
                 modifier = Modifier
-                    .height(64.dp)
-                    .padding(horizontal = 8.dp),
+                    .height(76.dp)
+                    .padding(horizontal = 18.dp),
             ) {
                 items.forEach { item ->
                     val glow by androidx.compose.animation.core.animateFloatAsState(
                         targetValue = if (item.selected) 1f else 0f,
-                        animationSpec = androidx.compose.animation.core.tween(220),
+                        animationSpec = androidx.compose.animation.core.tween(240),
                         label = "headlight",
                     )
-                    val tint = androidx.compose.ui.graphics.lerp(idle, light, glow)
-                    Box(
-                        contentAlignment = Alignment.Center,
+                    val tint = androidx.compose.ui.graphics.lerp(idle, accent, glow)
+                    Column(
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.Bottom,
                         modifier = Modifier
                             .weight(1f)
                             .fillMaxHeight()
-                            .drawBehind { drawHeadlight(light, glow) }
+                            .drawBehind { drawCarFront(accent, beam, glow) }
                             .clickable(role = Role.Tab, onClick = item.onClick)
                             .semantics { selected = item.selected }
-                            .testTag(item.testTag),
+                            .testTag(item.testTag)
+                            .padding(bottom = 9.dp),
                     ) {
-                        Icon(item.icon, contentDescription = item.label, tint = tint, modifier = Modifier.size(26.dp))
+                        Icon(item.icon, contentDescription = null, tint = tint, modifier = Modifier.size(24.dp))
+                        Text(
+                            item.label,
+                            color = tint,
+                            fontSize = 12.sp,
+                            fontWeight = if (item.selected) FontWeight.Bold else FontWeight.Medium,
+                            maxLines = 1,
+                        )
                     }
                 }
             }
@@ -273,31 +281,93 @@ fun FloatingNavBar(items: List<FloatingNavItem>, modifier: Modifier = Modifier) 
     }
 }
 
-/** The selected tab's lamp (a short bar on the top edge) and its beam, a trapezoid fading downward. */
-private fun androidx.compose.ui.graphics.drawscope.DrawScope.drawHeadlight(color: Color, strength: Float) {
+/** Road icon for the trips tab: a road narrowing into the distance with a dashed centre line. */
+val RoadIcon: ImageVector by lazy {
+    ImageVector.Builder("Road", 24.dp, 24.dp, 24f, 24f).apply {
+        addPath(
+            pathData = androidx.compose.ui.graphics.vector.PathParser().parsePathString(
+                "M7.2,3h9.6l5.2,18h-20zM8.7,5l-4,14h14.6l-4,-14zM11.1,7.2h1.8v3.4h-1.8zM11.1,12.6h1.8v3.8h-1.8z",
+            ).toNodes(),
+            pathFillType = androidx.compose.ui.graphics.PathFillType.EvenOdd,
+            fill = androidx.compose.ui.graphics.SolidColor(Color.Black),
+        )
+    }.build()
+}
+
+/**
+ * The selected tab's car: roof and windshield at the bar's top edge, body with two glowing
+ * headlights and a grille, bumper, tyres, and a beam below each headlight. Drawn on a 208 x 80
+ * grid (u) scaled to the tab; it slides down from the bar's edge as the tab is selected.
+ */
+private fun androidx.compose.ui.graphics.drawscope.DrawScope.drawCarFront(body: Color, beam: Color, strength: Float) {
     if (strength <= 0f) return
-    val lampWidth = 34.dp.toPx()
-    val lampHeight = 3.dp.toPx()
-    val beamBottom = size.width * 0.82f
-    val cx = size.width / 2f
-    val beam = androidx.compose.ui.graphics.Path().apply {
-        moveTo(cx - lampWidth / 2f, 0f)
-        lineTo(cx + lampWidth / 2f, 0f)
-        lineTo(cx + beamBottom / 2f, size.height)
-        lineTo(cx - beamBottom / 2f, size.height)
+    val carWidth = minOf(size.width * 0.62f, 60.dp.toPx())
+    val u = carWidth / 208f
+    val left = (size.width - carWidth) / 2f
+    val top = -(1f - strength) * 30f * u
+    fun x(v: Float) = left + v * u
+    fun y(v: Float) = top + v * u
+    fun poly(vararg pts: Float) = androidx.compose.ui.graphics.Path().apply {
+        moveTo(x(pts[0]), y(pts[1]))
+        var i = 2
+        while (i < pts.size) { lineTo(x(pts[i]), y(pts[i + 1])); i += 2 }
         close()
     }
-    drawPath(
-        beam,
-        Brush.verticalGradient(
-            0f to color.copy(alpha = 0.32f * strength),
-            1f to color.copy(alpha = 0f),
-        ),
+    val a = strength
+    // Beams, under everything else.
+    val beamBrush = Brush.verticalGradient(
+        0f to beam.copy(alpha = 0.55f * a),
+        1f to beam.copy(alpha = 0f),
+        startY = y(60f),
+        endY = size.height,
     )
+    val bottom = (size.height - top) / u
+    drawPath(poly(22f, 60f, 60f, 60f, 84f, bottom, -6f, bottom), beamBrush)
+    drawPath(poly(148f, 60f, 186f, 60f, 214f, bottom, 124f, bottom), beamBrush)
+    // Tyres peeking out under the bumper.
+    val tyre = Color(0xFF26282C).copy(alpha = a)
+    val tyreRadius = androidx.compose.ui.geometry.CornerRadius(5f * u, 5f * u)
+    drawRoundRect(tyre, androidx.compose.ui.geometry.Offset(x(8f), y(56f)), androidx.compose.ui.geometry.Size(28f * u, 24f * u), tyreRadius)
+    drawRoundRect(tyre, androidx.compose.ui.geometry.Offset(x(172f), y(56f)), androidx.compose.ui.geometry.Size(28f * u, 24f * u), tyreRadius)
+    // Roof and windshield.
+    drawPath(poly(14f, 0f, 194f, 0f, 200f, 26f, 8f, 26f), body.copy(alpha = a))
+    drawPath(poly(32f, 0f, 176f, 0f, 164f, 11f, 44f, 11f), Color.White.copy(alpha = 0.35f * a))
+    // Body.
     drawRoundRect(
-        color = color.copy(alpha = strength),
-        topLeft = androidx.compose.ui.geometry.Offset(cx - lampWidth / 2f, 0f),
-        size = androidx.compose.ui.geometry.Size(lampWidth, lampHeight),
-        cornerRadius = androidx.compose.ui.geometry.CornerRadius(lampHeight, lampHeight),
+        body.copy(alpha = a),
+        androidx.compose.ui.geometry.Offset(x(0f), y(22f)),
+        androidx.compose.ui.geometry.Size(208f * u, 46f * u),
+        androidx.compose.ui.geometry.CornerRadius(14f * u, 14f * u),
     )
+    // Bumper.
+    drawRoundRect(
+        Color.White.copy(alpha = 0.35f * a),
+        androidx.compose.ui.geometry.Offset(x(4f), y(56f)),
+        androidx.compose.ui.geometry.Size(200f * u, 10f * u),
+        androidx.compose.ui.geometry.CornerRadius(5f * u, 5f * u),
+    )
+    // Grille.
+    drawPath(poly(72f, 30f, 136f, 30f, 130f, 50f, 78f, 50f), Color(0xFF2B2B2E).copy(alpha = a))
+    drawLine(body.copy(alpha = a), androidx.compose.ui.geometry.Offset(x(82f), y(37f)), androidx.compose.ui.geometry.Offset(x(126f), y(37f)), 2.5f * u)
+    drawLine(body.copy(alpha = a), androidx.compose.ui.geometry.Offset(x(84f), y(43f)), androidx.compose.ui.geometry.Offset(x(124f), y(43f)), 2.5f * u)
+    // Headlights: a warm glow with a bright core.
+    listOf(40f, 168f).forEach { cx ->
+        val c = androidx.compose.ui.geometry.Offset(x(cx), y(40f))
+        drawCircle(
+            Brush.radialGradient(
+                0f to Color(0xFFFFF3B0).copy(alpha = a),
+                0.55f to Color(0xFFFFC857).copy(alpha = 0.8f * a),
+                1f to Color(0xFFFFC857).copy(alpha = 0f),
+                center = c,
+                radius = 22f * u,
+            ),
+            radius = 22f * u,
+            center = c,
+        )
+        drawOval(
+            Color.White.copy(alpha = a),
+            androidx.compose.ui.geometry.Offset(c.x - 13f * u, c.y - 4f * u),
+            androidx.compose.ui.geometry.Size(26f * u, 8f * u),
+        )
+    }
 }
