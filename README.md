@@ -1,6 +1,6 @@
 # LocalMiles
 
-_Formerly called MileTrack. The code package (`com.miletrack.app`) and internal names still use the old name; phones set up before the rename keep their `MileTrack` backup folder._
+_Formerly called MileTrack. The app ID is `me.crcdigital.localmiles`; the Kotlin package (`com.miletrack.app`) and internal names still use the old name; phones set up before the rename keep their `MileTrack` backup folder._
 
 On-device Android mileage tracker (MileIQ-style) for sideloading on two phones. **No backend, no accounts, no cloud** — trips live in local Room/SQLite.
 

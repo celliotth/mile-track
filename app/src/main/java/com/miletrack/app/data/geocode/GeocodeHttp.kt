@@ -6,7 +6,7 @@ import java.net.URI
 
 internal object GeocodeHttp {
     const val USER_AGENT: String =
-        "LocalMiles/${BuildConfig.VERSION_NAME} (com.miletrack.app; on-device mileage tracker)"
+        "LocalMiles/${BuildConfig.VERSION_NAME} (me.crcdigital.localmiles; on-device mileage tracker)"
 
     fun getText(url: String): String? = runCatching {
         val conn = URI(url).toURL().openConnection() as HttpURLConnection

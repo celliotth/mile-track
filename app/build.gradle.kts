@@ -10,7 +10,9 @@ android {
     compileSdk = 35
 
     defaultConfig {
-        applicationId = "com.miletrack.app"
+        // Changed from com.miletrack.app with the LocalMiles rename, before the Play launch.
+        // The Kotlin package (namespace) keeps the old name; only the installed app ID changed.
+        applicationId = "me.crcdigital.localmiles"
         minSdk = 26
         targetSdk = 35
         // Every GitHub build gets a higher versionCode than the last (the workflow run number),
