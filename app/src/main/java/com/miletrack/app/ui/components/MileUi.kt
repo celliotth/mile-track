@@ -225,8 +225,9 @@ fun FloatingNavBar(items: List<FloatingNavItem>, modifier: Modifier = Modifier) 
     val dark = LocalIsDarkTheme.current
     val scheme = MaterialTheme.colorScheme
     val barColor = if (dark) scheme.primary else Color.White
-    val idle = if (dark) scheme.onPrimary.copy(alpha = 0.85f) else Color(0xFFB4B4B8)
-    val light = if (dark) scheme.onPrimary else scheme.primary
+    // On the colored bar the lamp is white, like a real headlight, whatever the accent color.
+    val idle = if (dark) Color.White.copy(alpha = 0.72f) else Color(0xFFB4B4B8)
+    val light = if (dark) Color.White else scheme.primary
     Box(
         modifier = modifier
             .fillMaxWidth()
