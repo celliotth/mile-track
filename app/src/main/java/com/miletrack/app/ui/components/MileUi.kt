@@ -1,6 +1,11 @@
 package com.miletrack.app.ui.components
 
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.selected
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.runtime.getValue
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -209,11 +214,19 @@ data class FloatingNavItem(
     val onClick: () -> Unit,
 )
 
-/** Pill-shaped bottom bar that floats above the page. */
+/**
+ * Rounded bottom bar that floats above the page. The selected tab gets a "headlight": a small lamp
+ * along the bar's top edge with a beam of light fading down over its icon.
+ * Light mode: white bar, grey icons, accent-coloured lamp and icon.
+ * Dark mode: accent-coloured bar, white icons, white lamp and beam.
+ */
 @Composable
 fun FloatingNavBar(items: List<FloatingNavItem>, modifier: Modifier = Modifier) {
     val dark = LocalIsDarkTheme.current
     val scheme = MaterialTheme.colorScheme
+    val barColor = if (dark) scheme.primary else Color.White
+    val idle = if (dark) scheme.onPrimary.copy(alpha = 0.85f) else Color(0xFFB4B4B8)
+    val light = if (dark) scheme.onPrimary else scheme.primary
     Box(
         modifier = modifier
             .fillMaxWidth()
@@ -222,50 +235,68 @@ fun FloatingNavBar(items: List<FloatingNavItem>, modifier: Modifier = Modifier) 
             .padding(horizontal = 20.dp, vertical = 10.dp),
     ) {
         Surface(
-            shape = RoundedCornerShape(32.dp),
-            color = if (dark) Color(0xFF1E1F24) else Color.White,
-            border = BorderStroke(1.dp, if (dark) Color.White.copy(alpha = 0.08f) else scheme.outlineVariant),
+            shape = RoundedCornerShape(18.dp),
+            color = barColor,
+            border = if (dark) null else BorderStroke(1.dp, scheme.outlineVariant.copy(alpha = 0.6f)),
             shadowElevation = 8.dp,
             modifier = Modifier.fillMaxWidth(),
         ) {
             Row(
-                horizontalArrangement = Arrangement.SpaceEvenly,
                 verticalAlignment = Alignment.CenterVertically,
                 modifier = Modifier
-                    .heightIn(min = 64.dp)
-                    .padding(horizontal = 8.dp, vertical = 6.dp),
+                    .height(64.dp)
+                    .padding(horizontal = 8.dp),
             ) {
                 items.forEach { item ->
-                    val fg = if (item.selected) scheme.primary else scheme.onSurfaceVariant
-                    Column(
-                        horizontalAlignment = Alignment.CenterHorizontally,
+                    val glow by androidx.compose.animation.core.animateFloatAsState(
+                        targetValue = if (item.selected) 1f else 0f,
+                        animationSpec = androidx.compose.animation.core.tween(220),
+                        label = "headlight",
+                    )
+                    val tint = androidx.compose.ui.graphics.lerp(idle, light, glow)
+                    Box(
+                        contentAlignment = Alignment.Center,
                         modifier = Modifier
                             .weight(1f)
-                            .clip(RoundedCornerShape(24.dp))
+                            .fillMaxHeight()
+                            .drawBehind { drawHeadlight(light, glow) }
                             .clickable(role = Role.Tab, onClick = item.onClick)
-                            .testTag(item.testTag)
-                            .padding(vertical = 4.dp),
+                            .semantics { selected = item.selected }
+                            .testTag(item.testTag),
                     ) {
-                        Box(
-                            modifier = Modifier
-                                .clip(RoundedCornerShape(16.dp))
-                                .background(if (item.selected) scheme.primary.copy(alpha = 0.16f) else Color.Transparent)
-                                .padding(horizontal = 16.dp, vertical = 4.dp),
-                        ) {
-                            Icon(item.icon, contentDescription = null, tint = fg, modifier = Modifier.size(22.dp))
-                        }
-                        Text(
-                            item.label,
-                            fontSize = 11.sp,
-                            maxLines = 1,
-                            softWrap = false,
-                            modifier = Modifier.padding(top = 2.dp),
-                            fontWeight = if (item.selected) FontWeight.Bold else FontWeight.Medium,
-                            color = fg,
-                        )
+                        Icon(item.icon, contentDescription = item.label, tint = tint, modifier = Modifier.size(26.dp))
                     }
                 }
             }
         }
     }
+}
+
+/** The selected tab's lamp (a short bar on the top edge) and its beam, a trapezoid fading downward. */
+private fun androidx.compose.ui.graphics.drawscope.DrawScope.drawHeadlight(color: Color, strength: Float) {
+    if (strength <= 0f) return
+    val lampWidth = 34.dp.toPx()
+    val lampHeight = 3.dp.toPx()
+    val beamBottom = size.width * 0.82f
+    val cx = size.width / 2f
+    val beam = androidx.compose.ui.graphics.Path().apply {
+        moveTo(cx - lampWidth / 2f, 0f)
+        lineTo(cx + lampWidth / 2f, 0f)
+        lineTo(cx + beamBottom / 2f, size.height)
+        lineTo(cx - beamBottom / 2f, size.height)
+        close()
+    }
+    drawPath(
+        beam,
+        Brush.verticalGradient(
+            0f to color.copy(alpha = 0.32f * strength),
+            1f to color.copy(alpha = 0f),
+        ),
+    )
+    drawRoundRect(
+        color = color.copy(alpha = strength),
+        topLeft = androidx.compose.ui.geometry.Offset(cx - lampWidth / 2f, 0f),
+        size = androidx.compose.ui.geometry.Size(lampWidth, lampHeight),
+        cornerRadius = androidx.compose.ui.geometry.CornerRadius(lampHeight, lampHeight),
+    )
 }
