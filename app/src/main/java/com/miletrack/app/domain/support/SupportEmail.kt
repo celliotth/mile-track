@@ -8,7 +8,7 @@ enum class SupportTopic(val label: String, val subject: String, val prompt: Stri
         "What happened? What did you expect to happen? (Screenshots help, attach them to this email.)",
     ),
     QUESTION("Ask a question", "Question", "What's your question?"),
-    FEEDBACK("Send feedback or an idea", "Feedback", "What would make MileTrack better for you?"),
+    FEEDBACK("Send feedback or an idea", "Feedback", "What would make LocalMiles better for you?"),
 }
 
 /** Facts about the app and phone that help support troubleshoot. No trips or locations. */
@@ -29,16 +29,16 @@ object SupportEmail {
     const val ADDRESS = "crcdigitalcoop@gmail.com"
 
     fun subject(topic: SupportTopic, d: SupportDiagnostics) =
-        "MileTrack ${topic.subject} (v${d.appVersion})"
+        "LocalMiles ${topic.subject} (v${d.appVersion})"
 
     fun body(topic: SupportTopic, d: SupportDiagnostics): String = buildString {
         appendLine(topic.prompt)
         appendLine()
         appendLine()
         appendLine()
-        appendLine("----- Info for MileTrack support -----")
+        appendLine("----- Info for LocalMiles support -----")
         appendLine("(Helps us troubleshoot. It doesn't include your trips or locations.)")
-        appendLine("App: MileTrack ${d.appVersion} (build ${d.buildNumber})")
+        appendLine("App: LocalMiles ${d.appVersion} (build ${d.buildNumber})")
         appendLine("Phone: ${d.device}")
         appendLine("Android: ${d.androidVersion} (API ${d.sdkInt})")
         appendLine("Language: ${d.locale} · Time zone: ${d.timeZone}")

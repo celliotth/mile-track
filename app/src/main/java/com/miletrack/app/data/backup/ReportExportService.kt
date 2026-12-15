@@ -140,12 +140,12 @@ class ReportExportService(
         saf.prepareMileTrackFolderTree(treeUriString)
         val path = monthlyPath(saf.listRootChildNames(treeUriString))
         val csv = repository.exportCsv(fromMillis, toMillis)
-        val name = "MileTrack-Custom-$label.csv"
+        val name = "LocalMiles-Custom-$label.csv"
         var attempt = name
         var n = 2
         val existing = saf.listFileNames(treeUriString, path)
         while (attempt in existing) {
-            attempt = "MileTrack-Custom-$label-v$n.csv"
+            attempt = "LocalMiles-Custom-$label-v$n.csv"
             n++
         }
         check(

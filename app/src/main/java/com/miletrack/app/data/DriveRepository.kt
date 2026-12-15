@@ -465,7 +465,12 @@ class DriveRepository(
         applyToPastTrips: Boolean,
     ): Int {
         val place = placeDao.getAll().firstOrNull { it.id == placeId }?.toNamed() ?: return 0
-        val existing = ruleDao.getAll().firstOrNull { it.placeId == placeId && it.anchor == anchor }
+        val all = ruleDao.getAll()
+        val existing = all.firstOrNull { it.placeId == placeId && it.anchor == anchor }
+        // A "to or from" rule covers the place's separate start/end rules, so it replaces them.
+        if (anchor == RuleAnchor.EITHER) {
+            all.filter { it.placeId == placeId && it.anchor != RuleAnchor.EITHER }.forEach { ruleDao.delete(it) }
+        }
         val entity = RuleEntity(
             id = existing?.id ?: 0,
             placeId = placeId,
@@ -510,6 +515,38 @@ class DriveRepository(
         return ids.size
     }
 
+    /**
+     * Turns a place's matching "start at" + "end at" rules (same category) into one
+     * "to or from" rule. Trips those rules classified point at the new rule. Returns how many merged.
+     */
+    suspend fun mergeStartEndRules(): Int {
+        val rules = ruleDao.getAll()
+        val merges = com.miletrack.app.domain.rules.RuleMerge.plan(
+            rules.map {
+                com.miletrack.app.domain.rules.RuleMerge.Item(it.id, it.placeId, it.anchor, it.category, it.enabled, it.suggested)
+            },
+        )
+        if (merges.isEmpty()) return 0
+        val byId = rules.associateBy { it.id }
+        val drives = driveDao.getBetween(0, Long.MAX_VALUE)
+        for (m in merges) {
+            val newId = ruleDao.insert(
+                RuleEntity(
+                    placeId = m.placeId,
+                    anchor = RuleAnchor.EITHER,
+                    category = m.category,
+                    radiusMeters = m.replaces.maxOf { byId.getValue(it).radiusMeters },
+                    enabled = m.enabled,
+                    suggested = m.suggested,
+                ),
+            )
+            drives.filter { it.appliedRuleId in m.replaces }
+                .forEach { driveDao.update(it.copy(appliedRuleId = newId)) }
+            m.replaces.forEach { id -> byId[id]?.let { ruleDao.delete(it) } }
+        }
+        return merges.size
+    }
+
     suspend fun setRuleEnabled(rule: RuleEntity, enabled: Boolean) {
         ruleDao.update(rule.copy(enabled = enabled, suggested = false))
     }
@@ -523,7 +560,8 @@ class DriveRepository(
         val existing = ruleDao.getAll()
         for (s in suggestions) {
             val duplicate = existing.any {
-                it.placeId == s.place.id && it.anchor == s.anchor && it.category == s.category
+                // Any rule already about this place and category covers the suggestion.
+                it.placeId == s.place.id && it.category == s.category
             }
             if (!duplicate) {
                 ruleDao.insert(

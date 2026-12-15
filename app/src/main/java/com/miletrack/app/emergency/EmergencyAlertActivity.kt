@@ -209,9 +209,9 @@ class EmergencyAlertActivity : ComponentActivity() {
         val who = settings.primaryContact?.displayName ?: "your contact"
         val everyone = if (settings.contacts.size > 1) "your emergency contacts" else who
         return when (settings.action) {
-            EmergencyAction.TEXT_AND_CALL -> "At zero, MileTrack texts your location to $everyone, then calls $who."
-            EmergencyAction.TEXT_ONLY -> "At zero, MileTrack texts your location to $everyone."
-            EmergencyAction.CALL_ONLY -> "At zero, MileTrack calls $who."
+            EmergencyAction.TEXT_AND_CALL -> "At zero, LocalMiles texts your location to $everyone, then calls $who."
+            EmergencyAction.TEXT_ONLY -> "At zero, LocalMiles texts your location to $everyone."
+            EmergencyAction.CALL_ONLY -> "At zero, LocalMiles calls $who."
         }
     }
 
@@ -230,7 +230,7 @@ class EmergencyAlertActivity : ComponentActivity() {
                 Phase.Loading -> Unit
                 is Phase.Counting -> {
                     Text(
-                        "This is an alert from MileTrack",
+                        "This is an alert from LocalMiles",
                         color = Color.White,
                         fontSize = 22.sp,
                         fontWeight = FontWeight.Bold,

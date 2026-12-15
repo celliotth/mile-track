@@ -8,7 +8,7 @@ enum class PremiumFeature {
 }
 
 /**
- * Which features are on. [isPro] answers "has this phone unlocked MileTrack Pro" (Google Play
+ * Which features are on. [isPro] answers "has this phone unlocked LocalMiles Pro" (Google Play
  * purchase today, an unlock code later). [unlockAll] keeps everything on in test builds.
  */
 class EntitlementManager(

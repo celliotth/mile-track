@@ -43,7 +43,7 @@ fun SafetyCopiesSection() {
         summary = copies.firstOrNull()?.let {
             "Last copy ${AndroidMileTrackTimeFormat.formatTripTimestamp(context, it.takenAtMillis)} · ${it.tripCount} trips"
         } ?: "No copies yet",
-        subtitle = "MileTrack keeps automatic copies of your trips on this phone. If trips go missing, " +
+        subtitle = "LocalMiles keeps automatic copies of your trips on this phone. If trips go missing, " +
             "restore them here. Only missing trips are added back; nothing you have now changes.",
     ) {
         if (copies.isEmpty()) {

@@ -72,13 +72,13 @@ jobs:
         run: |
           base=$(grep '^miletrack.versionBase=' gradle.properties | cut -d= -f2)
           version="${base}.${GITHUB_RUN_NUMBER}"
-          cp app/build/outputs/apk/debug/app-debug.apk "MileTrack-${version}.apk"
+          cp app/build/outputs/apk/debug/app-debug.apk "LocalMiles-${version}.apk"
           echo "version=${version}" >> "$GITHUB_OUTPUT"
-          echo "file=MileTrack-${version}.apk" >> "$GITHUB_OUTPUT"
+          echo "file=LocalMiles-${version}.apk" >> "$GITHUB_OUTPUT"
 
       - uses: actions/upload-artifact@v4
         with:
-          name: MileTrack-${{ steps.apk.outputs.version }}
+          name: LocalMiles-${{ steps.apk.outputs.version }}
           path: ${{ steps.apk.outputs.file }}
 
       # Builds of main become a GitHub Release with the plain .apk attached (no zip).
@@ -88,7 +88,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           gh release create "v${{ steps.apk.outputs.version }}" "${{ steps.apk.outputs.file }}" \
-            --title "MileTrack ${{ steps.apk.outputs.version }}" \
+            --title "LocalMiles ${{ steps.apk.outputs.version }}" \
             --notes "Install over the existing app — no uninstall needed. Built from ${GITHUB_SHA::7}." \
             --latest
 
@@ -101,7 +101,7 @@ jobs:
         run: |
           gh release create "v${{ steps.apk.outputs.version }}" "${{ steps.apk.outputs.file }}" \
             --target "${GITHUB_SHA}" \
-            --title "MileTrack ${{ steps.apk.outputs.version }} (test build: ${GITHUB_REF_NAME})" \
+            --title "LocalMiles ${{ steps.apk.outputs.version }} (test build: ${GITHUB_REF_NAME})" \
             --notes "Test build from branch ${GITHUB_REF_NAME} (${GITHUB_SHA::7}). Install over the existing app — no uninstall needed." \
             --prerelease
 
@@ -157,13 +157,13 @@ jobs:
           else
             suffix=play-UNSIGNED
           fi
-          file="MileTrack-${{ needs.build.outputs.version }}-${suffix}.aab"
+          file="LocalMiles-${{ needs.build.outputs.version }}-${suffix}.aab"
           cp "$aab" "$file"
           echo "file=$file" >> "$GITHUB_OUTPUT"
 
       - uses: actions/upload-artifact@v4
         with:
-          name: MileTrack-${{ needs.build.outputs.version }}-play
+          name: LocalMiles-${{ needs.build.outputs.version }}-play
           path: ${{ steps.aab.outputs.file }}
 
       - name: Stop if the bundle isn't signed
@@ -186,7 +186,7 @@ jobs:
         uses: r0adkll/upload-google-play@v1
         with:
           serviceAccountJsonPlainText: ${{ secrets.PLAY_SERVICE_ACCOUNT_JSON }}
-          packageName: com.miletrack.app
+          packageName: me.crcdigital.localmiles
           releaseFiles: ${{ steps.aab.outputs.file }}
           track: ${{ inputs.play_track }}
           status: ${{ inputs.play_status }}

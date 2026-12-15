@@ -10,7 +10,9 @@ android {
     compileSdk = 36
 
     defaultConfig {
-        applicationId = "com.miletrack.app"
+        // Changed from com.miletrack.app with the LocalMiles rename, before the Play launch.
+        // The Kotlin package (namespace) keeps the old name; only the installed app ID changed.
+        applicationId = "me.crcdigital.localmiles"
         minSdk = 26
         targetSdk = 36
         // Every GitHub build gets a higher versionCode than the last (the workflow run number),
@@ -21,7 +23,7 @@ android {
         versionCode = if (ciBuild != null) 1000 + ciBuild else 100
         versionName = if (ciBuild != null) "$versionBase.$ciBuild" else "$versionBase-local"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
-        // MileTrack Pro. Test builds keep every Pro feature unlocked; set
+        // LocalMiles Pro. Test builds keep every Pro feature unlocked; set
         // miletrack.proUnlockedForTesting=false in gradle.properties for the Play Store launch.
         buildConfigField(
             "boolean",
@@ -159,7 +161,7 @@ dependencies {
     implementation("org.osmdroid:osmdroid-android:6.1.18")
     // Map drawing for OpenFreeMap's free vector maps (no account, no usage limits).
     implementation("org.maplibre.gl:android-sdk:12.3.1")
-    // Google Play in-app purchase for MileTrack Pro (one-time product "miletrack_pro").
+    // Google Play in-app purchase for LocalMiles Pro (one-time product "miletrack_pro", kept from before the rename).
     implementation("com.android.billingclient:billing:8.0.0")
 
     debugImplementation("androidx.compose.ui:ui-tooling")

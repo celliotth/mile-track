@@ -72,11 +72,11 @@ object EmergencyDispatcher {
                     if (opened && !sendsTextsDirectly) {
                         "Your messaging app opened with the text ready. Tap Send."
                     } else if (opened) {
-                        "Texting isn't allowed for MileTrack, so your messaging app opened with the text ready. Tap Send."
+                        "Texting isn't allowed for LocalMiles, so your messaging app opened with the text ready. Tap Send."
                     } else if (!sendsTextsDirectly) {
                         "Couldn't open a messaging app to text your contacts."
                     } else {
-                        "Texting isn't allowed for MileTrack. Turn it on in Settings → I need help."
+                        "Texting isn't allowed for LocalMiles. Turn it on in Settings → I need help."
                     },
                 ),
             )
@@ -112,7 +112,7 @@ object EmergencyDispatcher {
                 if (direct) {
                     DispatchStep(true, "Calling ${contact.displayName}")
                 } else {
-                    DispatchStep(false, "Calling isn't allowed for MileTrack, so the dialer opened. Tap call.")
+                    DispatchStep(false, "Calling isn't allowed for LocalMiles, so the dialer opened. Tap call.")
                 }
             },
             onFailure = { DispatchStep(false, "Couldn't call ${contact.displayName}") },

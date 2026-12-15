@@ -98,11 +98,38 @@ object TrackingNotificationHelper {
             .build()
     }
 
-    fun showDriveComplete(context: Context, driveId: Long, miles: Double, useMetric: Boolean) {
+    fun showDriveComplete(
+        context: Context,
+        driveId: Long,
+        miles: Double,
+        useMetric: Boolean,
+        category: DriveCategory = DriveCategory.UNCLASSIFIED,
+    ) {
         ensureChannels(context)
         val unit = if (useMetric) "km" else "mi"
         val distance = if (useMetric) miles * 1.60934 else miles
         val mgr = context.getSystemService(NotificationManager::class.java)
+        if (category != DriveCategory.UNCLASSIFIED) {
+            // A rule already sorted this trip, so don't ask. Just say what it was saved as.
+            val open = PendingIntent.getActivity(
+                context,
+                0,
+                Intent(context, MainActivity::class.java),
+                PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
+            )
+            val sorted = NotificationCompat.Builder(context, CHANNEL_DRIVE_COMPLETE)
+                .setSmallIcon(R.drawable.ic_notification_car)
+                .setContentTitle(context.getString(R.string.drive_complete_title))
+                .setContentText(
+                    context.getString(R.string.drive_sorted_text, distance, unit, category.label),
+                )
+                .setContentIntent(open)
+                .setSilent(true)
+                .setAutoCancel(true)
+                .build()
+            mgr.notify(driveCompleteNotificationId(driveId), sorted)
+            return
+        }
         val personal = actionIntent(context, driveId, DriveCategory.PERSONAL)
         val business = actionIntent(context, driveId, DriveCategory.BUSINESS)
         val volunteer = actionIntent(context, driveId, DriveCategory.VOLUNTEER)

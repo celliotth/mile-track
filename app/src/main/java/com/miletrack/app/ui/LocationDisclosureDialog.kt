@@ -24,7 +24,7 @@ fun LocationDisclosureDialog(
         title = {
             Text(
                 when (kind) {
-                    LocationDisclosure.FOREGROUND -> "MileTrack uses your location"
+                    LocationDisclosure.FOREGROUND -> "LocalMiles uses your location"
                     LocationDisclosure.BACKGROUND -> "Allow location all the time"
                 },
             )
@@ -33,14 +33,14 @@ fun LocationDisclosureDialog(
             Text(
                 when (kind) {
                     LocationDisclosure.FOREGROUND ->
-                        "MileTrack collects location data to detect your drives and record their route and " +
+                        "LocalMiles collects location data to detect your drives and record their route and " +
                             "distance automatically, even when the app is closed or not in use.\n\n" +
                             "Your trips are stored only on this phone. Trip start and end points are sent to " +
                             "your phone's address lookup service to show street addresses.\n\n" +
-                            "MileTrack also asks for physical activity, to notice when you're in a vehicle, " +
+                            "LocalMiles also asks for physical activity, to notice when you're in a vehicle, " +
                             "and notifications, to ask how to sort each trip."
                     LocationDisclosure.BACKGROUND ->
-                        "To log drives without opening the app, MileTrack needs location access even when " +
+                        "To log drives without opening the app, LocalMiles needs location access even when " +
                             "the app is closed or not in use. A notification shows whenever it is watching " +
                             "for or recording a drive.\n\n" +
                             "On the next screen, choose \"Allow all the time\"."

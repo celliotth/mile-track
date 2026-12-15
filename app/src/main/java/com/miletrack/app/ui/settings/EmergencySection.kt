@@ -131,7 +131,7 @@ fun EmergencySection() {
             else -> "On · ${settings.contacts.size} contacts"
         },
         subtitle = "During a drive, the red \"I need help\" button (in the app and the drive notification) starts a " +
-            "countdown with a huge False alarm button. If nobody taps it, MileTrack " +
+            "countdown with a huge False alarm button. If nobody taps it, LocalMiles " +
             (if (EmergencyDispatcher.sendsTextsDirectly) "texts your location" else "opens a text with your location ready to send") +
             " and/or calls your emergency contact. It's a backup, not a replacement for calling 911.",
     ) {
@@ -239,7 +239,7 @@ fun EmergencySection() {
                 else -> "calling"
             }
             Text(
-                "MileTrack isn't allowed to do $what yet, so \"I need help\" can't do it on its own.",
+                "LocalMiles isn't allowed to do $what yet, so \"I need help\" can't do it on its own.",
                 color = MaterialTheme.colorScheme.error,
                 modifier = Modifier.padding(top = 16.dp),
             )
@@ -249,7 +249,7 @@ fun EmergencySection() {
             ) { Text("Allow $what") }
             if (EmergencyDispatcher.sendsTextsDirectly) {
                 Text(
-                    "If Android says \"App was denied access\", that's because MileTrack was installed from a " +
+                    "If Android says \"App was denied access\", that's because LocalMiles was installed from a " +
                         "download. It's a one-time fix:",
                     style = MaterialTheme.typography.bodyMedium,
                     modifier = Modifier.padding(top = 12.dp),
@@ -293,7 +293,7 @@ fun EmergencySection() {
             title = { Text("Android blocked this") },
             text = {
                 Text(
-                    "Android didn't let MileTrack ask, because it was installed from a download. " +
+                    "Android didn't let LocalMiles ask, because it was installed from a download. " +
                         "It's a one-time fix:\n\n" +
                         BLOCKED_STEPS.mapIndexed { i, step -> "${i + 1}. $step" }.joinToString("\n"),
                 )
