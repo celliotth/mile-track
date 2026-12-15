@@ -250,7 +250,7 @@ fun CombinedReportSection() {
                 } ?: error("Couldn't read that file")
                 val other = BackupCodec.decode(json)
                 val csv = container.repository.combinedYearCsv(other, year, AndroidMileTrackTimeFormat.is24Hour(context))
-                val file = File(context.cacheDir, "miletrack-combined-$year.csv")
+                val file = File(context.cacheDir, "localmiles-combined-$year.csv")
                 withContext(Dispatchers.IO) { file.writeText(csv) }
                 val shareUri = FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", file)
                 val share = Intent(Intent.ACTION_SEND).apply {

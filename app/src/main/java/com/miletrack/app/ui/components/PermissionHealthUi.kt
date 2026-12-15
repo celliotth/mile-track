@@ -183,7 +183,7 @@ fun PermissionHealthChecklist(
             if (showAutoResetHint) {
                 Text(
                     "Tip: In app info, disable “Pause app activity if unused” so Android does not " +
-                        "auto-remove permissions when MileTrack is idle.",
+                        "auto-remove permissions when LocalMiles is idle.",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     modifier = Modifier.padding(top = 12.dp),

@@ -224,7 +224,7 @@ fun DriveListScreen(
                 )
                 Text("No drives yet", style = MaterialTheme.typography.titleLarge, modifier = Modifier.padding(top = 8.dp))
                 Text(
-                    "MileTrack records trips automatically when you drive. " +
+                    "LocalMiles records trips automatically when you drive. " +
                         "Grant background location and disable battery optimization in Settings.",
                     modifier = Modifier.padding(top = 8.dp),
                 )

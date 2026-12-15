@@ -47,7 +47,7 @@ class SafTreeStorage(private val context: Context) {
     fun prepareMileTrackFolderTree(treeUriString: String): MileTrackStoragePaths {
         val rootNames = listRootChildNames(treeUriString)
         val layout = BackupFolderLayout.resolve(rootNames)
-        BackupFolderLayout.requiredSubfolders().forEach { path ->
+        BackupFolderLayout.requiredSubfolders(layout.rootFolder).forEach { path ->
             ensurePath(treeUriString, path)
         }
         return layout

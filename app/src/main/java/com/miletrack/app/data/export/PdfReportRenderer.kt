@@ -157,7 +157,7 @@ class PdfReportRenderer(
     private fun drawRunningHeader(c: Canvas): Float {
         c.drawRect(0f, 0f, PAGE_W, 4f, fill(ACCENT))
         val title = if (detail == ReportDetail.FULL) "Mileage Report" else "Trip Log"
-        c.drawText("MileTrack  ·  $title  ·  ${report.periodLabel}", MARGIN, 34f, text(9f, MUTED))
+        c.drawText("LocalMiles  ·  $title  ·  ${report.periodLabel}", MARGIN, 34f, text(9f, MUTED))
         c.drawLine(MARGIN, 44f, PAGE_W - MARGIN, 44f, stroke(LINE, 1f))
         return LATER_CONTENT_TOP
     }
@@ -165,7 +165,7 @@ class PdfReportRenderer(
     private fun drawFooter(c: Canvas, index: Int) {
         val y = PAGE_H - 28f
         c.drawLine(MARGIN, y - 14f, PAGE_W - MARGIN, y - 14f, stroke(LINE, 0.8f))
-        c.drawText("Created with MileTrack", MARGIN, y, text(8f, MUTED))
+        c.drawText("Created with LocalMiles", MARGIN, y, text(8f, MUTED))
         val right = text(8f, MUTED).apply { textAlign = Paint.Align.RIGHT }
         c.drawText("Page ${index + 1} of $pageCount", PAGE_W - MARGIN, y, right)
     }

@@ -13,5 +13,5 @@ dependencyResolutionManagement {
     }
 }
 
-rootProject.name = "MileTrack"
+rootProject.name = "LocalMiles"
 include(":app")

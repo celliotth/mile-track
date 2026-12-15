@@ -36,10 +36,10 @@ fun ProSection() {
         status.pending -> "Payment pending"
         else -> "One-time unlock"
     }
-    CollapsibleSettingsSection("MileTrack Pro", summary = summary) {
+    CollapsibleSettingsSection("LocalMiles Pro", summary = summary) {
         if (status.owned) {
             Text(
-                "MileTrack Pro is unlocked on this phone. On a new phone, sign in to the same Google account " +
+                "LocalMiles Pro is unlocked on this phone. On a new phone, sign in to the same Google account " +
                     "and tap Restore purchase.",
                 style = MaterialTheme.typography.bodyMedium,
             )
@@ -76,11 +76,11 @@ fun ProSection() {
                 status.checked -> {
                     Text(
                         if (ProStore.webCodesEnabled) {
-                            "Google Play isn't on this phone. You can buy Pro at crcdigital.me/miletrack " +
+                            "Google Play isn't on this phone. You can buy Pro at crcdigital.me/localmiles " +
                                 "and enter your code here."
                         } else {
                             "Google Play isn't on this phone. Buying Pro without Google Play is coming soon " +
-                                "at crcdigital.me/miletrack."
+                                "at crcdigital.me/localmiles."
                         },
                         style = MaterialTheme.typography.bodyMedium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -137,7 +137,7 @@ fun ProUpsellCard(message: String, modifier: Modifier = Modifier) {
         color = MaterialTheme.colorScheme.primaryContainer,
     ) {
         androidx.compose.foundation.layout.Column(Modifier.padding(16.dp)) {
-            Text("MileTrack Pro", style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onPrimaryContainer)
+            Text("LocalMiles Pro", style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onPrimaryContainer)
             Text(
                 message,
                 style = MaterialTheme.typography.bodyMedium,
@@ -152,7 +152,7 @@ fun ProUpsellCard(message: String, modifier: Modifier = Modifier) {
                 ) { Text(status.price?.let { "Unlock Pro · $it" } ?: "Unlock Pro") }
             } else if (status.checked) {
                 Text(
-                    "Google Play isn't on this phone. Buying Pro without Google Play is coming soon at crcdigital.me/miletrack.",
+                    "Google Play isn't on this phone. Buying Pro without Google Play is coming soon at crcdigital.me/localmiles.",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onPrimaryContainer,
                     modifier = Modifier.padding(top = 8.dp),

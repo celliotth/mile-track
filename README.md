@@ -1,4 +1,6 @@
-# MileTrack
+# LocalMiles
+
+_Formerly called MileTrack. The code package (`com.miletrack.app`) and internal names still use the old name; phones set up before the rename keep their `MileTrack` backup folder._
 
 On-device Android mileage tracker (MileIQ-style) for sideloading on two phones. **No backend, no accounts, no cloud** — trips live in local Room/SQLite.
 
@@ -20,14 +22,14 @@ During a drive, a big red **I need help** button sits on the drive card in the a
 
 1. Pressing it opens a full-screen alert with a loud alarm and one huge **FALSE ALARM – I'm OK**
    button showing the countdown (5–60 s, default 10 s).
-2. If nobody taps it, MileTrack does what the user chose in **Settings → I need help**: texts every
+2. If nobody taps it, LocalMiles does what the user chose in **Settings → I need help**: texts every
    emergency contact a Google Maps link to the current location, calls the first contact, or both.
 3. Afterwards the screen offers **Call 911** and **Text my location again**.
 
 Setup lives in **Settings → I need help**: your name (used in the text), up to 5 contacts (pick from
 the phone's contacts or type a number), the action, the countdown length, and **Send test text**.
 It needs the SMS and phone-call permissions, which are only asked for there. Without the call
-permission, the dialer opens with the number filled in. MileTrack never calls 911 on its own.
+permission, the dialer opens with the number filled in. LocalMiles never calls 911 on its own.
 
 **Google Play note:** sending texts needs an approved SMS permission declaration (the
 physical-safety / emergency-alert exception) before a Play release.
@@ -44,7 +46,7 @@ Every push is built by GitHub Actions (`.github/workflows/android-build.yml`):
 - All builds are signed with the same key (repo secret `DEBUG_KEYSTORE_BASE64`; backup copy at
   `~/.android/miletrack-debug.keystore` on the Mint desktop), and `versionCode` is
   `1000 + run number`, so **each new APK installs over the old one — no uninstall, trips kept.**
-- Builds of `main` are published under **Releases** as `MileTrack-<version>.apk`. Download it on the
+- Builds of `main` are published under **Releases** as `LocalMiles-<version>.apk`. Download it on the
   phone and tap to install.
 - Builds of other branches are under **Actions → run → Artifacts** (a zip containing the APK).
 - Don't sideload a locally built APK over a GitHub one: local builds use a lower version number and a
@@ -64,14 +66,14 @@ export ANDROID_HOME=~/android-sdk   # or your SDK path
 1. Copy `app-debug.apk` to each phone (USB, email, Drive, etc.).
 2. On each device: **Settings → Security** → allow installs from your transfer source (if prompted).
 3. Open the APK and install (debug build; no Play Protect signing).
-4. Open MileTrack once and complete setup below on **each** phone independently (data does not sync between devices).
+4. Open LocalMiles once and complete setup below on **each** phone independently (data does not sync between devices).
 
 ### Permissions to grant (each phone)
 
 1. **Location → Allow all the time** (required for background drive detection on Android 10–15).
 2. **Physical activity** (Activity Recognition).
 3. **Notifications** (Android 13+).
-4. In **Settings** tab → **Request ignore battery optimizations** and **Open app settings** to disable OEM battery killers for MileTrack.
+4. In **Settings** tab → **Request ignore battery optimizations** and **Open app settings** to disable OEM battery killers for LocalMiles.
 5. Leave the **“Tracking drives”** foreground notification visible while tracking is on.
 
 ## Using the app

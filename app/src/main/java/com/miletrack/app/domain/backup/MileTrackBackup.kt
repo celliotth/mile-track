@@ -10,7 +10,10 @@ import org.json.JSONArray
 import org.json.JSONObject
 
 const val BACKUP_SCHEMA_VERSION = 1
-const val BACKUP_FILE_PREFIX = "miletrack-backup-"
+const val BACKUP_FILE_PREFIX = "localmiles-backup-"
+
+/** Backups written before the rename to LocalMiles. Still recognised for pruning. */
+const val LEGACY_BACKUP_FILE_PREFIX = "miletrack-backup-"
 
 enum class AutoBackupSchedule {
     OFF,
