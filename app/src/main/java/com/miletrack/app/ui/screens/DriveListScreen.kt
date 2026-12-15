@@ -39,6 +39,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.material.icons.filled.AirlineSeatReclineNormal
 import androidx.compose.foundation.layout.size
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.draw.clip
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.width
@@ -433,6 +434,7 @@ private fun DriveRow(
     val cardModifier = Modifier
         .fillMaxWidth()
         .padding(horizontal = 16.dp, vertical = 6.dp)
+        .testTag("trip_card")
 
     val cardContent = @Composable {
         com.miletrack.app.ui.components.GlassCard(
