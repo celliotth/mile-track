@@ -102,6 +102,17 @@ fun OsmdroidMapView(
         Box(boxModifier.background(if (dark) Color(0xFF1B1D22) else Color(0xFFF2F3F0)))
         return
     }
+    // Draw the rest of the page first and start the map a frame later: building the map's
+    // graphics engine takes a moment, and doing it in the same frame made taps feel ignored.
+    var mapReady by remember { mutableStateOf(false) }
+    LaunchedEffect(Unit) {
+        androidx.compose.runtime.withFrameNanos { }
+        mapReady = true
+    }
+    if (!mapReady) {
+        Box(boxModifier.background(if (dark) Color(0xFF1B1D22) else Color(0xFFF2F3F0)))
+        return
+    }
     val context = LocalContext.current
     val lifecycleOwner = LocalLifecycleOwner.current
     val accent = MaterialTheme.colorScheme.primary.toArgb()
