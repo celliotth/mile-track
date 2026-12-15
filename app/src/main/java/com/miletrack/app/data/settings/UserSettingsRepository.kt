@@ -40,6 +40,10 @@ data class UserSettings(
     val carBluetoothAddresses: Set<String> = emptySet(),
     /** Join a new trip onto the previous one if the stop between them was shorter than this. 0 = off. */
     val joinStopsMinutes: Int = 10,
+    /** Join road trip legs across longer gas/snack stops (up to 40 min) when the trip keeps going. */
+    val joinRoadTrips: Boolean = true,
+    /** Road trip merge suggestions the user said "Not now" to, as "previousId-nextId" pairs. */
+    val dismissedMergeSuggestions: Set<String> = emptySet(),
     val weeklyReminderEnabled: Boolean = true,
     /** Colors the user picked per category (ARGB). Missing categories use the default color. */
     val categoryColors: Map<com.miletrack.app.domain.model.DriveCategory, Long> = emptyMap(),
@@ -69,6 +73,8 @@ class UserSettingsRepository(private val context: Context) {
             useIrsRates = prefs[Keys.USE_IRS_RATES] ?: true,
             carBluetoothAddresses = prefs[Keys.CAR_BT_ADDRESSES] ?: emptySet(),
             joinStopsMinutes = prefs[Keys.JOIN_STOPS_MIN] ?: 10,
+            joinRoadTrips = prefs[Keys.JOIN_ROAD_TRIPS] ?: true,
+            dismissedMergeSuggestions = prefs[Keys.DISMISSED_MERGES] ?: emptySet(),
             weeklyReminderEnabled = prefs[Keys.WEEKLY_REMINDER] ?: true,
             categoryColors = parseColors(prefs[Keys.CATEGORY_COLORS]),
         )
@@ -94,6 +100,8 @@ class UserSettingsRepository(private val context: Context) {
             prefs[Keys.USE_IRS_RATES] = next.useIrsRates
             prefs[Keys.CAR_BT_ADDRESSES] = next.carBluetoothAddresses
             prefs[Keys.JOIN_STOPS_MIN] = next.joinStopsMinutes
+            prefs[Keys.JOIN_ROAD_TRIPS] = next.joinRoadTrips
+            prefs[Keys.DISMISSED_MERGES] = next.dismissedMergeSuggestions
             prefs[Keys.WEEKLY_REMINDER] = next.weeklyReminderEnabled
             prefs[Keys.CATEGORY_COLORS] = next.categoryColors.entries
                 .joinToString(";") { (c, argb) -> "${c.name}=${java.lang.Long.toHexString(argb)}" }
@@ -133,6 +141,8 @@ class UserSettingsRepository(private val context: Context) {
         val USE_IRS_RATES = booleanPreferencesKey("use_irs_rates")
         val CAR_BT_ADDRESSES = stringSetPreferencesKey("car_bt_addresses")
         val JOIN_STOPS_MIN = intPreferencesKey("join_stops_min")
+        val JOIN_ROAD_TRIPS = booleanPreferencesKey("join_road_trips")
+        val DISMISSED_MERGES = stringSetPreferencesKey("dismissed_merge_suggestions")
         val WEEKLY_REMINDER = booleanPreferencesKey("weekly_reminder")
         val CATEGORY_COLORS = stringPreferencesKey("category_colors")
     }
