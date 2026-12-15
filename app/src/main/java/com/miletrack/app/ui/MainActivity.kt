@@ -61,9 +61,9 @@ class MainActivity : ComponentActivity() {
         app.safTreeStorage.persistTreePermission(uri)
         lifecycleScope.launch {
             val uriString = uri.toString()
-            app.safTreeStorage.prepareMileTrackFolderTree(uriString)
+            val layout = app.safTreeStorage.prepareMileTrackFolderTree(uriString)
             val providerName = app.safTreeStorage.pickerDisplayName(uriString)
-            val displayPath = BackupFolderLayout.displayPath(providerName)
+            val displayPath = BackupFolderLayout.displayPath(providerName, layout.rootFolder)
             val current = app.backupSettingsRepository.settings.first()
             app.backupSettingsRepository.update {
                 it.copy(

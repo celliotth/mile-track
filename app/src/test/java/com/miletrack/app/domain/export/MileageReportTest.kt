@@ -77,7 +77,7 @@ class MileageReportTest {
 
     @Test
     fun fileNameIsReadable() {
-        assertEquals("MileTrack-Report-December-2026.pdf", report().fileName(ReportFormat.PDF, ReportDetail.FULL))
+        assertEquals("LocalMiles-Report-December-2026.pdf", report().fileName(ReportFormat.PDF, ReportDetail.FULL))
     }
 
     @Test
@@ -100,6 +100,6 @@ class MileageReportTest {
         assertEquals(20.0, r.totalMiles, 0.001)
         assertEquals(listOf(DriveCategory.BUSINESS), r.categories.map { it.category })
         assertEquals("Business trips · acme", r.filterLabel)
-        assertEquals("MileTrack-Trips-December-2026-Business-acme.csv", r.fileName(ReportFormat.CSV, ReportDetail.TRIPS_ONLY))
+        assertEquals("LocalMiles-Trips-December-2026-Business-acme.csv", r.fileName(ReportFormat.CSV, ReportDetail.TRIPS_ONLY))
     }
 }

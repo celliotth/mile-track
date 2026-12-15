@@ -172,7 +172,7 @@ class ProStore(context: Context) : PurchasesUpdatedListener {
         if (purchased != null) {
             val wasOwned = _status.value.owned
             setOwned(true)
-            if (!fromQuery && !wasOwned) _status.update { it.copy(message = "Thank you! MileTrack Pro is unlocked.") }
+            if (!fromQuery && !wasOwned) _status.update { it.copy(message = "Thank you! LocalMiles Pro is unlocked.") }
             if (!purchased.isAcknowledged) acknowledge(purchased)
         } else if (fromQuery) {
             // Google Play is the source of truth: a refunded purchase drops off this list.

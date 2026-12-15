@@ -51,4 +51,18 @@ class BackupPrunePolicyTest {
             ),
         )
     }
+
+    @Test
+    fun pruneKeepsNewestAcrossOldAndNewBackupNames() {
+        val entries = listOf(
+            DAILY_BACKUPS_SUBFOLDER to "miletrack-backup-2026-12-01T12-00-00Z.json",
+            DAILY_BACKUPS_SUBFOLDER to "miletrack-backup-2026-12-02T12-00-00Z.json",
+            DAILY_BACKUPS_SUBFOLDER to "localmiles-backup-2026-12-03T12-00-00Z.json",
+            DAILY_BACKUPS_SUBFOLDER to "LocalMiles-2026-11.csv",
+        )
+        val deletable = BackupPrunePolicy.fileNamesEligibleForPrune(entries, keepCount = 2)
+        assertEquals(listOf("miletrack-backup-2026-12-01T12-00-00Z.json"), deletable)
+        assertTrue(ReportNaming.isAnyReportFile("LocalMiles-2026-11.csv"))
+        assertTrue(ReportNaming.isAnyReportFile("MileTrack-Year-2026-v2.csv"))
+    }
 }

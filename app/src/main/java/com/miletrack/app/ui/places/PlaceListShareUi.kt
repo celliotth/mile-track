@@ -62,7 +62,7 @@ fun PlacesListHeader(places: List<PlaceEntity>) {
 
     val orgs = remember(places) { places.map { it.organization.trim() }.filter { it.isNotBlank() }.distinct().sorted() }
     fun chosen() = places.filter { org == null || it.organization.trim() == org }
-    fun fileName() = "MileTrack-Places" + (org?.let { "-" + it.replace(Regex("[^A-Za-z0-9]+"), "-").trim('-') } ?: "") + ".json"
+    fun fileName() = "LocalMiles-Places" + (org?.let { "-" + it.replace(Regex("[^A-Za-z0-9]+"), "-").trim('-') } ?: "") + ".json"
 
     val saveLauncher = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument(PlaceListShare.MIME)) { uri ->
         val body = pending
@@ -156,10 +156,10 @@ fun PlacesListHeader(places: List<PlaceEntity>) {
                                 val send = Intent(Intent.ACTION_SEND).apply {
                                     type = PlaceListShare.MIME
                                     putExtra(Intent.EXTRA_STREAM, uri)
-                                    putExtra(Intent.EXTRA_SUBJECT, "MileTrack places" + (org?.let { ": $it" } ?: ""))
+                                    putExtra(Intent.EXTRA_SUBJECT, "LocalMiles places" + (org?.let { ": $it" } ?: ""))
                                     putExtra(
                                         Intent.EXTRA_TEXT,
-                                        "Open MileTrack → Places → Import, and pick this file to add these places.",
+                                        "Open LocalMiles → Places → Import, and pick this file to add these places.",
                                     )
                                     addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
                                 }

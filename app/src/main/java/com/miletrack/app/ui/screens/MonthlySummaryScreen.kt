@@ -72,7 +72,7 @@ fun MonthlySummaryScreen() {
                             val from = month.atDay(1).atStartOfDay(zone).toInstant().toEpochMilli()
                             val to = month.plusMonths(1).atDay(1).atStartOfDay(zone).toInstant().toEpochMilli()
                             val csv = container.repository.exportCsv(from, to)
-                            val file = File(context.cacheDir, "miletrack-${month}.csv")
+                            val file = File(context.cacheDir, "localmiles-${month}.csv")
                             file.writeText(csv)
                             val uri = FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", file)
                             val share = Intent(Intent.ACTION_SEND).apply {

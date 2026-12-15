@@ -62,14 +62,14 @@ object EmergencyAlert {
         } else {
             "Their phone couldn't get a location (as of $timeLabel)."
         }
-        return "MileTrack emergency alert: $who pressed \"I need help\" while driving " +
+        return "LocalMiles emergency alert: $who pressed \"I need help\" while driving " +
             "and didn't cancel it. $where Please call them now. If you can't reach them, call 911."
     }
 
     /** The text sent by the "Send test alert" button in Settings. */
     fun testMessage(userName: String): String {
-        val who = userName.trim().ifBlank { "A MileTrack user" }
-        return "This is a TEST from MileTrack. $who added you as an emergency contact. " +
+        val who = userName.trim().ifBlank { "A LocalMiles user" }
+        return "This is a TEST from LocalMiles. $who added you as an emergency contact. " +
             "If they ever press \"I need help\" while driving, you'll get a text like this with " +
             "their location. No action needed."
     }

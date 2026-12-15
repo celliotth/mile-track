@@ -36,8 +36,8 @@ object PlaceListShare {
 
     /** Reads a shared list. Throws with a plain message when the file isn't one. */
     fun decode(json: String): List<PlaceEntity> {
-        val root = runCatching { JSONObject(json) }.getOrElse { error("That file isn't a MileTrack places list.") }
-        if (root.optString("format") != FORMAT) error("That file isn't a MileTrack places list.")
+        val root = runCatching { JSONObject(json) }.getOrElse { error("That file isn't a LocalMiles places list.") }
+        if (root.optString("format") != FORMAT) error("That file isn't a LocalMiles places list.")
         val arr = root.optJSONArray("places") ?: JSONArray()
         return (0 until arr.length()).mapNotNull { i ->
             val o = arr.optJSONObject(i) ?: return@mapNotNull null

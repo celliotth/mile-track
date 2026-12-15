@@ -124,7 +124,7 @@ object PermissionHealthEvaluator {
                 row(
                     HealthCheckId.TRACKING_ENABLED,
                     "Background tracking enabled",
-                    "MileTrack records drives while you are not in the app",
+                    "LocalMiles records drives while you are not in the app",
                     snapshot.trackingEnabledInSettings,
                     "Enable",
                     FixActionKind.ENABLE_TRACKING_IN_APP,
@@ -163,7 +163,7 @@ object PermissionHealthEvaluator {
                     row(
                         HealthCheckId.BACKUP_FOLDER,
                         "Google Drive backup folder",
-                        "Write access to your MileTrack folder on Google Drive",
+                        "Write access to your LocalMiles folder on Google Drive",
                         snapshot.backupFolderWritable,
                         "Re-select",
                         FixActionKind.CHOOSE_BACKUP_FOLDER,
