@@ -90,6 +90,7 @@ open class MileTrackApplication : Application() {
             AutoBackupWorker.reschedule(this@MileTrackApplication)
         }
         appScope.launch { safetyCopies.takeIfDue() }
+        com.miletrack.app.widget.MilesWidget.watch(this, appScope)
         proStore.connect()
     }
 }

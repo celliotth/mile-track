@@ -7,7 +7,7 @@ import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
 import android.widget.RemoteViews
-import com.miletrack.app.MainActivity
+import com.miletrack.app.ui.MainActivity
 import com.miletrack.app.MileTrackApplication
 import com.miletrack.app.R
 import com.miletrack.app.domain.passenger.PassengerChoice
