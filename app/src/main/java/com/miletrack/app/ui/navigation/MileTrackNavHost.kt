@@ -5,7 +5,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.BarChart
-import androidx.compose.material.icons.filled.DirectionsCar
 import androidx.compose.material.icons.filled.Place
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material3.Icon
@@ -61,7 +60,7 @@ fun MileTrackNavHost() {
             if (route in topLevel) {
                 com.miletrack.app.ui.components.FloatingNavBar(
                     items = listOf(
-                        Triple(Routes.DRIVES, "Drives", Icons.Default.DirectionsCar),
+                        Triple(Routes.DRIVES, "Drives", com.miletrack.app.ui.components.RoadIcon),
                         Triple(Routes.SUMMARY, "Summary", Icons.Default.BarChart),
                         Triple(Routes.PLACES, "Places", Icons.Default.Place),
                         Triple(Routes.SETTINGS, "Settings", Icons.Default.Settings),
