@@ -35,7 +35,7 @@ data class PlaceCircle(val latitude: Double, val longitude: Double, val radiusMe
  */
 object RoadTripPolicy {
     /** Stops up to this long join automatically when the trip looks like a road trip. */
-    const val AUTO_JOIN_MAX_STOP_MILLIS = 40 * 60_000L
+    const val AUTO_JOIN_MAX_STOP_MILLIS = 45 * 60_000L
 
     /** Longer stops (a sit-down meal) are only suggested, never joined on their own. */
     const val SUGGEST_MAX_STOP_MILLIS = 3 * 60 * 60_000L
@@ -50,6 +50,10 @@ object RoadTripPolicy {
     /** How far the next leg may bend away from the direction the trip was heading. */
     const val MAX_HEADING_CHANGE_DEGREES = 70.0
 
+    /** Long trips curve more over their length (Oklahoma east to Alabama, then south), so allow more. */
+    const val LONG_TRIP_MILES = 150.0
+    const val MAX_HEADING_CHANGE_LONG_TRIP_DEGREES = 90.0
+
     /** Backfilled starts can land a little before the previous end. */
     private const val CLOCK_SLOP_MILLIS = 2 * 60_000L
 
@@ -58,6 +62,54 @@ object RoadTripPolicy {
 
     fun shouldSuggest(previous: TripLeg, next: TripLeg, places: List<PlaceCircle>): Boolean =
         continuesRoadTrip(previous, next, places, SUGGEST_MAX_STOP_MILLIS, MIN_NEXT_LEG_MILES_SUGGEST)
+
+    /** A quick hop around town in the middle of a road trip (gas, then food next door) is under this. */
+    const val MAX_HOP_MILES = MIN_NEXT_LEG_MILES_AUTO
+
+    /** The hop has to stay near where the road trip leg stopped. */
+    const val MAX_HOP_REACH_METERS = 8_000.0
+
+    /**
+     * True when [hop] is a short drive around town between two road trip legs, [before] and [next],
+     * so all three are one trip. A short last hop with no long leg after it stays its own trip,
+     * since that is usually a local drive after arriving.
+     */
+    fun shouldAutoBridge(before: TripLeg, hop: TripLeg, next: TripLeg, places: List<PlaceCircle>): Boolean =
+        bridgesShortHop(before, hop, next, places, AUTO_JOIN_MAX_STOP_MILLIS, MIN_NEXT_LEG_MILES_AUTO)
+
+    fun shouldSuggestBridge(before: TripLeg, hop: TripLeg, next: TripLeg, places: List<PlaceCircle>): Boolean =
+        bridgesShortHop(before, hop, next, places, SUGGEST_MAX_STOP_MILLIS, MIN_NEXT_LEG_MILES_SUGGEST)
+
+    fun bridgesShortHop(
+        before: TripLeg,
+        hop: TripLeg,
+        next: TripLeg,
+        places: List<PlaceCircle>,
+        maxStopMillis: Long,
+        minNextLegMiles: Double,
+    ): Boolean {
+        if (hop.distanceMiles >= MAX_HOP_MILES) return false
+        if (before.distanceMiles < MIN_PREVIOUS_LEG_MILES) return false
+        val stop = hop.startMillis - before.endMillis
+        if (stop < -CLOCK_SLOP_MILLIS || stop > maxStopMillis) return false
+        val restartGap = DistanceCalculator.haversineMeters(
+            before.endLatitude, before.endLongitude, hop.startLatitude, hop.startLongitude,
+        )
+        if (restartGap > MAX_RESTART_GAP_METERS) return false
+        val reach = DistanceCalculator.haversineMeters(
+            before.endLatitude, before.endLongitude, hop.endLatitude, hop.endLongitude,
+        )
+        if (reach > MAX_HOP_REACH_METERS) return false
+        if (places.any { isInside(it, before.endLatitude, before.endLongitude) }) return false
+        // Judge the next leg against the whole trip so far, ending where the hop ended.
+        val soFar = before.copy(
+            endMillis = hop.endMillis,
+            endLatitude = hop.endLatitude,
+            endLongitude = hop.endLongitude,
+            distanceMiles = before.distanceMiles + hop.distanceMiles,
+        )
+        return continuesRoadTrip(soFar, next, places, maxStopMillis, minNextLegMiles)
+    }
 
     fun continuesRoadTrip(
         previous: TripLeg,
@@ -84,7 +136,12 @@ object RoadTripPolicy {
         val headingAfter = bearingDegrees(
             next.startLatitude, next.startLongitude, next.endLatitude, next.endLongitude,
         )
-        if (angleBetween(headingBefore, headingAfter) > MAX_HEADING_CHANGE_DEGREES) return false
+        val maxTurn = if (previous.distanceMiles >= LONG_TRIP_MILES) {
+            MAX_HEADING_CHANGE_LONG_TRIP_DEGREES
+        } else {
+            MAX_HEADING_CHANGE_DEGREES
+        }
+        if (angleBetween(headingBefore, headingAfter) > maxTurn) return false
 
         // Still getting farther from where the trip started, not looping back toward it.
         val reachedBefore = DistanceCalculator.haversineMeters(
@@ -108,24 +165,46 @@ object RoadTripPolicy {
         val sorted = legs.sortedBy { it.startMillis }
         val groups = mutableListOf<List<Long>>()
         var current = mutableListOf<TripLeg>()
-        for (leg in sorted) {
+        fun closeGroup() {
+            if (current.size >= 2) groups.add(current.map { it.id })
+        }
+        var i = 0
+        while (i < sorted.size) {
+            val leg = sorted[i]
             val last = current.lastOrNull()
-            // Measure the heading from the whole road trip so far, so gentle curves add up right.
+            // Measure from the whole road trip so far, so gentle curves add up right.
             val soFar = current.firstOrNull()?.let { first ->
-                last!!.copy(startLatitude = first.startLatitude, startLongitude = first.startLongitude,
-                    distanceMiles = current.sumOf { it.distanceMiles })
+                last!!.copy(
+                    startMillis = first.startMillis,
+                    startLatitude = first.startLatitude,
+                    startLongitude = first.startLongitude,
+                    distanceMiles = current.sumOf { it.distanceMiles },
+                )
             }
-            if (soFar != null &&
-                pairKey(last!!.id, leg.id) !in dismissedPairs &&
-                shouldSuggest(soFar, leg, places)
-            ) {
-                current.add(leg)
-            } else {
-                if (current.size >= 2) groups.add(current.map { it.id })
-                current = mutableListOf(leg)
+            val after = sorted.getOrNull(i + 1)
+            when {
+                soFar != null &&
+                    pairKey(last!!.id, leg.id) !in dismissedPairs &&
+                    shouldSuggest(soFar, leg, places) -> {
+                    current.add(leg)
+                    i++
+                }
+                soFar != null && after != null &&
+                    pairKey(last!!.id, leg.id) !in dismissedPairs &&
+                    pairKey(leg.id, after.id) !in dismissedPairs &&
+                    shouldSuggestBridge(soFar, leg, after, places) -> {
+                    current.add(leg)
+                    current.add(after)
+                    i += 2
+                }
+                else -> {
+                    closeGroup()
+                    current = mutableListOf(leg)
+                    i++
+                }
             }
         }
-        if (current.size >= 2) groups.add(current.map { it.id })
+        closeGroup()
         return groups
     }
 

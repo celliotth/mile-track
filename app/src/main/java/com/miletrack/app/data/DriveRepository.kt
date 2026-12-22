@@ -129,28 +129,28 @@ class DriveRepository(
                             )
                         )
                 )
-        if (join && previous != null) {
-            val keepPreviousCategory = previous.category != DriveCategory.UNCLASSIFIED
-            val joined = previous.copy(
-                endTimeMillis = maxOf(previous.endTimeMillis, completed.endTimeMillis),
-                endLatitude = completed.endLatitude,
-                endLongitude = completed.endLongitude,
-                endAddress = endAddress,
-                distanceMiles = previous.distanceMiles + completed.distanceMiles,
-                category = if (keepPreviousCategory) previous.category else category,
-                appliedRuleId = if (keepPreviousCategory) previous.appliedRuleId else ruleId,
-                organization = previous.organization.ifBlank { organization },
-            )
-            driveDao.update(joined)
-            savePath(previous.id, completed)
-            return SavedDrive(
-                id = joined.id,
-                distanceMiles = joined.distanceMiles,
-                category = joined.category,
-                joinedPrevious = true,
-            )
+        // A quick hop around town between two road trip legs (gas, then food next door) joins too:
+        // fold the hop into the leg before it, then join this leg onto that.
+        val bridgeTo = if (!join && previous != null && !previous.isManual && settings.joinRoadTrips) {
+            driveDao.getLatestEndingBefore(previous.startTimeMillis + 2 * 60_000L)
+                ?.takeIf { it.id != previous.id && !it.isManual }
+                ?.takeIf { before ->
+                    RoadTripPolicy.shouldAutoBridge(
+                        before = before.toTripLeg(),
+                        hop = previous.toTripLeg(),
+                        next = completed.toTripLeg(),
+                        places = allPlaces.map { it.toPlaceCircle() },
+                    )
+                }
+        } else {
+            null
         }
-
+        if (bridgeTo != null && previous != null) {
+            mergeDrives(bridgeTo.id, previous.id)
+            val target = driveDao.getById(bridgeTo.id)
+            if (target != null) return joinOnto(target, completed, endAddress, category, ruleId, organization)
+        }
+        if (join && previous != null) return joinOnto(previous, completed, endAddress, category, ruleId, organization)
         val entity = DriveEntity(
             startTimeMillis = completed.startTimeMillis,
             endTimeMillis = completed.endTimeMillis,
@@ -169,6 +169,36 @@ class DriveRepository(
         savePath(id, completed)
         maybeSuggestRules()
         return SavedDrive(id = id, distanceMiles = completed.distanceMiles, category = category, joinedPrevious = false)
+    }
+
+
+    private suspend fun joinOnto(
+        previous: DriveEntity,
+        completed: CompletedDrive,
+        endAddress: String,
+        category: DriveCategory,
+        ruleId: Long?,
+        organization: String,
+    ): SavedDrive {
+        val keepPreviousCategory = previous.category != DriveCategory.UNCLASSIFIED
+        val joined = previous.copy(
+            endTimeMillis = maxOf(previous.endTimeMillis, completed.endTimeMillis),
+            endLatitude = completed.endLatitude,
+            endLongitude = completed.endLongitude,
+            endAddress = endAddress,
+            distanceMiles = previous.distanceMiles + completed.distanceMiles,
+            category = if (keepPreviousCategory) previous.category else category,
+            appliedRuleId = if (keepPreviousCategory) previous.appliedRuleId else ruleId,
+            organization = previous.organization.ifBlank { organization },
+        )
+        driveDao.update(joined)
+        savePath(previous.id, completed)
+        return SavedDrive(
+            id = joined.id,
+            distanceMiles = joined.distanceMiles,
+            category = joined.category,
+            joinedPrevious = true,
+        )
     }
 
     private suspend fun savePath(driveId: Long, completed: CompletedDrive) {

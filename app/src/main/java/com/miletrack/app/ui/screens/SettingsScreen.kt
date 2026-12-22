@@ -223,7 +223,7 @@ fun SettingsScreen() {
                 )
                 SettingSwitchRow(
                     title = "Keep road trips together",
-                    subtitle = "On long drives, gas and snack stops up to 40 minutes don't split the trip",
+                    subtitle = "On long drives, gas, food and snack stops up to 45 minutes don't split the trip",
                     checked = settings.joinRoadTrips,
                     onCheckedChange = { on -> persist { s -> s.copy(joinRoadTrips = on) } },
                 )
