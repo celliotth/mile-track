@@ -8,6 +8,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
@@ -37,8 +38,10 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.material.icons.filled.AirlineSeatReclineNormal
+import androidx.compose.material.icons.filled.DirectionsCar
 import androidx.compose.foundation.layout.size
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.draw.clip
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.width
@@ -229,7 +232,7 @@ fun DriveListScreen(
                 )
                 Text("No drives yet", style = MaterialTheme.typography.titleLarge, modifier = Modifier.padding(top = 8.dp))
                 Text(
-                    "MileTrack records trips automatically when you drive. " +
+                    "LocalMiles records trips automatically when you drive. " +
                         "Grant background location and disable battery optimization in Settings.",
                     modifier = Modifier.padding(top = 8.dp),
                 )
@@ -425,34 +428,46 @@ private fun ActiveDriveBanner(
         modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
     ) {
         Column {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Text(
-                    if (passenger) "Riding as a passenger" else "Drive in progress",
-                    style = MaterialTheme.typography.titleMedium,
-                    modifier = Modifier.weight(1f),
-                )
-                if (passenger) {
-                    com.miletrack.app.ui.components.StatusPill("Not saving", MaterialTheme.colorScheme.onSurfaceVariant)
-                } else {
-                    com.miletrack.app.ui.components.StatusPill("● Live", androidx.compose.ui.graphics.Color(0xFF2FB36B))
+            Row(verticalAlignment = Alignment.Top) {
+                Column(Modifier.weight(1f)) {
+                    Text(
+                        if (passenger) "Riding as a passenger" else "Drive in progress",
+                        style = MaterialTheme.typography.titleMedium,
+                    )
+                    Text(
+                        "%.1f %s".format(distance, unit),
+                        style = MaterialTheme.typography.headlineMedium,
+                        modifier = Modifier.padding(top = 4.dp),
+                    )
+                    Text(
+                        if (passenger) "$minutes min so far · this ride won't be saved" else "$minutes min so far",
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
                 }
-            }
-            Text(
-                "%.1f %s".format(distance, unit),
-                style = MaterialTheme.typography.headlineMedium,
-                modifier = Modifier.padding(top = 4.dp),
-            )
-            Text(
-                if (passenger) "$minutes min so far · this ride won't be saved" else "$minutes min so far",
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
-            androidx.compose.material3.OutlinedButton(
-                onClick = if (passenger) onTrackAnyway else onPassenger,
-                modifier = Modifier.fillMaxWidth().padding(top = 12.dp),
-            ) {
-                Icon(Icons.Default.AirlineSeatReclineNormal, contentDescription = null)
-                androidx.compose.foundation.layout.Spacer(Modifier.width(8.dp))
-                Text(if (passenger) "I'm driving, save this trip" else "I'm a passenger, don't save")
+                // Small passenger switch under the status pill, well away from "I need help".
+                Column(horizontalAlignment = Alignment.End) {
+                    if (passenger) {
+                        com.miletrack.app.ui.components.StatusPill("Not saving", MaterialTheme.colorScheme.onSurfaceVariant)
+                    } else {
+                        com.miletrack.app.ui.components.StatusPill("● Live", androidx.compose.ui.graphics.Color(0xFF2FB36B))
+                    }
+                    androidx.compose.material3.OutlinedButton(
+                        onClick = if (passenger) onTrackAnyway else onPassenger,
+                        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 0.dp),
+                        modifier = Modifier.padding(top = 10.dp).height(34.dp),
+                    ) {
+                        Icon(
+                            if (passenger) Icons.Default.DirectionsCar else Icons.Default.AirlineSeatReclineNormal,
+                            contentDescription = null,
+                            modifier = Modifier.size(16.dp),
+                        )
+                        androidx.compose.foundation.layout.Spacer(Modifier.width(6.dp))
+                        Text(
+                            if (passenger) "Driver" else "Passenger",
+                            style = MaterialTheme.typography.labelMedium,
+                        )
+                    }
+                }
             }
             val context = LocalContext.current
             androidx.compose.material3.Button(
@@ -500,6 +515,7 @@ private fun DriveRow(
     val cardModifier = Modifier
         .fillMaxWidth()
         .padding(horizontal = 16.dp, vertical = 6.dp)
+        .testTag("trip_card")
 
     val cardContent = @Composable {
         com.miletrack.app.ui.components.GlassCard(

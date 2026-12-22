@@ -7,11 +7,11 @@ import org.junit.Test
 
 class BackupFolderLayoutTest {
     @Test
-    fun resolvePathsUseMileTrackSubfolders() {
+    fun resolvePathsUseLocalMilesSubfolders() {
         val paths = BackupFolderLayout.resolve(emptyList())
-        assertEquals(listOf("MileTrack", "Monthly"), paths.monthly)
-        assertEquals(listOf("MileTrack", "Yearly"), paths.yearly)
-        assertEquals(listOf("MileTrack", "Daily Backups"), paths.dailyBackups)
+        assertEquals(listOf("LocalMiles", "Monthly"), paths.monthly)
+        assertEquals(listOf("LocalMiles", "Yearly"), paths.yearly)
+        assertEquals(listOf("LocalMiles", "Daily Backups"), paths.dailyBackups)
         assertFalse(paths.hadLegacyLayoutAtRoot)
     }
 
@@ -19,12 +19,30 @@ class BackupFolderLayoutTest {
     fun resolveDetectsLegacyLayout() {
         val paths = BackupFolderLayout.resolve(listOf("Backups", "Photos"))
         assertTrue(paths.hadLegacyLayoutAtRoot)
-        assertEquals(listOf("MileTrack", "Monthly"), paths.monthly)
+        assertEquals(listOf("LocalMiles", "Monthly"), paths.monthly)
     }
 
     @Test
-    fun displayPathShowsProviderAndMileTrack() {
-        assertEquals("Google Drive › MileTrack", BackupFolderLayout.displayPath("Google Drive"))
-        assertEquals("My files › MileTrack", BackupFolderLayout.displayPath(" My files "))
+    fun existingMileTrackFolderKeepsBeingUsed() {
+        val paths = BackupFolderLayout.resolve(listOf("MileTrack", "Photos"))
+        assertEquals("MileTrack", paths.rootFolder)
+        assertEquals(listOf("MileTrack", "Daily Backups"), paths.dailyBackups)
+        assertEquals(
+            listOf(listOf("MileTrack", "Monthly"), listOf("MileTrack", "Yearly"), listOf("MileTrack", "Daily Backups")),
+            BackupFolderLayout.requiredSubfolders(paths.rootFolder),
+        )
+    }
+
+    @Test
+    fun localMilesFolderWinsWhenBothExist() {
+        val paths = BackupFolderLayout.resolve(listOf("MileTrack", "LocalMiles"))
+        assertEquals("LocalMiles", paths.rootFolder)
+    }
+
+    @Test
+    fun displayPathShowsProviderAndFolder() {
+        assertEquals("Google Drive › LocalMiles", BackupFolderLayout.displayPath("Google Drive"))
+        assertEquals("My files › LocalMiles", BackupFolderLayout.displayPath(" My files "))
+        assertEquals("Google Drive › MileTrack", BackupFolderLayout.displayPath("Google Drive", "MileTrack"))
     }
 }

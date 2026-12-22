@@ -102,7 +102,7 @@ data class MileageReport(
         val slug = periodLabel.replace(Regex("[^A-Za-z0-9]+"), "-").trim('-')
         val kind = if (detail == ReportDetail.FULL) "Report" else "Trips"
         val extra = filterLabel?.let { "-" + it.replace(" trips", "").replace(Regex("[^A-Za-z0-9]+"), "-").trim('-') }.orEmpty()
-        return "MileTrack-$kind-$slug$extra.${format.extension}"
+        return "LocalMiles-$kind-$slug$extra.${format.extension}"
     }
 }
 
@@ -218,7 +218,7 @@ object MileageReportCsv {
                 appendLine(row("Total", "", "", "", "", "${report.tripCount} trips", miles(report.totalMiles)))
             }
             ReportDetail.FULL -> {
-                appendLine(row("MileTrack mileage report", report.periodLabel))
+                appendLine(row("LocalMiles mileage report", report.periodLabel))
                 appendLine(row("Dates", report.rangeLabel))
                 report.filterLabel?.let { appendLine(row("Includes", it)) }
                 appendLine(row(report.generatedLabel))

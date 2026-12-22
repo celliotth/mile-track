@@ -48,7 +48,7 @@ object TrackingNotificationHelper {
         baseBuilder(context)
             .setContentTitle(context.getString(R.string.tracking_notification_title))
             .setContentText(context.getString(R.string.tracking_notification_text))
-            .setSmallIcon(R.drawable.ic_launcher_foreground)
+            .setSmallIcon(R.drawable.ic_notification_app)
             .build()
 
     fun buildDriveInProgressNotification(

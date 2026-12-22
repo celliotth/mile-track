@@ -66,7 +66,7 @@ class EmergencyAlertTest {
     @Test
     fun testMessage_isClearlyATest() {
         val msg = EmergencyAlert.testMessage("Chase")
-        assertTrue(msg.startsWith("This is a TEST from MileTrack."))
+        assertTrue(msg.startsWith("This is a TEST from LocalMiles."))
         assertTrue(msg.contains("No action needed"))
     }
 

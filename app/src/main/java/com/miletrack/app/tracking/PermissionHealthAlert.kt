@@ -40,8 +40,8 @@ object PermissionHealthAlert {
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
         )
         val builder = NotificationCompat.Builder(context, CHANNEL)
-            .setSmallIcon(R.drawable.ic_launcher_foreground)
-            .setContentTitle("MileTrack tracking may be interrupted")
+            .setSmallIcon(R.drawable.ic_notification_app)
+            .setContentTitle("LocalMiles tracking may be interrupted")
             .setContentText("Tap to review permissions in Settings")
             .setStyle(NotificationCompat.BigTextStyle().bigText(body))
             .setContentIntent(openSettings)

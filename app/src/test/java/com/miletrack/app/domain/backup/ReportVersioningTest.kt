@@ -31,7 +31,7 @@ class ReportVersioningTest {
             existingBaseContent = "old",
         )
         assertEquals(base, plan?.writeFileName)
-        assertEquals("MileTrack-2026-11-v2.csv", plan?.renameBaseTo)
+        assertEquals("LocalMiles-2026-11-v2.csv", plan?.renameBaseTo)
     }
 
     @Test
@@ -40,11 +40,11 @@ class ReportVersioningTest {
         val base = ReportNaming.yearlyBaseFile(year)
         val plan = ReportVersioning.planYearlyWrite(
             year = year,
-            existingNames = listOf(base, "MileTrack-Year-2026-v2.csv"),
+            existingNames = listOf(base, "LocalMiles-Year-2026-v2.csv"),
             newContent = "new",
             existingBaseContent = "old",
         )
         assertEquals(base, plan?.writeFileName)
-        assertEquals("MileTrack-Year-2026-v3.csv", plan?.renameBaseTo)
+        assertEquals("LocalMiles-Year-2026-v3.csv", plan?.renameBaseTo)
     }
 }

@@ -36,7 +36,9 @@ import androidx.core.content.ContextCompat
 import com.miletrack.app.backup.AutoBackupWorker
 import com.miletrack.app.data.settings.BackupSettings
 import com.miletrack.app.data.settings.UserSettings
+import com.miletrack.app.domain.backup.APP_ROOT_FOLDER
 import com.miletrack.app.domain.backup.BackupFolderLayout
+import com.miletrack.app.domain.backup.LEGACY_APP_ROOT_FOLDER
 import com.miletrack.app.domain.backup.NightlyBackupSchedule
 import com.miletrack.app.domain.backup.RestoreMode
 import com.miletrack.app.tracking.DriveTrackingService
@@ -67,6 +69,12 @@ fun SettingsScreen() {
     val healthActions = LocalHealthActions.current
     val backupActions = LocalBackupUiActions.current
     val backupSettings by container.backupSettingsRepository.settings.collectAsState(initial = BackupSettings())
+    // Phones set up before the rename keep their "MileTrack" folder; name the folder they actually use.
+    val appFolder = if (backupSettings.backupFolderDisplayPath?.endsWith(" › $LEGACY_APP_ROOT_FOLDER") == true) {
+        LEGACY_APP_ROOT_FOLDER
+    } else {
+        APP_ROOT_FOLDER
+    }
     val scope = rememberCoroutineScope()
     val context = LocalContext.current
     var showRestoreDialog by remember { mutableStateOf(false) }
@@ -121,7 +129,7 @@ fun SettingsScreen() {
                 .padding(horizontal = 16.dp),
         ) {
             Text(
-                "MileTrack ${com.miletrack.app.BuildConfig.VERSION_NAME} " +
+                "LocalMiles ${com.miletrack.app.BuildConfig.VERSION_NAME} " +
                     "(build ${com.miletrack.app.BuildConfig.VERSION_CODE})",
                 style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -325,7 +333,7 @@ fun SettingsScreen() {
                 startExpanded = statusNote != null,
             ) {
                 Text(
-                    "Pick your Google Drive (My Drive) — MileTrack makes its own folder.",
+                    "Pick your Google Drive (My Drive) — LocalMiles makes its own folder.",
                     style = MaterialTheme.typography.bodySmall,
                 )
                 val pathLabel = backupSettings.backupFolderDisplayPath
@@ -386,7 +394,7 @@ fun SettingsScreen() {
                     enabled = backupSettings.backupFolderUri != null,
                 )
                 Text(
-                    "Daily JSON backups go to MileTrack/Daily Backups (10 kept). Monthly and yearly CSVs are never deleted.",
+                    "Daily JSON backups go to $appFolder/Daily Backups (10 kept). Monthly and yearly CSVs are never deleted.",
                     style = MaterialTheme.typography.bodySmall,
                 )
                 SettingSwitchRow(
@@ -410,7 +418,7 @@ fun SettingsScreen() {
                         scope.launch {
                             val month = YearMonth.now().minusMonths(1)
                             container.backupManager.saveMonthlySummaryCsv(month)
-                                .onSuccess { statusNote = "Saved $it to MileTrack/Monthly" }
+                                .onSuccess { statusNote = "Saved $it to $appFolder/Monthly" }
                                 .onFailure { statusNote = it.message }
                         }
                     },
@@ -421,7 +429,7 @@ fun SettingsScreen() {
                         scope.launch {
                             val year = Year.now().minusYears(1)
                             container.backupManager.saveYearlySummaryCsv(year)
-                                .onSuccess { statusNote = "Saved $it to MileTrack/Monthly" }
+                                .onSuccess { statusNote = "Saved $it to $appFolder/Monthly" }
                                 .onFailure { statusNote = it.message }
                         }
                     },
@@ -463,7 +471,7 @@ fun SettingsScreen() {
                                 to,
                                 AndroidMileTrackTimeFormat.is24Hour(context),
                             )
-                            val file = java.io.File(context.cacheDir, "miletrack-last-30-days.csv")
+                            val file = java.io.File(context.cacheDir, "localmiles-last-30-days.csv")
                             file.writeText(csv)
                             val uri = androidx.core.content.FileProvider.getUriForFile(
                                 context,
@@ -486,7 +494,7 @@ fun SettingsScreen() {
                             val to = System.currentTimeMillis()
                             val from = to - 30L * 24 * 60 * 60 * 1000
                             container.backupManager.saveReportCsvToFolder(from, to, "last-30-days")
-                                .onSuccess { statusNote = "Saved $it to MileTrack/Monthly" }
+                                .onSuccess { statusNote = "Saved $it to $appFolder/Monthly" }
                                 .onFailure { statusNote = it.message }
                         }
                     },

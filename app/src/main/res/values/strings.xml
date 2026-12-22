@@ -1,7 +1,7 @@
 <resources>
-    <string name="app_name">MileTrack</string>
+    <string name="app_name">LocalMiles</string>
     <string name="tracking_notification_title">Monitoring</string>
-    <string name="tracking_notification_text">MileTrack is watching for trips in the background.</string>
+    <string name="tracking_notification_text">LocalMiles is watching for trips in the background.</string>
     <string name="drive_in_progress_title">Drive in progress</string>
     <string name="drive_in_progress_text">%1$.1f %2$s · %3$d min · started %4$s</string>
     <string name="action_need_help">🆘 I need help</string>
@@ -15,4 +15,10 @@
     <string name="action_volunteer">Volunteer</string>
     <string name="channel_tracking">Drive tracking</string>
     <string name="channel_drive_complete">Trip classification</string>
+    <string name="widget_description">Today\'s and this month\'s miles, with a Passenger button for the current ride.</string>
+    <string name="widget_idle">Waiting for a drive</string>
+    <string name="widget_passenger">Passenger</string>
+    <string name="widget_driver">Driver</string>
+    <string name="widget_today">Today</string>
+    <string name="widget_this_month">This month</string>
 </resources>

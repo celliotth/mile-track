@@ -20,7 +20,7 @@ class SupportEmailTest {
     @Test
     fun bodyHasDeviceInfoAndChecks() {
         val body = SupportEmail.body(SupportTopic.PROBLEM, d)
-        assertTrue(body.contains("MileTrack 1.9.40 (build 40)"))
+        assertTrue(body.contains("LocalMiles 1.9.40 (build 40)"))
         assertTrue(body.contains("Samsung SM-S928U"))
         assertTrue(body.contains("Android: 15 (API 35)"))
         assertTrue(body.contains("NEEDS FIX · Notifications"))
