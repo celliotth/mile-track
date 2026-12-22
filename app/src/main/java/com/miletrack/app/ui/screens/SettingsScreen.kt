@@ -221,6 +221,12 @@ fun SettingsScreen() {
                     label = { Text("Join trips after stops shorter than (minutes, 0 = off)") },
                     modifier = Modifier.fillMaxWidth(),
                 )
+                SettingSwitchRow(
+                    title = "Keep road trips together",
+                    subtitle = "On long drives, gas, food and snack stops up to 45 minutes don't split the trip",
+                    checked = settings.joinRoadTrips,
+                    onCheckedChange = { on -> persist { s -> s.copy(joinRoadTrips = on) } },
+                )
             }
 
             CollapsibleSettingsSection(
