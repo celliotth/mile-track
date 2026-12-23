@@ -146,6 +146,9 @@ fun SummaryDashboardScreen(
     var organizations by remember { mutableStateOf(emptyList<String>()) }
     LaunchedEffect(showExport) { if (showExport) organizations = exporter.organizations() }
     var pendingSave by remember { mutableStateOf<ByteArray?>(null) }
+    var pendingName by remember { mutableStateOf("") }
+    // The report just saved, shown in the app so it can be read without leaving.
+    var viewing by remember { mutableStateOf<Triple<String, ReportFormat, ByteArray>?>(null) }
 
     suspend fun buildReport() = exporter.build(
         periodLabel = period.label,
@@ -158,6 +161,8 @@ fun SummaryDashboardScreen(
 
     fun onSaveResult(uri: android.net.Uri?) {
         val bytes = pendingSave
+        val format = exportFormat
+        val name = pendingName
         pendingSave = null
         if (uri == null || bytes == null) return
         scope.launch {
@@ -167,7 +172,10 @@ fun SummaryDashboardScreen(
                 }.getOrDefault(false)
             }
             Toast.makeText(context, if (ok) "Report saved" else "Couldn't save the report", Toast.LENGTH_SHORT).show()
-            if (ok) showExport = false
+            if (ok) {
+                showExport = false
+                viewing = Triple(name, format, bytes)
+            }
         }
     }
     val savePdf = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/pdf")) { onSaveResult(it) }
@@ -267,6 +275,7 @@ fun SummaryDashboardScreen(
                         val report = buildReport()
                         pendingSave = exporter.bytes(report, exportFormat, exportDetail, { com.miletrack.app.ui.theme.CategoryPalette.argbFor(it) }, pdfAccent)
                         val name = report.fileName(exportFormat, exportDetail)
+                        pendingName = name
                         when (exportFormat) {
                             ReportFormat.PDF -> savePdf.launch(name)
                             ReportFormat.CSV -> saveCsv.launch(name)
@@ -295,6 +304,24 @@ fun SummaryDashboardScreen(
                 }
             },
             onDismiss = { showExport = false },
+        )
+    }
+    viewing?.let { (name, format, bytes) ->
+        com.miletrack.app.ui.components.ReportViewerDialog(
+            title = name,
+            format = format,
+            bytes = bytes,
+            onShare = {
+                scope.launch {
+                    runCatching {
+                        val dir = File(context.cacheDir, "reports").apply { mkdirs() }
+                        val file = File(dir, name)
+                        withContext(Dispatchers.IO) { file.writeBytes(bytes) }
+                        shareFile(context, file, format.mimeType, "Share report")
+                    }
+                }
+            },
+            onClose = { viewing = null },
         )
     }
 }

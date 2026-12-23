@@ -11,6 +11,7 @@ import androidx.compose.ui.graphics.asAndroidBitmap
 import androidx.compose.ui.test.captureToImage
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onRoot
+import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
@@ -110,6 +111,20 @@ class AppScreenshotsTest {
         save("add_rule_narrow_bigtext")
         broken += brokenWords().map { "add rule: $it" }
         if (broken.isNotEmpty()) throw AssertionError("Words split across lines:\n" + broken.distinct().joinToString("\n"))
+    }
+
+    /** Tapping a trip opens Trip detail, also after visiting another tab and coming back. */
+    @Test
+    fun tappingATripOpensIt() {
+        renderAll(ThemeMode.LIGHT, "tap", listOf("drives"))
+        compose.onNodeWithTag("nav_summary").performClick()
+        settle()
+        compose.onNodeWithTag("nav_drives").performClick()
+        settle()
+        compose.onAllNodesWithTag("trip_card")[0].performClick()
+        settle()
+        save("trip_detail_light")
+        compose.onNodeWithText("Trip detail").assertExists()
     }
 
     /** Text on screen where a line ends in the middle of a word ("Volun|teer"). */

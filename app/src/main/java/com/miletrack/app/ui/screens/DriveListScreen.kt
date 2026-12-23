@@ -8,6 +8,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
@@ -37,8 +38,10 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.material.icons.filled.AirlineSeatReclineNormal
+import androidx.compose.material.icons.filled.DirectionsCar
 import androidx.compose.foundation.layout.size
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.draw.clip
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.width
@@ -129,6 +132,11 @@ fun DriveListScreen(
             categoryFilter = it
             DriveListFilterState.pendingCategory = null
         }
+    }
+
+    var roadTripSuggestions by remember { mutableStateOf<List<List<DriveEntity>>>(emptyList()) }
+    LaunchedEffect(drives, settings.dismissedMergeSuggestions) {
+        roadTripSuggestions = container.repository.roadTripSuggestions(drives, settings.dismissedMergeSuggestions)
     }
 
     val visibleDrives = remember(drives, categoryFilter) {
@@ -263,6 +271,27 @@ fun DriveListScreen(
                         )
                     }
                 }
+                if (!mergeSelectMode && categoryFilter == null) {
+                    items(roadTripSuggestions.take(3), key = { group -> "roadtrip-" + group.joinToString("-") { it.id.toString() } }) { group ->
+                        RoadTripSuggestionCard(
+                            group = group,
+                            useMetric = settings.useMetric,
+                            onMerge = {
+                                scope.launch { container.repository.mergeAll(group.map { it.id }) }
+                            },
+                            onDismiss = {
+                                val pairs = group.zipWithNext { a, b ->
+                                    com.miletrack.app.domain.detection.RoadTripPolicy.pairKey(a.id, b.id)
+                                }
+                                scope.launch {
+                                    container.settingsRepository.update { s ->
+                                        s.copy(dismissedMergeSuggestions = s.dismissedMergeSuggestions + pairs)
+                                    }
+                                }
+                            },
+                        )
+                    }
+                }
                 if (categoryFilter != null) {
                     item {
                         TextButton(onClick = { categoryFilter = null }) {
@@ -344,6 +373,47 @@ fun DriveListScreen(
 }
 
 @Composable
+private fun RoadTripSuggestionCard(
+    group: List<DriveEntity>,
+    useMetric: Boolean,
+    onMerge: () -> Unit,
+    onDismiss: () -> Unit,
+) {
+    val context = LocalContext.current
+    val miles = group.sumOf { it.distanceMiles }
+    val distance = if (useMetric) "%.0f km".format(miles * 1.60934) else "%.0f mi".format(miles)
+    val stops = group.size - 1
+    Card(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 16.dp, vertical = 8.dp),
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.secondaryContainer),
+    ) {
+        Column(Modifier.padding(16.dp)) {
+            Text(
+                "Looks like one road trip",
+                style = MaterialTheme.typography.titleMedium,
+                fontWeight = androidx.compose.ui.text.font.FontWeight.Bold,
+            )
+            Text(
+                "${group.size} trips, $distance, $stops ${if (stops == 1) "stop" else "stops"} · " +
+                    AndroidMileTrackTimeFormat.formatTripTimestamp(context, group.first().startTimeMillis),
+                style = MaterialTheme.typography.bodySmall,
+            )
+            Text(group.first().startAddress, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.padding(top = 4.dp))
+            Text("→ ${group.last().endAddress}", style = MaterialTheme.typography.bodyMedium)
+            Row(
+                modifier = Modifier.padding(top = 8.dp),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                TextButton(onClick = onMerge) { Text("Merge into one trip") }
+                TextButton(onClick = onDismiss) { Text("Keep separate") }
+            }
+        }
+    }
+}
+
+@Composable
 private fun ActiveDriveBanner(
     snapshot: com.miletrack.app.tracking.ActiveDriveSnapshot,
     useMetric: Boolean,
@@ -358,34 +428,46 @@ private fun ActiveDriveBanner(
         modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
     ) {
         Column {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Text(
-                    if (passenger) "Riding as a passenger" else "Drive in progress",
-                    style = MaterialTheme.typography.titleMedium,
-                    modifier = Modifier.weight(1f),
-                )
-                if (passenger) {
-                    com.miletrack.app.ui.components.StatusPill("Not saving", MaterialTheme.colorScheme.onSurfaceVariant)
-                } else {
-                    com.miletrack.app.ui.components.StatusPill("● Live", androidx.compose.ui.graphics.Color(0xFF2FB36B))
+            Row(verticalAlignment = Alignment.Top) {
+                Column(Modifier.weight(1f)) {
+                    Text(
+                        if (passenger) "Riding as a passenger" else "Drive in progress",
+                        style = MaterialTheme.typography.titleMedium,
+                    )
+                    Text(
+                        "%.1f %s".format(distance, unit),
+                        style = MaterialTheme.typography.headlineMedium,
+                        modifier = Modifier.padding(top = 4.dp),
+                    )
+                    Text(
+                        if (passenger) "$minutes min so far · this ride won't be saved" else "$minutes min so far",
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
                 }
-            }
-            Text(
-                "%.1f %s".format(distance, unit),
-                style = MaterialTheme.typography.headlineMedium,
-                modifier = Modifier.padding(top = 4.dp),
-            )
-            Text(
-                if (passenger) "$minutes min so far · this ride won't be saved" else "$minutes min so far",
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
-            androidx.compose.material3.OutlinedButton(
-                onClick = if (passenger) onTrackAnyway else onPassenger,
-                modifier = Modifier.fillMaxWidth().padding(top = 12.dp),
-            ) {
-                Icon(Icons.Default.AirlineSeatReclineNormal, contentDescription = null)
-                androidx.compose.foundation.layout.Spacer(Modifier.width(8.dp))
-                Text(if (passenger) "I'm driving, save this trip" else "I'm a passenger, don't save")
+                // Small passenger switch under the status pill, well away from "I need help".
+                Column(horizontalAlignment = Alignment.End) {
+                    if (passenger) {
+                        com.miletrack.app.ui.components.StatusPill("Not saving", MaterialTheme.colorScheme.onSurfaceVariant)
+                    } else {
+                        com.miletrack.app.ui.components.StatusPill("● Live", androidx.compose.ui.graphics.Color(0xFF2FB36B))
+                    }
+                    androidx.compose.material3.OutlinedButton(
+                        onClick = if (passenger) onTrackAnyway else onPassenger,
+                        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 0.dp),
+                        modifier = Modifier.padding(top = 10.dp).height(34.dp),
+                    ) {
+                        Icon(
+                            if (passenger) Icons.Default.DirectionsCar else Icons.Default.AirlineSeatReclineNormal,
+                            contentDescription = null,
+                            modifier = Modifier.size(16.dp),
+                        )
+                        androidx.compose.foundation.layout.Spacer(Modifier.width(6.dp))
+                        Text(
+                            if (passenger) "Driver" else "Passenger",
+                            style = MaterialTheme.typography.labelMedium,
+                        )
+                    }
+                }
             }
             val context = LocalContext.current
             androidx.compose.material3.Button(
@@ -433,6 +515,7 @@ private fun DriveRow(
     val cardModifier = Modifier
         .fillMaxWidth()
         .padding(horizontal = 16.dp, vertical = 6.dp)
+        .testTag("trip_card")
 
     val cardContent = @Composable {
         com.miletrack.app.ui.components.GlassCard(

@@ -98,12 +98,9 @@ fun PlacesScreen() {
     val mapCameraRepo = container.mapCameraPreferencesRepository
     val bootCamera = remember {
         val saved = mapCameraRepo.readBlocking()
-        val fused = MapLocationHelper.lastKnownGeoPointBlocking(context)
-        val center = when {
-            saved != null -> saved.toGeoPoint()
-            fused != null -> fused
-            else -> GeoPoint(39.5, -98.35)
-        }
+        val center = saved?.toGeoPoint()
+            ?: MapLocationHelper.lastKnownGeoPointNow(context)
+            ?: GeoPoint(39.5, -98.35)
         val zoom = saved?.zoom ?: MapCameraPreferencesRepository.DEFAULT_ZOOM
         BootMapCamera(center, zoom)
     }
