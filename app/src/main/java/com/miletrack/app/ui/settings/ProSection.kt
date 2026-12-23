@@ -13,6 +13,9 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
@@ -29,6 +32,7 @@ fun ProSection() {
     val status by (store?.status ?: MutableStateFlow(ProStatus())).collectAsState()
     val context = LocalContext.current
     LaunchedEffect(store) { store?.connect() }
+    var showCodeDialog by remember { mutableStateOf(false) }
 
     val summary = when {
         status.owned -> "Unlocked. Thank you!"
@@ -107,7 +111,59 @@ fun ProSection() {
                 modifier = Modifier.padding(top = 4.dp),
             ) { Text("Restore purchase") }
         }
+        if (!status.owned && store != null) {
+            TextButton(
+                onClick = {
+                    store.clearMessage()
+                    showCodeDialog = true
+                },
+            ) { Text("Have an access code?") }
+        }
     }
+    if (showCodeDialog && store != null) {
+        AccessCodeDialog(
+            onDismiss = { showCodeDialog = false },
+            onSubmit = { code -> if (store.redeemAccessCode(code)) showCodeDialog = false },
+        )
+    }
+}
+
+@Composable
+private fun AccessCodeDialog(onDismiss: () -> Unit, onSubmit: (String) -> Unit) {
+    var code by remember { mutableStateOf("") }
+    var wrong by remember { mutableStateOf(false) }
+    androidx.compose.material3.AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("Enter access code") },
+        text = {
+            androidx.compose.material3.OutlinedTextField(
+                value = code,
+                onValueChange = {
+                    code = it
+                    wrong = false
+                },
+                singleLine = true,
+                label = { Text("Access code") },
+                isError = wrong,
+                supportingText = if (wrong) {
+                    { Text("That code didn't work.") }
+                } else {
+                    null
+                },
+                modifier = Modifier.fillMaxWidth(),
+            )
+        },
+        confirmButton = {
+            TextButton(
+                onClick = {
+                    wrong = !ProStore.accessCodeMatches(code)
+                    onSubmit(code)
+                },
+                enabled = code.isNotBlank(),
+            ) { Text("Unlock") }
+        },
+        dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } },
+    )
 }
 
 private tailrec fun Context.findActivity(): Activity? = when (this) {
