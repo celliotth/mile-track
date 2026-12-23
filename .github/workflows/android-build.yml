@@ -110,7 +110,8 @@ jobs:
   # Play App Signing re-signs it for users. The sideload APK above is unchanged.
   play-bundle:
     needs: build
-    if: github.ref == 'refs/heads/main' || github.event_name == 'workflow_dispatch'
+    # Also on the Play launch branch, so the .aab for the first manual Play Console upload comes from it.
+    if: github.ref == 'refs/heads/main' || github.ref == 'refs/heads/claude/play-store-launch' || github.event_name == 'workflow_dispatch'
     runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:
