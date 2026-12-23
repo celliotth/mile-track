@@ -489,6 +489,19 @@ private fun ActiveDriveBanner(
                     fontWeight = androidx.compose.ui.text.font.FontWeight.Bold,
                 )
             }
+            // Ends and saves the trip now, without waiting out the stop time.
+            androidx.compose.material3.OutlinedButton(
+                onClick = { com.miletrack.app.tracking.DriveTrackingService.requestEndActiveDrive(context) },
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(top = 12.dp)
+                    .height(48.dp),
+            ) {
+                Text(
+                    if (passenger) "End ride" else "End drive",
+                    style = MaterialTheme.typography.titleMedium,
+                )
+            }
         }
     }
 }

@@ -109,7 +109,10 @@ class DriveDetectionEngine(
             }
             DetectionPhase.DRIVING -> {
                 record(sample)
-                if (sample.speedMetersPerSecond >= stopSpeedMps || sample.inVehicle == true) {
+                // Only GPS speed keeps a drive going. Android's "in vehicle" signal can stay on
+                // long after parking (its EXIT often arrives late or never while you sit in the
+                // car), which used to hold drives open past the stop time.
+                if (sample.speedMetersPerSecond >= stopSpeedMps) {
                     lastMovingSample = sample
                     stopStartedAtMillis = null
                     null
@@ -201,12 +204,16 @@ class DriveDetectionEngine(
         }
     }
 
+    /**
+     * The "in vehicle" hint starts a trip only while GPS shows some movement, so a hint left over
+     * from the last drive can't reopen a trip the moment it ends while the car is still parked.
+     */
     private fun shouldStartTrip(sample: GpsSample): Boolean =
-        sample.inVehicle == true || highSpeedStreak >= highSpeedStreakRequired
+        (sample.inVehicle == true && sample.speedMetersPerSecond >= stopSpeedMps) ||
+            highSpeedStreak >= highSpeedStreakRequired
 
     private fun shouldResumeTrip(sample: GpsSample): Boolean =
-        sample.inVehicle == true ||
-            sample.speedMetersPerSecond >= startSpeedMps ||
+        sample.speedMetersPerSecond >= startSpeedMps ||
             highSpeedStreak >= highSpeedStreakRequired
 
     private fun rememberIdleSample(sample: GpsSample) {
