@@ -1,1 +1,1 @@
-# MileTrack MVP — no minification yet
+# LocalMiles MVP — no minification yet

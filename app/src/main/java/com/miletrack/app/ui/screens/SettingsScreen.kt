@@ -69,7 +69,7 @@ fun SettingsScreen() {
     val healthActions = LocalHealthActions.current
     val backupActions = LocalBackupUiActions.current
     val backupSettings by container.backupSettingsRepository.settings.collectAsState(initial = BackupSettings())
-    // Phones set up before the rename keep their "MileTrack" folder; name the folder they actually use.
+    // Phones set up before the rename keep their "LocalMiles" folder; name the folder they actually use.
     val appFolder = if (backupSettings.backupFolderDisplayPath?.endsWith(" › $LEGACY_APP_ROOT_FOLDER") == true) {
         LEGACY_APP_ROOT_FOLDER
     } else {
@@ -220,6 +220,12 @@ fun SettingsScreen() {
                     onValueChange = { joinMin = it },
                     label = { Text("Join trips after stops shorter than (minutes, 0 = off)") },
                     modifier = Modifier.fillMaxWidth(),
+                )
+                SettingSwitchRow(
+                    title = "Keep road trips together",
+                    subtitle = "On long drives, gas, food and snack stops up to 45 minutes don't split the trip",
+                    checked = settings.joinRoadTrips,
+                    onCheckedChange = { on -> persist { s -> s.copy(joinRoadTrips = on) } },
                 )
             }
 

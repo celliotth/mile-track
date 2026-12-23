@@ -47,7 +47,9 @@ data class ProStatus(
 class ProStore(context: Context) : PurchasesUpdatedListener {
     private val appContext = context.applicationContext
     private val prefs = appContext.getSharedPreferences("miletrack_pro", Context.MODE_PRIVATE)
-    private val _status = MutableStateFlow(ProStatus(owned = prefs.getBoolean(KEY_OWNED, false)))
+    private var playOwned = prefs.getBoolean(KEY_OWNED, false)
+    private var codeAccess = prefs.getBoolean(KEY_CODE_ACCESS, false)
+    private val _status = MutableStateFlow(ProStatus(owned = playOwned || codeAccess))
     val status: StateFlow<ProStatus> = _status.asStateFlow()
 
     private var productDetails: ProductDetails? = null
@@ -203,14 +205,44 @@ class ProStore(context: Context) : PurchasesUpdatedListener {
     }
 
     private fun setOwned(owned: Boolean) {
+        playOwned = owned
         prefs.edit().putBoolean(KEY_OWNED, owned).apply()
-        _status.update { it.copy(owned = owned) }
+        _status.update { it.copy(owned = playOwned || codeAccess) }
+    }
+
+    /**
+     * Unlocks Pro with an access code typed in Settings. Today the only code is the one given to
+     * Google Play's app reviewers in Play Console (App content › App access), who can't buy Pro.
+     * Only its SHA-256 is in this public repository; the code itself is kept by CRC Digital.
+     * Returns true when the code matched.
+     */
+    fun redeemAccessCode(code: String): Boolean {
+        val ok = accessCodeMatches(code)
+        if (ok) {
+            codeAccess = true
+            prefs.edit().putBoolean(KEY_CODE_ACCESS, true).apply()
+            _status.update { it.copy(owned = true, message = "LocalMiles Pro is unlocked with your access code.") }
+        } else {
+            _status.update { it.copy(message = "That code didn't work. Check it and try again.") }
+        }
+        return ok
     }
 
     companion object {
         /** One-time product ID to create in Play Console › Monetize › One-time products. */
         const val PRODUCT_ID = "miletrack_pro"
         private const val KEY_OWNED = "owned_play"
+        private const val KEY_CODE_ACCESS = "owned_access_code"
+
+        /** SHA-256 of the reviewer access code, upper-cased with dashes and spaces removed. */
+        private const val REVIEW_CODE_SHA256 = "09196664b58437cbf45533cde044529dc3fcb5d34a0b09613a435a13b6d80d3b"
+
+        fun accessCodeMatches(code: String): Boolean {
+            val normalized = code.uppercase().filter { it.isLetterOrDigit() }
+            if (normalized.isEmpty()) return false
+            val digest = java.security.MessageDigest.getInstance("SHA-256").digest(normalized.toByteArray())
+            return digest.joinToString("") { "%02x".format(it) } == REVIEW_CODE_SHA256
+        }
         private const val TAG = "ProStore"
 
         /** Test builds keep every Pro feature on so testing isn't interrupted. */

@@ -11,6 +11,7 @@ import androidx.compose.ui.graphics.asAndroidBitmap
 import androidx.compose.ui.test.captureToImage
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onRoot
+import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
@@ -112,6 +113,20 @@ class AppScreenshotsTest {
         if (broken.isNotEmpty()) throw AssertionError("Words split across lines:\n" + broken.distinct().joinToString("\n"))
     }
 
+    /** Tapping a trip opens Trip detail, also after visiting another tab and coming back. */
+    @Test
+    fun tappingATripOpensIt() {
+        renderAll(ThemeMode.LIGHT, "tap", listOf("drives"))
+        compose.onNodeWithTag("nav_summary").performClick()
+        settle()
+        compose.onNodeWithTag("nav_drives").performClick()
+        settle()
+        compose.onAllNodesWithTag("trip_card")[0].performClick()
+        settle()
+        save("trip_detail_light")
+        compose.onNodeWithText("Trip detail").assertExists()
+    }
+
     /** Text on screen where a line ends in the middle of a word ("Volun|teer"). */
     private fun brokenWords(): List<String> {
         val bad = mutableListOf<String>()
@@ -168,7 +183,7 @@ class AppScreenshotsTest {
             periodLabel = month.format(java.time.format.DateTimeFormatter.ofPattern("MMMM yyyy")),
             fromMillis = from,
             toMillisExclusive = to,
-            drives = drives.map { it.copy(purposeNotes = if (it.category == DriveCategory.VOLUNTEER) "Troop committee meeting" else "") },
+            drives = drives.map { it.copy(purposeNotes = if (it.category == DriveCategory.VOLUNTEER) "Volunteer shift" else "") },
             places = places,
             rates = com.miletrack.app.domain.model.MileageRateResolver.irs(zone),
             zone = zone,
@@ -248,15 +263,16 @@ class AppScreenshotsTest {
     }
 }
 
+/** Made-up places and trips (no real addresses), also used for the Play Store screenshots. */
 private object SampleData {
     private const val HOUR = 3_600_000L
 
     suspend fun insert(app: ScreenshotApp) {
         val db = app.database
         if (db.driveDao().getBetween(0, Long.MAX_VALUE).isNotEmpty()) return
-        val home = PlaceEntity(name = "Home", formattedAddress = "4680 E 145th St S, Bixby, OK", latitude = 35.9420, longitude = -95.9270, radiusMeters = 200.0)
-        val office = PlaceEntity(name = "BOK Tower", formattedAddress = "1 Williams Center, Tulsa, OK", latitude = 36.1560, longitude = -95.9910, radiusMeters = 400.0, organization = "Work")
-        val scouts = PlaceEntity(name = "Scout Resource Center", formattedAddress = "4295 S Garnett Rd, Tulsa, OK", latitude = 36.0980, longitude = -95.8540, radiusMeters = 100.0, organization = "Scouts")
+        val home = PlaceEntity(name = "Home", formattedAddress = "123 Sample Lane, Springfield", latitude = 39.7400, longitude = -89.7000, radiusMeters = 200.0)
+        val office = PlaceEntity(name = "Main St Office", formattedAddress = "500 Main Street, Springfield", latitude = 39.9500, longitude = -89.6400, radiusMeters = 400.0, organization = "Work")
+        val scouts = PlaceEntity(name = "Food Bank", formattedAddress = "75 Example Avenue, Springfield", latitude = 39.8800, longitude = -89.5200, radiusMeters = 100.0, organization = "Food Bank")
         val homeId = db.placeDao().insert(home)
         val officeId = db.placeDao().insert(office)
         val scoutsId = db.placeDao().insert(scouts)

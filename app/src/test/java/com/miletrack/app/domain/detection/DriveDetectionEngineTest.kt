@@ -188,4 +188,28 @@ class DriveDetectionEngineTest {
         assertEquals(t + 2_000, completed!!.endTimeMillis)
         assertNull(engine.snapshot())
     }
+
+    @Test
+    fun endsAfterStopTimeoutEvenWhileStillMarkedInVehicle() {
+        // Parked with the phone in hand: GPS keeps reporting, Android still says "in vehicle".
+        val engine = DriveDetectionEngine(stopTimeoutMillis = 60_000L)
+        var t = 0L
+        var lat = 40.0
+        repeat(12) {
+            engine.onSample(GpsSample(t, lat, -75.0, 12f, 8f, inVehicle = true))
+            t += 5_000
+            lat += 0.0005
+        }
+        assertEquals(DetectionPhase.DRIVING, engine.phase)
+        var completed: CompletedDrive? = null
+        repeat(20) {
+            completed = completed ?: engine.onSample(GpsSample(t, lat, -75.0, 0.3f, 8f, inVehicle = true))
+            t += 5_000
+        }
+        assertNotNull(completed)
+        assertEquals(DetectionPhase.IDLE, engine.phase)
+        // The leftover "in vehicle" hint must not open a new trip while still parked.
+        engine.onSample(GpsSample(t, lat, -75.0, 0.2f, 8f, inVehicle = true))
+        assertEquals(DetectionPhase.IDLE, engine.phase)
+    }
 }

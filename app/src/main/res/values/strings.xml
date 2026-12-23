@@ -15,4 +15,10 @@
     <string name="action_volunteer">Volunteer</string>
     <string name="channel_tracking">Drive tracking</string>
     <string name="channel_drive_complete">Trip classification</string>
+    <string name="widget_description">Today\'s and this month\'s miles, with a Passenger button for the current ride.</string>
+    <string name="widget_idle">Waiting for a drive</string>
+    <string name="widget_passenger">Passenger</string>
+    <string name="widget_driver">Driver</string>
+    <string name="widget_today">Today</string>
+    <string name="widget_this_month">This month</string>
 </resources>
