@@ -95,6 +95,9 @@ android {
             // out of the store build unless that is cleared first.
             buildConfigField("boolean", "PRO_WEB_CODES_ENABLED", "false")
             signingConfig = signingConfigs.findByName("upload")
+            // Put symbol tables for the map library's native code in the bundle, so Play Console
+            // can show readable native crash reports. (No deobfuscation file: code isn't minified.)
+            ndk { debugSymbolLevel = "SYMBOL_TABLE" }
         }
     }
     compileOptions {
