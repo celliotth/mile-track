@@ -167,6 +167,14 @@ jobs:
           name: LocalMiles-${{ needs.build.outputs.version }}-play
           path: ${{ steps.aab.outputs.file }}
 
+      # Without the signing secrets, still put the unsigned bundle on the release so it can be
+      # signed with the upload key elsewhere; the job then fails so nobody uploads it as is.
+      - name: Attach unsigned bundle to the release
+        if: steps.key.outputs.signed != 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release upload "v${{ needs.build.outputs.version }}" "${{ steps.aab.outputs.file }}" --clobber
+
       - name: Stop if the bundle isn't signed
         if: steps.key.outputs.signed != 'true'
         run: |
