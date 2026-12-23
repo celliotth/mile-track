@@ -142,7 +142,7 @@ class PdfReportRenderer(
 
     private fun drawFirstHeader(c: Canvas): Float {
         c.drawRect(0f, 0f, PAGE_W, 8f, fill(ACCENT))
-        c.drawText("MILETRACK", MARGIN, 40f, text(9f, ACCENT, bold = true, spacing = 0.12f))
+        c.drawText("LOCALMILES", MARGIN, 40f, text(9f, ACCENT, bold = true, spacing = 0.12f))
         val title = if (detail == ReportDetail.FULL) "Mileage Report" else "Trip Log"
         c.drawText(title, MARGIN, 68f, text(24f, INK, bold = true))
         c.drawText(report.periodLabel, MARGIN, 90f, text(13f, INK))

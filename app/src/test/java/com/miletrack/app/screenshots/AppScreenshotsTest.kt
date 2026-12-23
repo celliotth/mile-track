@@ -183,7 +183,7 @@ class AppScreenshotsTest {
             periodLabel = month.format(java.time.format.DateTimeFormatter.ofPattern("MMMM yyyy")),
             fromMillis = from,
             toMillisExclusive = to,
-            drives = drives.map { it.copy(purposeNotes = if (it.category == DriveCategory.VOLUNTEER) "Troop committee meeting" else "") },
+            drives = drives.map { it.copy(purposeNotes = if (it.category == DriveCategory.VOLUNTEER) "Volunteer shift" else "") },
             places = places,
             rates = com.miletrack.app.domain.model.MileageRateResolver.irs(zone),
             zone = zone,
