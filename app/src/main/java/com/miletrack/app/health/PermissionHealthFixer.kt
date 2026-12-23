@@ -89,6 +89,12 @@ object PermissionHealthFixer {
             ContextCompat.checkSelfPermission(context, Manifest.permission.ACCESS_COARSE_LOCATION) ==
             PackageManager.PERMISSION_GRANTED
 
+    /** True when physical activity (Android 10+) still needs asking for. */
+    fun needsActivityRecognition(context: Context): Boolean =
+        Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q &&
+            ContextCompat.checkSelfPermission(context, Manifest.permission.ACTIVITY_RECOGNITION) !=
+            PackageManager.PERMISSION_GRANTED
+
     /** True when foreground location is granted but "Allow all the time" is not (Android 10+). */
     fun needsBackgroundLocation(context: Context): Boolean =
         Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q &&

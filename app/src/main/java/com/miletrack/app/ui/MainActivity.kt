@@ -150,7 +150,7 @@ class MainActivity : ComponentActivity() {
                             onContinue = {
                                 disclosure = null
                                 when (kind) {
-                                    LocationDisclosure.FOREGROUND ->
+                                    LocationDisclosure.FOREGROUND, LocationDisclosure.ACTIVITY ->
                                         permissionLauncher.launch(PermissionHealthFixer.runtimePermissionBatch())
                                     LocationDisclosure.BACKGROUND ->
                                         backgroundLocationLauncher.launch(
@@ -242,7 +242,12 @@ class MainActivity : ComponentActivity() {
      */
     private fun requestRuntimePermissions() {
         if (PermissionHealthFixer.hasForegroundLocation(this)) {
-            permissionLauncher.launch(PermissionHealthFixer.runtimePermissionBatch())
+            if (PermissionHealthFixer.needsActivityRecognition(this)) {
+                // Its own disclosure, since the location one was shown (and answered) earlier.
+                disclosure = LocationDisclosure.ACTIVITY
+            } else {
+                permissionLauncher.launch(PermissionHealthFixer.runtimePermissionBatch())
+            }
         } else {
             disclosure = LocationDisclosure.FOREGROUND
         }

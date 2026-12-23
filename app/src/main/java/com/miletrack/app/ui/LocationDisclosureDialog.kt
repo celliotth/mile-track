@@ -5,8 +5,8 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 
-/** Which location prompt the disclosure comes before. */
-enum class LocationDisclosure { FOREGROUND, BACKGROUND }
+/** Which permission prompt the disclosure comes before. */
+enum class LocationDisclosure { FOREGROUND, BACKGROUND, ACTIVITY }
 
 /**
  * Prominent disclosure shown before Android's location prompts, as Google Play's User Data policy
@@ -26,6 +26,7 @@ fun LocationDisclosureDialog(
                 when (kind) {
                     LocationDisclosure.FOREGROUND -> "LocalMiles uses your location"
                     LocationDisclosure.BACKGROUND -> "Allow location all the time"
+                    LocationDisclosure.ACTIVITY -> "LocalMiles uses physical activity"
                 },
             )
         },
@@ -37,13 +38,21 @@ fun LocationDisclosureDialog(
                             "distance automatically, even when the app is closed or not in use.\n\n" +
                             "Your trips are stored only on this phone. Trip start and end points are sent to " +
                             "your phone's address lookup service to show street addresses.\n\n" +
-                            "LocalMiles also asks for physical activity, to notice when you're in a vehicle, " +
-                            "and notifications, to ask how to sort each trip."
+                            "LocalMiles also asks for physical activity, only to notice when you start and stop " +
+                            "riding in a vehicle. It doesn't count steps or track workouts, and activity data " +
+                            "never leaves this phone. It asks for notifications too, to ask how to sort " +
+                            "each trip."
                     LocationDisclosure.BACKGROUND ->
                         "To log drives without opening the app, LocalMiles needs location access even when " +
                             "the app is closed or not in use. A notification shows whenever it is watching " +
                             "for or recording a drive.\n\n" +
                             "On the next screen, choose \"Allow all the time\"."
+                    LocationDisclosure.ACTIVITY ->
+                        "LocalMiles uses physical activity only to notice when you start and stop riding in " +
+                            "a vehicle, so drives are logged without you opening the app, even when it is " +
+                            "closed or not in use.\n\n" +
+                            "It doesn't count steps or track workouts, and activity data never leaves " +
+                            "this phone."
                 },
             )
         },
