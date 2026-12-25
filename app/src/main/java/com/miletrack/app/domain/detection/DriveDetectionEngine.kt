@@ -67,6 +67,12 @@ class DriveDetectionEngine(
     private var lastMovingSample: GpsSample? = null
     private var stopStartedAtMillis: Long? = null
     private var highSpeedStreak = 0
+
+    /** First good fix of the current stop: moving well away from it means the car isn't parked. */
+    private var stopAnchor: GpsSample? = null
+
+    /** Good fixes from the last [PACE_WINDOW_MILLIS] of the current stop, oldest first. */
+    private val recentStopFixes = ArrayDeque<GpsSample>()
     private var lastSample: GpsSample? = null
     private val path = ArrayList<RoutePoint>()
 
@@ -82,6 +88,7 @@ class DriveDetectionEngine(
         driveStartSample = null
         lastMovingSample = null
         stopStartedAtMillis = null
+        clearStopFixes()
         highSpeedStreak = 0
         lastSample = null
         path.clear()
@@ -119,17 +126,21 @@ class DriveDetectionEngine(
                 } else {
                     phase = DetectionPhase.STOPPING
                     stopStartedAtMillis = sample.timestampMillis
+                    clearStopFixes()
+                    rememberStopFix(sample)
                     tryComplete(sample)
                 }
             }
             DetectionPhase.STOPPING -> {
                 record(sample)
-                if (shouldResumeTrip(sample)) {
+                if (shouldResumeTrip(sample) || movedWhileStopped(sample)) {
                     phase = DetectionPhase.DRIVING
                     stopStartedAtMillis = null
+                    clearStopFixes()
                     lastMovingSample = sample
                     null
                 } else {
+                    rememberStopFix(sample)
                     tryComplete(sample)
                 }
             }
@@ -156,12 +167,17 @@ class DriveDetectionEngine(
     /**
      * Called periodically by the service. Android often delivers no GPS fixes at all while the
      * phone sits still, so without this a parked car could keep a drive open until it moves again.
+     *
+     * If the last fix was at driving speed, the silence is more likely lost GPS (tunnel, garage,
+     * phone buried in a bag) than a stop, so a short stop timeout waits longer before giving up.
      */
     fun checkTimeout(nowMillis: Long): CompletedDrive? {
         if (phase == DetectionPhase.IDLE) return null
         val last = lastSample ?: driveStartSample ?: return null
         val stoppedSince = stopStartedAtMillis ?: last.timestampMillis
-        if (nowMillis - stoppedSince < stopTimeoutMillis) return null
+        val lostWhileMoving = stopStartedAtMillis == null && last.speedMetersPerSecond >= startSpeedMps
+        val limit = if (lostWhileMoving) maxOf(stopTimeoutMillis, MIN_GPS_LOSS_MILLIS) else stopTimeoutMillis
+        if (nowMillis - stoppedSince < limit) return null
         if (stopStartedAtMillis == null) stopStartedAtMillis = last.timestampMillis
         return endDrive(last.copy(timestampMillis = nowMillis))
     }
@@ -188,6 +204,7 @@ class DriveDetectionEngine(
         lastMovingSample = snapshot.lastMoving
         lastSample = snapshot.lastSample
         stopStartedAtMillis = snapshot.stopStartedAtMillis
+        if (snapshot.phase == DetectionPhase.STOPPING) snapshot.lastSample?.let(::rememberStopFix)
         filter.restore(snapshot.totalMeters, snapshot.lastAccepted)
         path.addAll(snapshot.path)
     }
@@ -215,6 +232,45 @@ class DriveDetectionEngine(
     private fun shouldResumeTrip(sample: GpsSample): Boolean =
         sample.speedMetersPerSecond >= startSpeedMps ||
             highSpeedStreak >= highSpeedStreakRequired
+
+    /**
+     * True when the fixes themselves show the car still moving although the reported speed is low:
+     * crawling traffic, or Wi-Fi/cell fixes, which carry no speed at all (read as 0).
+     *
+     * While Android says "in vehicle", any clear move away from where the stop began counts, so a
+     * parked car still ends on time even if that hint is left over. Without the hint the move must
+     * also be faster than walking, so walking away from the car doesn't keep the drive open.
+     */
+    private fun movedWhileStopped(sample: GpsSample): Boolean {
+        if (sample.accuracyMeters > maxGoodAccuracyMeters) return false
+        val anchor = stopAnchor
+        if (sample.inVehicle == true && anchor != null && clearMoveMeters(anchor, sample) >= MIN_VEHICLE_MOVE_METERS) {
+            return true
+        }
+        return recentStopFixes.any {
+            sample.timestampMillis - it.timestampMillis <= PACE_WINDOW_MILLIS &&
+                clearMoveMeters(it, sample) >= MIN_PACE_MOVE_METERS
+        }
+    }
+
+    /** Distance between two fixes that can't be explained by their combined GPS error. */
+    private fun clearMoveMeters(a: GpsSample, b: GpsSample): Double =
+        DistanceCalculator.haversineMeters(a.latitude, a.longitude, b.latitude, b.longitude) -
+            a.accuracyMeters - b.accuracyMeters
+
+    private fun rememberStopFix(sample: GpsSample) {
+        if (sample.accuracyMeters > maxGoodAccuracyMeters) return
+        if (stopAnchor == null) stopAnchor = sample
+        recentStopFixes.addLast(sample)
+        while (sample.timestampMillis - recentStopFixes.first().timestampMillis > PACE_WINDOW_MILLIS) {
+            recentStopFixes.removeFirst()
+        }
+    }
+
+    private fun clearStopFixes() {
+        stopAnchor = null
+        recentStopFixes.clear()
+    }
 
     private fun rememberIdleSample(sample: GpsSample) {
         if (sample.accuracyMeters > maxGoodAccuracyMeters) return
@@ -337,5 +393,15 @@ class DriveDetectionEngine(
     private companion object {
         /** ~18 mph: used only to estimate when the car left a parked spot we last saw long ago. */
         const val ASSUMED_DEPARTURE_SPEED_MPS = 8.0
+
+        /** Shortest GPS silence that ends a drive when the last fix was at driving speed. */
+        const val MIN_GPS_LOSS_MILLIS = 5 * 60_000L
+
+        /** Clear move (beyond GPS error) from the stop that shows an "in vehicle" phone is still driving. */
+        const val MIN_VEHICLE_MOVE_METERS = 50.0
+
+        /** Clear move within [PACE_WINDOW_MILLIS] that is too fast for walking. */
+        const val MIN_PACE_MOVE_METERS = 100.0
+        const val PACE_WINDOW_MILLIS = 45_000L
     }
 }

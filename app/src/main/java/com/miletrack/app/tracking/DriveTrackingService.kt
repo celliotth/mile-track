@@ -202,7 +202,7 @@ class DriveTrackingService : Service() {
         }
         scope.launch {
             (application as MileTrackApplication).settingsRepository.settings.collect { settings ->
-                detectionEngine.stopTimeoutMillis = settings.stopTimeoutMinutes * 60_000L
+                detectionEngine.stopTimeoutMillis = settings.stopTimeoutMinutes.coerceAtLeast(1) * 60_000L
                 useMetric = settings.useMetric
                 carAddresses = settings.carBluetoothAddresses
                 val on = settings.passenger.isOn(System.currentTimeMillis())
