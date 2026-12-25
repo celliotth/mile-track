@@ -212,4 +212,91 @@ class DriveDetectionEngineTest {
         engine.onSample(GpsSample(t, lat, -75.0, 0.2f, 8f, inVehicle = true))
         assertEquals(DetectionPhase.IDLE, engine.phase)
     }
+
+    /** Drives north at [mps] for [seconds], a fix every 5 s, with GPS reporting [reportedSpeed]. */
+    private class Ride(val engine: DriveDetectionEngine, val inVehicle: Boolean?) {
+        var t = 0L
+        var lat = 40.0
+        val completed = mutableListOf<CompletedDrive>()
+
+        fun go(seconds: Int, mps: Double, reportedSpeed: Float = mps.toFloat(), accuracy: Float = 8f) {
+            repeat(seconds / 5) {
+                t += 5_000
+                lat += mps * 5 / 111_195.0
+                engine.onSample(GpsSample(t, lat, -75.0, reportedSpeed, accuracy, inVehicle))?.let(completed::add)
+            }
+        }
+
+        /** No fixes at all; the service still checks the timeout once a minute. */
+        fun silence(minutes: Int) {
+            repeat(minutes) {
+                t += 60_000
+                engine.checkTimeout(t)?.let(completed::add)
+            }
+        }
+    }
+
+    @Test
+    fun slowCrawlInVehicleDoesNotSplitTheDrive() {
+        val ride = Ride(DriveDetectionEngine(stopTimeoutMillis = 60_000L), inVehicle = true)
+        ride.go(120, 15.0)
+        ride.go(300, 1.3) // bumper to bumper, about 3 mph
+        ride.go(120, 15.0)
+        assertEquals(0, ride.completed.size)
+        assertEquals(DetectionPhase.DRIVING, ride.engine.phase)
+    }
+
+    @Test
+    fun movingFixesWithoutASpeedDoNotSplitTheDrive() {
+        // Wi-Fi and cell fixes carry no speed, which Android reports as 0.
+        for (hint in listOf(true, null)) {
+            val ride = Ride(DriveDetectionEngine(stopTimeoutMillis = 60_000L), inVehicle = hint)
+            ride.go(120, 15.0)
+            ride.go(300, 15.0, reportedSpeed = 0f, accuracy = 20f)
+            assertEquals("hint $hint", 0, ride.completed.size)
+            ride.go(120, 15.0)
+            assertEquals("hint $hint", DetectionPhase.DRIVING, ride.engine.phase)
+        }
+    }
+
+    @Test
+    fun gpsDropoutAtSpeedDoesNotSplitTheDriveButStillEndsIt() {
+        val ride = Ride(DriveDetectionEngine(stopTimeoutMillis = 60_000L), inVehicle = true)
+        ride.go(120, 25.0)
+        ride.silence(3)
+        assertEquals(0, ride.completed.size)
+        ride.go(60, 25.0)
+        assertEquals(DetectionPhase.DRIVING, ride.engine.phase)
+        ride.silence(6)
+        assertEquals(1, ride.completed.size)
+    }
+
+    @Test
+    fun parkingWithNoMoreFixesStillEndsOnTheStopTimeout() {
+        val ride = Ride(DriveDetectionEngine(stopTimeoutMillis = 60_000L), inVehicle = true)
+        ride.go(120, 15.0)
+        ride.go(10, 2.0) // rolling into the parking spot
+        ride.silence(1)
+        assertEquals(1, ride.completed.size)
+    }
+
+    @Test
+    fun walkingAwayFromTheCarStillEndsTheDrive() {
+        val ride = Ride(DriveDetectionEngine(stopTimeoutMillis = 60_000L), inVehicle = false)
+        ride.go(120, 15.0)
+        ride.go(180, 1.4)
+        assertEquals(1, ride.completed.size)
+    }
+
+    @Test
+    fun parkedGpsWanderStillEndsTheDrive() {
+        val ride = Ride(DriveDetectionEngine(stopTimeoutMillis = 60_000L), inVehicle = true)
+        ride.go(120, 15.0)
+        val parkedLat = ride.lat
+        repeat(24) { i ->
+            ride.lat = parkedLat + (if (i % 2 == 0) 0.0007 else 0.0) // jumps about 80 m on 40 m fixes
+            ride.go(5, 0.0, accuracy = 40f)
+        }
+        assertEquals(1, ride.completed.size)
+    }
 }
