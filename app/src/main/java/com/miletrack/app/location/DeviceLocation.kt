@@ -93,8 +93,15 @@ object DeviceLocation {
     suspend fun best(context: Context): Location? = current(context) ?: last(context)
 }
 
-/** Continuous location updates for the tracking service, from fused location or Android's own GPS. */
-class LocationFeed(private val context: Context, private val onLocation: (Location) -> Unit) {
+/**
+ * Continuous location updates for the tracking service.
+ *
+ * Google's fused location decides for itself whether to switch satellite GPS on, and on some phones
+ * it doesn't (Dec 25 2026: a whole drive on Wi-Fi and cell guesses, with Starlink Wi-Fi in the car).
+ * So while driving is likely this asks Android's GPS directly, which every phone with GPS must
+ * honor, and keeps the combined location beside it as a backup.
+ */
+class LocationFeed(private val context: Context, private val onLocation: (location: Location, satellite: Boolean) -> Unit) {
     private val usePlay = DeviceLocation.hasPlayServices(context)
     private val fused by lazy { LocationServices.getFusedLocationProviderClient(context) }
     private val lm by lazy { context.getSystemService(LocationManager::class.java) }
@@ -102,46 +109,73 @@ class LocationFeed(private val context: Context, private val onLocation: (Locati
 
     private val fusedCallback = object : LocationCallback() {
         override fun onLocationResult(result: LocationResult) {
-            result.locations.forEach(onLocation)
+            result.locations.forEach { onLocation(it, false) }
         }
     }
-    private val platformListener = LocationListenerCompat { onLocation(it) }
+    private val gpsListener = LocationListenerCompat { onLocation(it, true) }
+    private val networkListener = LocationListenerCompat { onLocation(it, false) }
 
     val sourceName: String get() = if (usePlay) "Google fused location" else "Android GPS (no Google Play services)"
 
-    @SuppressLint("MissingPermission")
-    fun start(intervalMs: Long, minIntervalMs: Long, minDistanceM: Float) {
+    /**
+     * GPS every 2 seconds plus the backup source: for driving, or finding out whether we are.
+     * This is the only time satellite GPS is on (except on phones without Google Play services).
+     */
+    fun startDriving() {
         stop()
-        if (usePlay) {
-            val request = LocationRequest.Builder(Priority.PRIORITY_HIGH_ACCURACY, intervalMs)
-                .setMinUpdateIntervalMillis(minIntervalMs)
-                .setMinUpdateDistanceMeters(minDistanceM)
-                .build()
-            fused.requestLocationUpdates(request, fusedCallback, Looper.getMainLooper())
-        } else {
-            val manager = lm ?: return
-            val request = LocationRequestCompat.Builder(intervalMs)
-                .setMinUpdateIntervalMillis(minIntervalMs)
-                .setMinUpdateDistanceMeters(minDistanceM)
-                .setQuality(LocationRequestCompat.QUALITY_HIGH_ACCURACY)
-                .build()
-            listOf(LocationManager.GPS_PROVIDER, LocationManager.NETWORK_PROVIDER)
-                .filter { runCatching { manager.allProviders.contains(it) }.getOrDefault(false) }
-                .forEach { provider ->
-                    runCatching {
-                        LocationManagerCompat.requestLocationUpdates(manager, provider, request, platformListener, Looper.getMainLooper())
-                    }
-                }
-        }
         active = true
+        requestProvider(LocationManager.GPS_PROVIDER, 2_000L, 0f, gpsListener)
+        // No minimum distance: a parked car must look parked, not like lost GPS.
+        requestBackup(Priority.PRIORITY_HIGH_ACCURACY, 10_000L, 0f)
+    }
+
+    /**
+     * Occasional low-power updates while nothing is happening, which is most of the day: they only
+     * keep the likely start of the next trip fresh. Phones with a motion sensor need them less.
+     */
+    fun startIdle(hasMotionSensor: Boolean) {
+        val intervalMs = if (hasMotionSensor) 60_000L else 20_000L
+        stop()
+        active = true
+        if (!usePlay) requestProvider(LocationManager.GPS_PROVIDER, intervalMs, 15f, gpsListener)
+        requestBackup(Priority.PRIORITY_BALANCED_POWER_ACCURACY, intervalMs, 15f)
+    }
+
+    @SuppressLint("MissingPermission")
+    private fun requestBackup(priority: Int, intervalMs: Long, minDistanceM: Float) {
+        if (!usePlay) {
+            requestProvider(LocationManager.NETWORK_PROVIDER, intervalMs, minDistanceM, networkListener)
+            return
+        }
+        val request = LocationRequest.Builder(priority, intervalMs)
+            .setMinUpdateIntervalMillis(intervalMs / 2)
+            .setMinUpdateDistanceMeters(minDistanceM)
+            .build()
+        runCatching { fused.requestLocationUpdates(request, fusedCallback, Looper.getMainLooper()) }
+    }
+
+    /** Skips a provider the phone doesn't have; one that is switched off starts once it's on. */
+    @SuppressLint("MissingPermission")
+    private fun requestProvider(provider: String, intervalMs: Long, minDistanceM: Float, listener: LocationListenerCompat) {
+        val manager = lm ?: return
+        if (!runCatching { manager.allProviders.contains(provider) }.getOrDefault(false)) return
+        val request = LocationRequestCompat.Builder(intervalMs)
+            .setMinUpdateIntervalMillis(intervalMs / 2)
+            .setMinUpdateDistanceMeters(minDistanceM)
+            .setQuality(LocationRequestCompat.QUALITY_HIGH_ACCURACY)
+            .build()
+        runCatching {
+            LocationManagerCompat.requestLocationUpdates(manager, provider, request, listener, Looper.getMainLooper())
+        }
     }
 
     fun stop() {
         if (!active) return
-        if (usePlay) {
-            fused.removeLocationUpdates(fusedCallback)
-        } else {
-            lm?.let { runCatching { LocationManagerCompat.removeUpdates(it, platformListener) } }
+        if (usePlay) fused.removeLocationUpdates(fusedCallback)
+        lm?.let { manager ->
+            listOf(gpsListener, networkListener).forEach { listener ->
+                runCatching { LocationManagerCompat.removeUpdates(manager, listener) }
+            }
         }
         active = false
     }
@@ -151,7 +185,7 @@ class LocationFeed(private val context: Context, private val onLocation: (Locati
     fun freshFix() {
         if (usePlay) {
             fused.getCurrentLocation(Priority.PRIORITY_HIGH_ACCURACY, null)
-                .addOnSuccessListener { loc -> loc?.let(onLocation) }
+                .addOnSuccessListener { loc -> loc?.let { onLocation(it, false) } }
         } else {
             val manager = lm ?: return
             val provider = listOf(LocationManager.GPS_PROVIDER, LocationManager.NETWORK_PROVIDER)
@@ -161,7 +195,7 @@ class LocationFeed(private val context: Context, private val onLocation: (Locati
                 provider,
                 android.os.CancellationSignal(),
                 ContextCompat.getMainExecutor(context),
-            ) { loc -> loc?.let(onLocation) }
+            ) { loc -> loc?.let { onLocation(it, provider == LocationManager.GPS_PROVIDER) } }
         }
     }
 }
