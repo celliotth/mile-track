@@ -222,7 +222,7 @@ fun SettingsScreen() {
                     value = joinMin,
                     onValueChange = { joinMin = it },
                     label = "Join short stops (minutes)",
-                    help = "Stops shorter than this don't split a trip. 0 turns it off",
+                    help = "Shorter stops don't split a trip. 0 = off",
                     modifier = Modifier.fillMaxWidth().padding(top = 8.dp),
                 )
                 SettingSwitchRow(
