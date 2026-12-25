@@ -67,6 +67,13 @@ class DriveDetectionEngine(
     private var lastMovingSample: GpsSample? = null
     private var stopStartedAtMillis: Long? = null
     private var highSpeedStreak = 0
+    private var highSpeedSinceMillis = 0L
+
+    /** The last fix of a stop was faster than walking: traffic creeping forward. */
+    private var creeping = false
+
+    /** How much of [path] was in place at the last satellite fix; the rest is provisional. */
+    private var satellitePathSize = 0
 
     /** First good fix of the current stop: moving well away from it means the car isn't parked. */
     private var stopAnchor: GpsSample? = null
@@ -101,6 +108,7 @@ class DriveDetectionEngine(
         highSpeedStreak = 0
         lastSample = null
         path.clear()
+        satellitePathSize = 0
         preRoll.clear()
         rollingFixes.clear()
     }
@@ -239,6 +247,7 @@ class DriveDetectionEngine(
         if (snapshot.phase == DetectionPhase.STOPPING) snapshot.lastSample?.let(::rememberStopFix)
         filter.restore(snapshot.totalMeters, snapshot.lastAccepted)
         path.addAll(snapshot.path)
+        satellitePathSize = path.size
     }
 
     fun discardActiveTrip() {
@@ -246,24 +255,38 @@ class DriveDetectionEngine(
     }
 
     private fun updateHighSpeedStreak(sample: GpsSample) {
-        if (sample.speedMetersPerSecond >= highSpeedFallbackMps) {
+        // A rough fix can carry a made-up speed, so it proves nothing about driving.
+        if (sample.speedMetersPerSecond >= highSpeedFallbackMps && sample.accuracyMeters <= WEAK_ACCURACY_METERS) {
+            if (highSpeedStreak == 0) highSpeedSinceMillis = sample.timestampMillis
             highSpeedStreak++
         } else {
             highSpeedStreak = 0
         }
     }
 
+    /** Fast for a few seconds, not just for two fixes: satellite GPS reports every second. */
+    private fun fastForAWhile(sample: GpsSample): Boolean =
+        highSpeedStreak >= highSpeedStreakRequired &&
+            sample.timestampMillis - highSpeedSinceMillis >= MIN_FAST_MILLIS
+
     /**
-     * The "in vehicle" hint starts a trip only while GPS shows some movement, so a hint left over
-     * from the last drive can't reopen a trip the moment it ends while the car is still parked.
+     * The "in vehicle" hint starts a trip only at more than walking speed, so a hint left over from
+     * the last drive can't open a trip while the car is parked or its driver walks away.
      */
     private fun shouldStartTrip(sample: GpsSample): Boolean =
-        (sample.inVehicle == true && sample.speedMetersPerSecond >= stopSpeedMps) ||
-            highSpeedStreak >= highSpeedStreakRequired
+        (
+            sample.inVehicle == true && sample.speedMetersPerSecond >= startSpeedMps &&
+                sample.accuracyMeters <= WEAK_ACCURACY_METERS
+            ) || fastForAWhile(sample)
 
-    private fun shouldResumeTrip(sample: GpsSample): Boolean =
-        sample.speedMetersPerSecond >= startSpeedMps ||
-            highSpeedStreak >= highSpeedStreakRequired
+    /** Driving speed, or two good satellite fixes in a row that are too fast for walking. */
+    private fun shouldResumeTrip(sample: GpsSample): Boolean {
+        val faster = sample.satellite && sample.accuracyMeters <= maxGoodAccuracyMeters &&
+            sample.speedMetersPerSecond >= CREEP_SPEED_MPS
+        val twice = faster && creeping
+        creeping = faster
+        return sample.speedMetersPerSecond >= startSpeedMps || twice
+    }
 
     /**
      * True when the fixes themselves show the car still moving although the reported speed is low:
@@ -324,6 +347,7 @@ class DriveDetectionEngine(
         recentStopFixes.clear()
         stopConfirmed = false
         weakSinceMillis = null
+        creeping = false
     }
 
     private fun rememberIdleSample(sample: GpsSample) {
@@ -350,6 +374,7 @@ class DriveDetectionEngine(
         phase = DetectionPhase.DRIVING
         filter.reset()
         path.clear()
+        satellitePathSize = 0
         val start = backfill.firstOrNull() ?: sample
         for (s in backfill) record(s)
         record(sample)
@@ -415,9 +440,19 @@ class DriveDetectionEngine(
     }
 
     private fun record(sample: GpsSample) {
-        if (filter.accept(sample)) {
+        val result = filter.add(sample)
+        if (result == GpsDistanceFilter.Result.REJECTED) return
+        if (result == GpsDistanceFilter.Result.REPLACED_FILL_IN) {
+            while (path.size > satellitePathSize) path.removeAt(path.size - 1)
+        }
+        // One fix a second would make a long trip's line needlessly heavy to save and draw.
+        val last = path.lastOrNull()
+        if (last == null || !sample.satellite || result == GpsDistanceFilter.Result.REPLACED_FILL_IN ||
+            sample.timestampMillis - last.timestampMillis >= MIN_PATH_MILLIS
+        ) {
             path.add(RoutePoint(sample.timestampMillis, sample.latitude, sample.longitude))
         }
+        if (sample.satellite) satellitePathSize = path.size
     }
 
     private fun tryComplete(sample: GpsSample): CompletedDrive? {
@@ -464,6 +499,12 @@ class DriveDetectionEngine(
         /** ~18 mph: used only to estimate when the car left a parked spot we last saw long ago. */
         const val ASSUMED_DEPARTURE_SPEED_MPS = 8.0
 
+        /** Driving speed must hold this long to start a drive without an "in vehicle" signal. */
+        const val MIN_FAST_MILLIS = 4_000L
+
+        /** Satellite route points closer together than this are left off the drawn line. */
+        const val MIN_PATH_MILLIS = 3_000L
+
         /** Shortest GPS silence that ends a drive when the last fix was at driving speed. */
         const val MIN_GPS_LOSS_MILLIS = 5 * 60_000L
 
@@ -475,6 +516,9 @@ class DriveDetectionEngine(
 
         /** Decent fixes that stay put this long confirm a stop even without a reported speed. */
         const val STOP_CONFIRM_MILLIS = 45_000L
+
+        /** ~5.6 mph: stop-and-go traffic gets here, someone walking away from the car does not. */
+        const val CREEP_SPEED_MPS = 2.5f
 
         /** Clear move (beyond GPS error) from the stop that shows an "in vehicle" phone is still driving. */
         const val MIN_VEHICLE_MOVE_METERS = 50.0

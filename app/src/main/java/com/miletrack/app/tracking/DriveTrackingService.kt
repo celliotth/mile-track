@@ -21,6 +21,7 @@ import android.os.Handler
 import android.os.IBinder
 import android.os.Looper
 import android.os.PowerManager
+import android.os.SystemClock
 import androidx.core.app.ActivityCompat
 import androidx.core.app.ServiceCompat
 import androidx.core.content.ContextCompat
@@ -32,7 +33,9 @@ import com.google.android.gms.location.DetectedActivity
 import com.miletrack.app.MileTrackApplication
 import com.miletrack.app.domain.detection.CompletedDrive
 import com.miletrack.app.domain.detection.DetectionPhase
+import com.miletrack.app.domain.detection.DistanceCalculator
 import com.miletrack.app.domain.detection.DriveDetectionEngine
+import com.miletrack.app.domain.detection.FixSelector
 import com.miletrack.app.domain.detection.GpsSample
 import com.miletrack.app.domain.model.DriveCategory
 import java.util.concurrent.atomic.AtomicBoolean
@@ -54,6 +57,9 @@ class DriveTrackingService : Service() {
     // What the current GPS probe has seen, for the detection log.
     private var probeFixes = 0
     private var probeFixesWithSpeed = 0
+    private var probeSatelliteFixes = 0
+    private var probeTopSpeed = 0f
+    private var lastFixMillis = 0L
     private var probeBestAccuracy = Float.MAX_VALUE
     private var useMetric = false
 
@@ -61,6 +67,12 @@ class DriveTrackingService : Service() {
     private var passengerOn = false
     private var lastForegroundUpdateMillis = 0L
     private var lastKnownSample: GpsSample? = null
+    private val fixSelector = FixSelector()
+
+    /** Last fix while idle, to notice the phone has moved on phones whose motion sensor misses it. */
+    private var lastIdleSample: GpsSample? = null
+    private var nextMoveProbeMillis = 0L
+    private var vehicleHintMillis = 0L
     private lateinit var activeStore: ActiveDriveStore
     private var lastSnapshotSaveMillis = 0L
     private val savesInFlight = AtomicInteger(0)
@@ -99,6 +111,12 @@ class DriveTrackingService : Service() {
                     savePersisted(completed)
                 } else {
                     persistActiveState(force = true)
+                    // Updates can stop for good, e.g. when Google Play services updates itself.
+                    if (System.currentTimeMillis() - lastFixMillis > FEED_SILENT_MILLIS) {
+                        scope.launch { detectionLog.append("No location for a while: asking again") }
+                        lastFixMillis = System.currentTimeMillis()
+                        refreshLocationUpdates(restart = true)
+                    }
                 }
             }
             mainHandler.postDelayed(this, TICK_MILLIS)
@@ -127,13 +145,27 @@ class DriveTrackingService : Service() {
         val summary = if (probeFixes == 0) {
             "no fixes"
         } else {
-            "$probeFixes fixes, $probeFixesWithSpeed with speed, best ±${probeBestAccuracy.toInt()} m"
+            "$probeFixes fixes, $probeSatelliteFixes from satellites, $probeFixesWithSpeed with speed, best ±${probeBestAccuracy.toInt()} m"
         } + "; ${gpsConditions()}"
         if (detectionEngine.phase == DetectionPhase.IDLE) {
             scope.launch { detectionLog.append("GPS probe ended, no drive: $summary") }
         }
         refreshLocationUpdates()
-        armSignificantMotion()
+        // A short rest, so walking around all day doesn't keep GPS on back to back.
+        mainHandler.removeCallbacks(rearmMotion)
+        mainHandler.postDelayed(rearmMotion, PROBE_REST_MILLIS)
+    }
+
+    private val rearmMotion = Runnable { armSignificantMotion() }
+
+    /** Good GPS that has only seen walking pace or less doesn't need the rest of the probe. */
+    private val endProbeIfOnFoot = Runnable {
+        if (System.currentTimeMillis() < probeUntilMillis && detectionEngine.phase == DetectionPhase.IDLE &&
+            vehicleHintOrNull() != true && probeSatelliteFixes >= ON_FOOT_MIN_FIXES && probeTopSpeed < ON_FOOT_MAX_MPS
+        ) {
+            mainHandler.removeCallbacks(probeEnded)
+            probeEnded.run()
+        }
     }
 
     // Satellite reception, only for the detection log: tells a weak signal from GPS being off.
@@ -169,25 +201,53 @@ class DriveTrackingService : Service() {
         val fresh = System.currentTimeMillis() - satelliteStatusMillis < SATELLITE_STATUS_FRESH_MILLIS
         return listOfNotNull(
             if (fresh) "satellites $satellitesUsed of $satellitesSeen" else "satellite GPS not running",
+            "GPS off in Android settings".takeIf { !gpsEnabled() },
             "Battery Saver on".takeIf { power?.isPowerSaveMode == true },
+            // 0 = Battery Saver leaves location alone; anything else can hold GPS back.
+            "location limited by Battery Saver".takeIf {
+                Build.VERSION.SDK_INT >= Build.VERSION_CODES.P && power?.isPowerSaveMode == true &&
+                    power.locationPowerSaveMode != PowerManager.LOCATION_MODE_NO_CHANGE
+            },
             "battery optimized".takeIf { power?.isIgnoringBatteryOptimizations(packageName) == false },
         ).joinToString(", ")
     }
 
-    private fun handleLocation(location: Location) {
-        // A cached fix from getCurrentLocation can be older than one already processed.
-        val last = lastKnownSample
-        if (last != null && location.time <= last.timestampMillis) return
+    private fun gpsEnabled(): Boolean = runCatching {
+        getSystemService(LocationManager::class.java)?.isProviderEnabled(LocationManager.GPS_PROVIDER) == true
+    }.getOrDefault(false)
+
+    /**
+     * When the fix was taken, on the phone's own clock. Satellite and Google fixes can carry
+     * slightly different times, and some GPS chips report a date years off.
+     */
+    private fun fixTimeMillis(location: Location): Long {
+        val ageMillis = (SystemClock.elapsedRealtimeNanos() - location.elapsedRealtimeNanos) / 1_000_000
+        return System.currentTimeMillis() - ageMillis.coerceAtLeast(0L)
+    }
+
+    private fun handleLocation(location: Location, satellite: Boolean) {
+        val now = System.currentTimeMillis()
+        val time = fixTimeMillis(location)
+        // The clock was set back: without this every new fix would look old and be ignored.
+        lastKnownSample?.let { if (it.timestampMillis - now > CLOCK_JUMP_MILLIS) fixSelector.reset() }
         val sample = GpsSample(
-            timestampMillis = location.time,
+            timestampMillis = time,
             latitude = location.latitude,
             longitude = location.longitude,
             speedMetersPerSecond = location.speed.coerceAtLeast(0f),
-            accuracyMeters = location.accuracy,
+            accuracyMeters = if (location.hasAccuracy()) location.accuracy else UNKNOWN_ACCURACY_METERS,
             inVehicle = vehicleHintOrNull(),
             hasSpeed = location.hasSpeed(),
+            satellite = satellite,
         )
+        // Also drops a cached fix that is older than one already processed.
+        if (!fixSelector.use(sample)) return
         lastKnownSample = sample
+        lastFixMillis = now
+        if (satellite) {
+            probeSatelliteFixes++
+            probeTopSpeed = maxOf(probeTopSpeed, sample.speedMetersPerSecond)
+        }
         probeFixes++
         if (location.hasSpeed()) probeFixesWithSpeed++
         probeBestAccuracy = minOf(probeBestAccuracy, location.accuracy)
@@ -198,9 +258,17 @@ class DriveTrackingService : Service() {
             val conditions = gpsConditions()
             scope.launch {
                 val speed = if (location.hasSpeed()) "%.0f mph".format(location.speed * 2.23694f) else "no speed"
-                detectionLog.append("GPS phase ${previousPhase.name} → $newPhase ($speed, ±${location.accuracy.toInt()} m; $conditions)")
+                detectionLog.append("GPS phase ${previousPhase.name} → $newPhase ($speed, ±${location.accuracy.toInt()} m, ${if (satellite) "GPS" else "Wi-Fi/cell"}; $conditions)")
             }
             onPhaseChanged()
+        }
+        if (detectionEngine.phase == DetectionPhase.IDLE) {
+            // Timers pause while the phone sleeps, so also end an overdue probe here.
+            if (fastUpdates && !carConnected && probeUntilMillis in 1 until now) {
+                mainHandler.removeCallbacks(probeEnded)
+                probeEnded.run()
+            }
+            probeIfMoved(sample)
         }
         if (detectionEngine.phase != DetectionPhase.IDLE) {
             ActiveDriveMonitor.updateDistance(
@@ -244,7 +312,7 @@ class DriveTrackingService : Service() {
     override fun onCreate() {
         super.onCreate()
         serviceRunning.set(true)
-        locationFeed = com.miletrack.app.location.LocationFeed(this) { handleLocation(it) }
+        locationFeed = com.miletrack.app.location.LocationFeed(this) { location, satellite -> handleLocation(location, satellite) }
         detectionEngine = DriveDetectionEngine()
         detectionLog = DetectionLogRepository(this)
         activeStore = ActiveDriveStore(this)
@@ -284,6 +352,7 @@ class DriveTrackingService : Service() {
             // ACL broadcasts are protected (only the system can send them), so exporting is safe.
             ContextCompat.RECEIVER_EXPORTED,
         )
+        scope.launch { detectionLog.append("Tracking started (version ${com.miletrack.app.BuildConfig.VERSION_NAME})") }
         registerActivityTransitions()
         sensorManager = getSystemService(SensorManager::class.java)
         significantMotionSensor = sensorManager?.getDefaultSensor(Sensor.TYPE_SIGNIFICANT_MOTION)
@@ -303,7 +372,7 @@ class DriveTrackingService : Service() {
             setVehicleHint(intent.getBooleanExtra(EXTRA_IN_VEHICLE, false))
         }
         promoteForeground()
-        refreshLocationUpdates(restart = true)
+        refreshLocationUpdates()
         return START_STICKY
     }
 
@@ -311,6 +380,8 @@ class DriveTrackingService : Service() {
 
     override fun onDestroy() {
         mainHandler.removeCallbacks(probeEnded)
+        mainHandler.removeCallbacks(endProbeIfOnFoot)
+        mainHandler.removeCallbacks(rearmMotion)
         mainHandler.removeCallbacks(tick)
         runCatching { unregisterReceiver(bluetoothReceiver) }
         persistActiveState(force = true)
@@ -377,16 +448,14 @@ class DriveTrackingService : Service() {
             scope.launch { detectionLog.append("AR registration skipped: no ACTIVITY_RECOGNITION") }
             return
         }
+        // Walking away also means "not in a vehicle", and often arrives before the vehicle's EXIT.
         val transitions = listOf(
-            ActivityTransition.Builder()
-                .setActivityType(DetectedActivity.IN_VEHICLE)
-                .setActivityTransition(ActivityTransition.ACTIVITY_TRANSITION_ENTER)
-                .build(),
-            ActivityTransition.Builder()
-                .setActivityType(DetectedActivity.IN_VEHICLE)
-                .setActivityTransition(ActivityTransition.ACTIVITY_TRANSITION_EXIT)
-                .build(),
-        )
+            DetectedActivity.IN_VEHICLE to ActivityTransition.ACTIVITY_TRANSITION_ENTER,
+            DetectedActivity.IN_VEHICLE to ActivityTransition.ACTIVITY_TRANSITION_EXIT,
+            DetectedActivity.WALKING to ActivityTransition.ACTIVITY_TRANSITION_ENTER,
+        ).map { (activity, transition) ->
+            ActivityTransition.Builder().setActivityType(activity).setActivityTransition(transition).build()
+        }
         val request = ActivityTransitionRequest(transitions)
         ActivityRecognition.getClient(this)
             .requestActivityTransitionUpdates(request, ActivityTransitionReceiver.pendingIntent(this))
@@ -410,7 +479,6 @@ class DriveTrackingService : Service() {
             return
         }
         val drivingLikely = carConnected ||
-            vehicleHintKnown.get() && vehicleInVehicle.get() ||
             detectionEngine.phase != DetectionPhase.IDLE ||
             System.currentTimeMillis() < probeUntilMillis
         watchSatellites()
@@ -418,11 +486,9 @@ class DriveTrackingService : Service() {
         if (updatesActive) locationFeed.stop()
         fastUpdates = drivingLikely
         if (drivingLikely) {
-            // About as often as a navigation app. On a Dec 25 drive the 5 s request returned rough
-            // fixes while Google Maps kept up; that the rate is why is a guess the log can test.
-            locationFeed.start(intervalMs = 2_000L, minIntervalMs = 1_000L, minDistanceM = 10f)
+            locationFeed.startDriving()
         } else {
-            locationFeed.start(intervalMs = 20_000L, minIntervalMs = 10_000L, minDistanceM = 15f)
+            locationFeed.startIdle(hasMotionSensor = significantMotionSensor != null)
         }
         updatesActive = true
     }
@@ -446,15 +512,41 @@ class DriveTrackingService : Service() {
     private fun onSignificantMotion() {
         // Mid-drive motion is expected; stay disarmed until the drive ends (onPhaseChanged re-arms).
         if (detectionEngine.phase != DetectionPhase.IDLE) return
-        scope.launch { detectionLog.append("Significant motion → fast GPS probe") }
+        startProbe("Significant motion")
+    }
+
+    private fun startProbe(reason: String) {
+        scope.launch { detectionLog.append("$reason → fast GPS probe") }
         probeFixes = 0
+        probeSatelliteFixes = 0
+        probeTopSpeed = 0f
         probeFixesWithSpeed = 0
         probeBestAccuracy = Float.MAX_VALUE
         probeUntilMillis = System.currentTimeMillis() + MOTION_PROBE_MILLIS
         mainHandler.removeCallbacks(probeEnded)
         mainHandler.postDelayed(probeEnded, MOTION_PROBE_MILLIS)
+        mainHandler.removeCallbacks(endProbeIfOnFoot)
+        mainHandler.postDelayed(endProbeIfOnFoot, ON_FOOT_CHECK_MILLIS)
         refreshLocationUpdates()
         requestFreshFix()
+    }
+
+    /**
+     * Not every phone has a motion sensor that notices a smooth car ride, so an idle fix clearly
+     * away from the last one also starts a probe. Wi-Fi positions can hop while the phone lies
+     * still, so after one of these probes the next waits a while.
+     */
+    private fun probeIfMoved(sample: GpsSample) {
+        val previous = lastIdleSample
+        lastIdleSample = sample
+        val now = System.currentTimeMillis()
+        if (previous == null || now < probeUntilMillis || now < nextMoveProbeMillis) return
+        val moved = DistanceCalculator.haversineMeters(
+            previous.latitude, previous.longitude, sample.latitude, sample.longitude,
+        ) - previous.accuracyMeters - sample.accuracyMeters
+        if (moved < IDLE_MOVE_METERS) return
+        nextMoveProbeMillis = now + MOVE_PROBE_PAUSE_MILLIS
+        startProbe("Moved ${moved.toInt()} m")
     }
 
     private fun requestFreshFix() {
@@ -491,6 +583,9 @@ class DriveTrackingService : Service() {
 
     private fun onPhaseChanged() {
         if (detectionEngine.phase == DetectionPhase.IDLE) {
+            // Whatever Android last said about a vehicle was about the drive that just ended.
+            vehicleHintKnown.set(false)
+            lastIdleSample = null
             ActiveDriveMonitor.clear()
             lastForegroundUpdateMillis = 0L
             probeUntilMillis = 0L
@@ -542,7 +637,7 @@ class DriveTrackingService : Service() {
                 app.settingsRepository.update { it.copy(passenger = com.miletrack.app.domain.passenger.PassengerState.OFF) }
             }
             detectionLog.append("Passenger mode: trip not saved (${"%.2f".format(completed.distanceMiles)} mi)")
-            mainHandler.post { onPhaseChanged() }
+            mainHandler.post { promoteForeground() }
             return
         }
         val saved = app.repository.saveCompletedDrive(completed)
@@ -557,25 +652,40 @@ class DriveTrackingService : Service() {
             // A trip a rule already sorted gets a "saved as …" note instead of the classify buttons.
             TrackingNotificationHelper.showDriveComplete(this, saved.id, saved.distanceMiles, settings.useMetric, saved.category)
         }
-        mainHandler.post { onPhaseChanged() }
+        mainHandler.post { promoteForeground() }
     }
 
     private fun vehicleHintOrNull(): Boolean? = when {
         carConnected -> true
-        vehicleHintKnown.get() -> vehicleInVehicle.get()
-        else -> null
+        !vehicleHintKnown.get() -> null
+        // Android can miss the moment you leave the car, so an old "in vehicle" stops counting.
+        vehicleInVehicle.get() && SystemClock.elapsedRealtime() - vehicleHintMillis > VEHICLE_HINT_MILLIS -> null
+        else -> vehicleInVehicle.get()
     }
 
     private fun setVehicleHint(inVehicle: Boolean) {
         vehicleInVehicle.set(inVehicle)
         vehicleHintKnown.set(true)
-        refreshLocationUpdates()
+        vehicleHintMillis = SystemClock.elapsedRealtime()
+        // A probe, not GPS for as long as the signal lasts: a missed "left the vehicle" would
+        // otherwise keep GPS on all day.
+        if (inVehicle && detectionEngine.phase == DetectionPhase.IDLE) startProbe("In vehicle")
     }
 
     companion object {
         private const val EXTRA_IN_VEHICLE = "in_vehicle"
-        private const val MOTION_PROBE_MILLIS = 3 * 60_000L
+        private const val MOTION_PROBE_MILLIS = 2 * 60_000L
+        private const val ON_FOOT_CHECK_MILLIS = 45_000L
+        private const val ON_FOOT_MIN_FIXES = 8
+        private const val ON_FOOT_MAX_MPS = 2.5f
+        private const val PROBE_REST_MILLIS = 60_000L
+        private const val FEED_SILENT_MILLIS = 3 * 60_000L
         private const val SATELLITE_STATUS_FRESH_MILLIS = 30_000L
+        private const val UNKNOWN_ACCURACY_METERS = 150f
+        private const val CLOCK_JUMP_MILLIS = 60_000L
+        private const val VEHICLE_HINT_MILLIS = 3 * 60 * 60_000L
+        private const val IDLE_MOVE_METERS = 150.0
+        private const val MOVE_PROBE_PAUSE_MILLIS = 10 * 60_000L
         private const val TICK_MILLIS = 60_000L
         private const val FIRST_TICK_MILLIS = 5_000L
         private const val SNAPSHOT_INTERVAL_MILLIS = 15_000L
@@ -599,11 +709,10 @@ class DriveTrackingService : Service() {
         }
 
         fun notifyVehicleTransition(context: Context, inVehicle: Boolean) {
-            vehicleInVehicle.set(inVehicle)
-            vehicleHintKnown.set(true)
             val intent = Intent(context, DriveTrackingService::class.java)
             intent.putExtra(EXTRA_IN_VEHICLE, inVehicle)
-            ContextCompat.startForegroundService(context, intent)
+            // Some phones refuse a start from the background; the next motion still starts a probe.
+            runCatching { ContextCompat.startForegroundService(context, intent) }
         }
 
         fun rereregisterActivityRecognition(context: Context) {
