@@ -9,6 +9,7 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.asAndroidBitmap
 import androidx.compose.ui.test.assert
+import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.captureToImage
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onRoot
@@ -16,7 +17,7 @@ import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
-import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.performSemanticsAction
 import androidx.test.core.app.ApplicationProvider
 import com.miletrack.app.data.local.DriveEntity
 import com.miletrack.app.data.local.DrivePointEntity
@@ -122,9 +123,12 @@ class AppScreenshotsTest {
     /** Opens each drop-down on the Settings tab in turn; opening one closes the one before. */
     private fun eachSettingsGroup(check: (String) -> Unit) {
         listOf("driving", "mileage", "help", "look", "backup", "about").forEach { group ->
-            compose.onNodeWithTag("settings_group_$group").performScrollTo().performClick()
+            // Not performScrollTo(): it loops forever while the test clock is paused.
+            compose.onNodeWithTag("settings_group_$group")
+                .performSemanticsAction(androidx.compose.ui.semantics.SemanticsActions.OnClick)
             settle()
-            compose.onNodeWithTag("settings_group_$group").assert(
+            // The page itself must bring the opened group's title on screen.
+            compose.onNodeWithTag("settings_group_$group").assertIsDisplayed().assert(
                 androidx.compose.ui.test.SemanticsMatcher.expectValue(
                     androidx.compose.ui.semantics.SemanticsProperties.StateDescription, "Open",
                 ),
