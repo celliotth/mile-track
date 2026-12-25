@@ -28,8 +28,10 @@ import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.rotate
+import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
@@ -41,6 +43,9 @@ import androidx.compose.ui.unit.dp
  * The Settings page is one card of drop-down groups ([SettingsGroup]). Inside an open group,
  * settings that need more room than a switch fold into an [ExpandingSettingRow].
  */
+
+/** How much of a group, from its title down, to bring on screen when it opens. */
+private val OPEN_PEEK = 420.dp
 
 /** One drop-down on the Settings page. The page keeps at most one open, so it holds the state. */
 @OptIn(ExperimentalFoundationApi::class)
@@ -57,11 +62,13 @@ fun SettingsGroup(
 ) {
     val open = openKey == key
     val header = remember { BringIntoViewRequester() }
-    // Opening a group closes the one above it, which can move this title off the screen.
+    val openPeek = with(LocalDensity.current) { OPEN_PEEK.toPx() }
+    // Opening a group closes the one above it, which can move this title off the screen. Also
+    // scroll far enough that a group near the bottom shows its settings, not just its title.
     LaunchedEffect(open) {
         if (open) {
             withFrameNanos { }
-            header.bringIntoView()
+            header.bringIntoView(Rect(0f, 0f, 1f, openPeek))
         }
     }
     if (!first) HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
