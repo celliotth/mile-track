@@ -299,4 +299,38 @@ class DriveDetectionEngineTest {
         }
         assertEquals(1, ride.completed.size)
     }
+
+    @Test
+    fun highwayFixesWithoutASpeedStartADrive() {
+        for ((accuracy, every) in listOf(20f to 1, 150f to 1, 20f to 4)) {
+            val ride = Ride(DriveDetectionEngine(stopTimeoutMillis = 300_000L), inVehicle = null)
+            repeat(24 / every) {
+                ride.t += 5_000L * (every - 1)
+                ride.lat += 25.0 * 5 * (every - 1) / 111_195.0
+                ride.go(5, 25.0, reportedSpeed = 0f, accuracy = accuracy)
+            }
+            assertNotNull("±$accuracy m, every ${every * 5} s", ride.engine.snapshot())
+        }
+    }
+
+    @Test
+    fun driveStartedFromFixesWithoutASpeedKeepsTheFirstStretch() {
+        val ride = Ride(DriveDetectionEngine(stopTimeoutMillis = 300_000L), inVehicle = null)
+        ride.go(60, 0.0)
+        ride.go(120, 25.0, reportedSpeed = 0f, accuracy = 20f)
+        assert(ride.engine.activeDistanceMiles() > 1.7) { "distance ${ride.engine.activeDistanceMiles()}" }
+    }
+
+    @Test
+    fun wifiJumpsAtHomeAndWalkingDoNotStartADrive() {
+        val home = DriveDetectionEngine()
+        repeat(60) { i ->
+            val lat = 40.0 + (i % 2) * 0.005 // two Wi-Fi spots about 550 m apart
+            home.onSample(GpsSample(i * 20_000L, lat, -75.0, 0f, 30f, null))
+        }
+        assertEquals(DetectionPhase.IDLE, home.phase)
+        val walk = Ride(DriveDetectionEngine(), inVehicle = null)
+        walk.go(900, 1.5, reportedSpeed = 0f)
+        assertEquals(DetectionPhase.IDLE, walk.engine.phase)
+    }
 }

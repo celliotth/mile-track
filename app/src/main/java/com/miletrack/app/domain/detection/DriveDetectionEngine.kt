@@ -79,6 +79,9 @@ class DriveDetectionEngine(
     /** Recent good-accuracy idle fixes, oldest first. */
     private val preRoll = ArrayDeque<GpsSample>()
 
+    /** Idle fixes from the last [ROLLING_WINDOW_MILLIS], rougher ones included, oldest first. */
+    private val rollingFixes = ArrayDeque<GpsSample>()
+
     /** Most recent idle fix where the phone was not moving (any age) — e.g. where the car was parked. */
     private var lastStationarySample: GpsSample? = null
 
@@ -93,6 +96,7 @@ class DriveDetectionEngine(
         lastSample = null
         path.clear()
         preRoll.clear()
+        rollingFixes.clear()
     }
 
     fun activeDistanceMiles(): Double = DistanceCalculator.metersToMiles(filter.totalMeters())
@@ -107,7 +111,7 @@ class DriveDetectionEngine(
         if (phase != DetectionPhase.IDLE) lastSample = sample
         return when (phase) {
             DetectionPhase.IDLE -> {
-                if (shouldStartTrip(sample)) {
+                if (shouldStartTrip(sample) || rollingAway(sample)) {
                     beginDrive(sample)
                 } else {
                     rememberIdleSample(sample)
@@ -242,7 +246,7 @@ class DriveDetectionEngine(
      * also be faster than walking, so walking away from the car doesn't keep the drive open.
      */
     private fun movedWhileStopped(sample: GpsSample): Boolean {
-        if (sample.accuracyMeters > maxGoodAccuracyMeters) return false
+        if (sample.accuracyMeters > MAX_EVIDENCE_ACCURACY_METERS) return false
         val anchor = stopAnchor
         if (sample.inVehicle == true && anchor != null && clearMoveMeters(anchor, sample) >= MIN_VEHICLE_MOVE_METERS) {
             return true
@@ -258,8 +262,28 @@ class DriveDetectionEngine(
         DistanceCalculator.haversineMeters(a.latitude, a.longitude, b.latitude, b.longitude) -
             a.accuracyMeters - b.accuracyMeters
 
+    /**
+     * True when three idle fixes in a row of places keep getting farther away at driving pace, even
+     * though none of them reports a speed. One jump, or jumping back and forth between two Wi-Fi
+     * spots, isn't enough, so a phone lying at home doesn't start drives.
+     */
+    private fun rollingAway(sample: GpsSample): Boolean {
+        if (sample.accuracyMeters > MAX_EVIDENCE_ACCURACY_METERS) return false
+        return rollingFixes.any { first ->
+            val seconds = (sample.timestampMillis - first.timestampMillis) / 1000.0
+            val away = clearMoveMeters(first, sample)
+            seconds > 0 && seconds <= ROLLING_WINDOW_MILLIS / 1000 &&
+                away >= MIN_ROLLING_METERS && away / seconds >= startSpeedMps &&
+                rollingFixes.any { middle ->
+                    middle.timestampMillis > first.timestampMillis &&
+                        clearMoveMeters(first, middle) >= MIN_PACE_MOVE_METERS &&
+                        clearMoveMeters(middle, sample) >= MIN_PACE_MOVE_METERS
+                }
+        }
+    }
+
     private fun rememberStopFix(sample: GpsSample) {
-        if (sample.accuracyMeters > maxGoodAccuracyMeters) return
+        if (sample.accuracyMeters > MAX_EVIDENCE_ACCURACY_METERS) return
         if (stopAnchor == null) stopAnchor = sample
         recentStopFixes.addLast(sample)
         while (sample.timestampMillis - recentStopFixes.first().timestampMillis > PACE_WINDOW_MILLIS) {
@@ -273,6 +297,12 @@ class DriveDetectionEngine(
     }
 
     private fun rememberIdleSample(sample: GpsSample) {
+        if (sample.accuracyMeters <= MAX_EVIDENCE_ACCURACY_METERS) {
+            rollingFixes.addLast(sample)
+            while (sample.timestampMillis - rollingFixes.first().timestampMillis > ROLLING_WINDOW_MILLIS) {
+                rollingFixes.removeFirst()
+            }
+        }
         if (sample.accuracyMeters > maxGoodAccuracyMeters) return
         if (sample.speedMetersPerSecond < stopSpeedMps) {
             lastStationarySample = sample
@@ -298,6 +328,7 @@ class DriveDetectionEngine(
         lastMovingSample = sample
         stopStartedAtMillis = null
         preRoll.clear()
+        rollingFixes.clear()
     }
 
     /**
@@ -315,9 +346,12 @@ class DriveDetectionEngine(
         for (prev in preRoll.reversed()) {
             if (prev.timestampMillis >= head.timestampMillis) continue
             if (head.timestampMillis - prev.timestampMillis > maxPreRollGapMillis) break
+            // A fix without a speed reads as 0, but it isn't a parked spot if the next one is far off.
+            val moving = clearMoveMeters(prev, head) * 1000 >=
+                startSpeedMps * (head.timestampMillis - prev.timestampMillis)
             chain.addFirst(prev)
             head = prev
-            if (prev.speedMetersPerSecond < stopSpeedMps) {
+            if (prev.speedMetersPerSecond < stopSpeedMps && !moving) {
                 reachedStationary = true
                 break
             }
@@ -403,5 +437,10 @@ class DriveDetectionEngine(
         /** Clear move within [PACE_WINDOW_MILLIS] that is too fast for walking. */
         const val MIN_PACE_MOVE_METERS = 100.0
         const val PACE_WINDOW_MILLIS = 45_000L
+
+        /** Rougher fixes still prove movement, since their error is subtracted from the distance. */
+        const val MAX_EVIDENCE_ACCURACY_METERS = 200f
+        const val MIN_ROLLING_METERS = 300.0
+        const val ROLLING_WINDOW_MILLIS = 3 * 60_000L
     }
 }

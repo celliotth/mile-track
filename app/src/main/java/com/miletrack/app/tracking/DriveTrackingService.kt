@@ -46,6 +46,12 @@ class DriveTrackingService : Service() {
     private lateinit var detectionEngine: DriveDetectionEngine
     private lateinit var detectionLog: DetectionLogRepository
     private var updatesActive = false
+    private var fastUpdates = false
+
+    // What the current GPS probe has seen, for the detection log.
+    private var probeFixes = 0
+    private var probeFixesWithSpeed = 0
+    private var probeBestAccuracy = Float.MAX_VALUE
     private var useMetric = false
 
     @Volatile
@@ -115,10 +121,17 @@ class DriveTrackingService : Service() {
 
     private val probeEnded = Runnable {
         probeUntilMillis = 0L
+        val summary = if (probeFixes == 0) {
+            "no fixes"
+        } else {
+            "$probeFixes fixes, $probeFixesWithSpeed with speed, best ±${probeBestAccuracy.toInt()} m"
+        }
+        if (detectionEngine.phase == DetectionPhase.IDLE) {
+            scope.launch { detectionLog.append("GPS probe ended, no drive: $summary") }
+        }
         refreshLocationUpdates()
         armSignificantMotion()
     }
-
 
     private fun handleLocation(location: Location) {
         // A cached fix from getCurrentLocation can be older than one already processed.
@@ -133,11 +146,16 @@ class DriveTrackingService : Service() {
             inVehicle = vehicleHintOrNull(),
         )
         lastKnownSample = sample
+        probeFixes++
+        if (location.hasSpeed()) probeFixesWithSpeed++
+        probeBestAccuracy = minOf(probeBestAccuracy, location.accuracy)
         val previousPhase = detectionEngine.phase
         val completed = detectionEngine.onSample(sample)
         if (previousPhase != detectionEngine.phase) {
+            val newPhase = detectionEngine.phase.name
             scope.launch {
-                detectionLog.append("GPS phase ${previousPhase.name} → ${detectionEngine.phase.name}")
+                val speed = if (location.hasSpeed()) "%.0f mph".format(location.speed * 2.23694f) else "no speed"
+                detectionLog.append("GPS phase ${previousPhase.name} → $newPhase ($speed, ±${location.accuracy.toInt()} m)")
             }
             onPhaseChanged()
         }
@@ -242,7 +260,7 @@ class DriveTrackingService : Service() {
             setVehicleHint(intent.getBooleanExtra(EXTRA_IN_VEHICLE, false))
         }
         promoteForeground()
-        refreshLocationUpdates()
+        refreshLocationUpdates(restart = true)
         return START_STICKY
     }
 
@@ -333,17 +351,24 @@ class DriveTrackingService : Service() {
             }
     }
 
-    private fun refreshLocationUpdates() {
+    /**
+     * Starts GPS at the rate the current state needs. A running request at that rate is left alone:
+     * restarting it on every short stop made the phone find itself again, often with a rough fix
+     * that has no speed, which looked like another stop.
+     */
+    private fun refreshLocationUpdates(restart: Boolean = false) {
         if (ActivityCompat.checkSelfPermission(this, Manifest.permission.ACCESS_FINE_LOCATION)
             != PackageManager.PERMISSION_GRANTED
         ) {
             return
         }
-        if (updatesActive) locationFeed.stop()
         val drivingLikely = carConnected ||
             vehicleHintKnown.get() && vehicleInVehicle.get() ||
             detectionEngine.phase != DetectionPhase.IDLE ||
             System.currentTimeMillis() < probeUntilMillis
+        if (updatesActive && !restart && drivingLikely == fastUpdates) return
+        if (updatesActive) locationFeed.stop()
+        fastUpdates = drivingLikely
         if (drivingLikely) {
             locationFeed.start(intervalMs = 5_000L, minIntervalMs = 3_000L, minDistanceM = 10f)
         } else {
@@ -372,6 +397,9 @@ class DriveTrackingService : Service() {
         // Mid-drive motion is expected; stay disarmed until the drive ends (onPhaseChanged re-arms).
         if (detectionEngine.phase != DetectionPhase.IDLE) return
         scope.launch { detectionLog.append("Significant motion → fast GPS probe") }
+        probeFixes = 0
+        probeFixesWithSpeed = 0
+        probeBestAccuracy = Float.MAX_VALUE
         probeUntilMillis = System.currentTimeMillis() + MOTION_PROBE_MILLIS
         mainHandler.removeCallbacks(probeEnded)
         mainHandler.postDelayed(probeEnded, MOTION_PROBE_MILLIS)
