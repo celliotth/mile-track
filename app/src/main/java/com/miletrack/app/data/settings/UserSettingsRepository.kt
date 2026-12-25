@@ -13,6 +13,7 @@ import androidx.datastore.preferences.preferencesDataStore
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
+import com.miletrack.app.domain.model.StopTimeout
 import com.miletrack.app.ui.theme.ThemeMode
 import java.time.LocalTime
 import java.time.format.DateTimeFormatter
@@ -21,7 +22,8 @@ private val Context.dataStore: DataStore<Preferences> by preferencesDataStore(na
 
 data class UserSettings(
     val useMetric: Boolean = false,
-    val stopTimeoutMinutes: Int = 5,
+    /** Always a value [com.miletrack.app.domain.model.StopTimeout] allows. */
+    val stopTimeoutMinutes: Double = StopTimeout.DEFAULT_MINUTES,
     val mileageRate: Double = 0.67,
     val workHoursEnabled: Boolean = false,
     val workHoursStart: LocalTime = LocalTime.of(9, 0),
@@ -55,7 +57,9 @@ class UserSettingsRepository(private val context: Context) {
     val settings: Flow<UserSettings> = context.dataStore.data.map { prefs ->
         UserSettings(
             useMetric = prefs[Keys.USE_METRIC] ?: false,
-            stopTimeoutMinutes = prefs[Keys.STOP_TIMEOUT_MIN] ?: 5,
+            stopTimeoutMinutes = StopTimeout.clean(
+                prefs[Keys.STOP_TIMEOUT] ?: prefs[Keys.OLD_STOP_TIMEOUT_MIN]?.toDouble() ?: StopTimeout.DEFAULT_MINUTES,
+            ),
             mileageRate = prefs[Keys.MILEAGE_RATE] ?: 0.67,
             workHoursEnabled = prefs[Keys.WORK_HOURS_ENABLED] ?: false,
             workHoursStart = parseTime(prefs[Keys.WORK_HOURS_START], LocalTime.of(9, 0)),
@@ -85,7 +89,7 @@ class UserSettingsRepository(private val context: Context) {
         val next = block(current)
         context.dataStore.edit { prefs ->
             prefs[Keys.USE_METRIC] = next.useMetric
-            prefs[Keys.STOP_TIMEOUT_MIN] = next.stopTimeoutMinutes
+            prefs[Keys.STOP_TIMEOUT] = StopTimeout.clean(next.stopTimeoutMinutes)
             prefs[Keys.MILEAGE_RATE] = next.mileageRate
             prefs[Keys.WORK_HOURS_ENABLED] = next.workHoursEnabled
             prefs[Keys.WORK_HOURS_START] = next.workHoursStart.format(timeFmt)
@@ -126,7 +130,9 @@ class UserSettingsRepository(private val context: Context) {
 
     private object Keys {
         val USE_METRIC = booleanPreferencesKey("use_metric")
-        val STOP_TIMEOUT_MIN = intPreferencesKey("stop_timeout_min")
+        val STOP_TIMEOUT = doublePreferencesKey("stop_timeout_minutes")
+        /** Whole minutes, written by versions before the slider; only read when the new one is missing. */
+        val OLD_STOP_TIMEOUT_MIN = intPreferencesKey("stop_timeout_min")
         val MILEAGE_RATE = doublePreferencesKey("mileage_rate")
         val WORK_HOURS_ENABLED = booleanPreferencesKey("work_hours_enabled")
         val WORK_HOURS_START = stringPreferencesKey("work_hours_start")

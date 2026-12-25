@@ -92,7 +92,7 @@ fun SupportSection() {
 
 private fun settingsLines(s: UserSettings, b: BackupSettings, trips: Int, unclassified: Int) = listOf(
     "Background tracking: ${if (s.trackingEnabled) "On" else "Off"}",
-    "Trip ends after stop of: ${s.stopTimeoutMinutes} min · Join stops under: ${s.joinStopsMinutes} min",
+    "Trip ends after stop of: ${com.miletrack.app.domain.model.StopTimeout.label(s.stopTimeoutMinutes)} · Join stops under: ${s.joinStopsMinutes} min",
     "Car Bluetooth devices picked: ${s.carBluetoothAddresses.size}",
     "Units: ${if (s.useMetric) "km" else "miles"} · Rate: ${if (s.useIrsRates) "IRS" else "custom"}",
     "Work hours rule: ${if (s.workHoursEnabled) "On" else "Off"} · Weekly reminder: ${if (s.weeklyReminderEnabled) "On" else "Off"}",

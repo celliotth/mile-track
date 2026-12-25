@@ -52,6 +52,8 @@ import com.miletrack.app.domain.time.SystemTimeZone
 import com.miletrack.app.ui.components.PermissionHealthChecklist
 import com.miletrack.app.ui.components.MileTrackScaffold
 import com.miletrack.app.ui.components.MinutesField
+import com.miletrack.app.ui.components.StopTimeoutSlider
+import com.miletrack.app.domain.model.StopTimeout
 import com.miletrack.app.ui.components.SettingsSectionCard
 import com.miletrack.app.ui.components.SettingsSectionHeader
 import com.miletrack.app.ui.components.CollapsibleSettingsSection
@@ -84,7 +86,6 @@ fun SettingsScreen() {
     var showDetectionLog by remember { mutableStateOf(false) }
     val detectionLog by container.detectionLogRepository.lines.collectAsState(initial = emptyList())
     var statusNote by remember { mutableStateOf<String?>(null) }
-    var stopMin by remember(settings.stopTimeoutMinutes) { mutableStateOf(settings.stopTimeoutMinutes.toString()) }
     var rate by remember(settings.mileageRate) { mutableStateOf(settings.mileageRate.toString()) }
     var joinMin by remember(settings.joinStopsMinutes) { mutableStateOf(settings.joinStopsMinutes.toString()) }
     var tzRefresh by remember { mutableIntStateOf(0) }
@@ -189,7 +190,7 @@ fun SettingsScreen() {
             CollapsibleSettingsSection(
                 "Tracking",
                 summary = (if (settings.trackingEnabled) "On" else "Off") +
-                    " · ${if (settings.useMetric) "Kilometers" else "Miles"} · trip ends after ${settings.stopTimeoutMinutes} min stopped",
+                    " · ${if (settings.useMetric) "Kilometers" else "Miles"} · trip ends after ${StopTimeout.label(settings.stopTimeoutMinutes)} stopped",
             ) {
                 SettingSwitchRow(
                     title = "Enable background tracking",
@@ -212,11 +213,9 @@ fun SettingsScreen() {
                     checked = settings.useMetric,
                     onCheckedChange = { useMetric -> persist { s -> s.copy(useMetric = useMetric) } },
                 )
-                MinutesField(
-                    value = stopMin,
-                    onValueChange = { stopMin = it },
-                    label = "Stop timeout (minutes)",
-                    help = "A trip ends after the car is stopped this long",
+                StopTimeoutSlider(
+                    minutes = settings.stopTimeoutMinutes,
+                    onPicked = { picked -> persist { s -> s.copy(stopTimeoutMinutes = picked) } },
                     modifier = Modifier.fillMaxWidth().padding(top = 8.dp),
                 )
                 MinutesField(
@@ -517,7 +516,6 @@ fun SettingsScreen() {
                 onClick = {
                     persist { current ->
                         current.copy(
-                            stopTimeoutMinutes = stopMin.toIntOrNull()?.coerceAtLeast(1) ?: current.stopTimeoutMinutes,
                             mileageRate = rate.toDoubleOrNull() ?: current.mileageRate,
                             joinStopsMinutes = joinMin.toIntOrNull()?.coerceIn(0, 120) ?: current.joinStopsMinutes,
                         )
