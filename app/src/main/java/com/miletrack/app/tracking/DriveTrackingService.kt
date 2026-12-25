@@ -418,7 +418,9 @@ class DriveTrackingService : Service() {
         if (updatesActive) locationFeed.stop()
         fastUpdates = drivingLikely
         if (drivingLikely) {
-            locationFeed.start(intervalMs = 5_000L, minIntervalMs = 3_000L, minDistanceM = 10f)
+            // About as often as a navigation app. On a Dec 25 drive the 5 s request returned rough
+            // fixes while Google Maps kept up; that the rate is why is a guess the log can test.
+            locationFeed.start(intervalMs = 2_000L, minIntervalMs = 1_000L, minDistanceM = 10f)
         } else {
             locationFeed.start(intervalMs = 20_000L, minIntervalMs = 10_000L, minDistanceM = 15f)
         }

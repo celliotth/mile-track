@@ -213,16 +213,16 @@ class DriveDetectionEngineTest {
         assertEquals(DetectionPhase.IDLE, engine.phase)
     }
 
-    /** Drives north at [mps] for [seconds], a fix every 5 s, with GPS reporting [reportedSpeed]. */
-    private class Ride(val engine: DriveDetectionEngine, val inVehicle: Boolean?) {
+    /** Drives north at [mps] for [seconds], a fix every [step] s, with GPS reporting [reportedSpeed]. */
+    private class Ride(val engine: DriveDetectionEngine, val inVehicle: Boolean?, val step: Int = 5) {
         var t = 0L
         var lat = 40.0
         val completed = mutableListOf<CompletedDrive>()
 
         fun go(seconds: Int, mps: Double, reportedSpeed: Float = mps.toFloat(), accuracy: Float = 8f) {
-            repeat(seconds / 5) {
-                t += 5_000
-                lat += mps * 5 / 111_195.0
+            repeat(seconds / step) {
+                t += step * 1_000L
+                lat += mps * step / 111_195.0
                 engine.onSample(GpsSample(t, lat, -75.0, reportedSpeed, accuracy, inVehicle, hasSpeed = reportedSpeed > 0f || mps == 0.0))?.let(completed::add)
             }
         }
@@ -354,7 +354,7 @@ class DriveDetectionEngineTest {
         val ride = Ride(DriveDetectionEngine(stopTimeoutMillis = 300_000L), inVehicle = null)
         ride.go(120, 10.0)
         val lastGoodLat = ride.lat
-        val weakFrom = ride.t + 5_000
+        val weakFrom = ride.t + ride.step * 1_000L
         ride.go(1_000, 0.5, reportedSpeed = 0f, accuracy = 1100f)
         val done = ride.completed.single()
         assertEquals(weakFrom, done.endTimeMillis)
@@ -383,6 +383,21 @@ class DriveDetectionEngineTest {
             ride.engine.onSample(GpsSample(ride.t, ride.lat, -75.0, 0f, 60f, null, hasSpeed = false))
                 ?.let(ride.completed::add)
         }
+        assertEquals(1, ride.completed.size)
+    }
+
+    @Test
+    fun fixesEveryTwoSecondsKeepOneRideWholeAndStillEndWhenParked() {
+        val ride = Ride(DriveDetectionEngine(stopTimeoutMillis = 300_000L), inVehicle = null, step = 2)
+        ride.go(120, 15.0)
+        ride.go(120, 15.0, reportedSpeed = 0f, accuracy = 20f)
+        ride.go(200, 1.3) // bumper to bumper
+        ride.go(60, 15.0) // without this, a crawl then no usable GPS looks like parking indoors
+        ride.go(600, 10.0, reportedSpeed = 0f, accuracy = 1100f)
+        ride.go(120, 15.0)
+        assertEquals(0, ride.completed.size)
+        assertEquals(DetectionPhase.DRIVING, ride.engine.phase)
+        ride.go(320, 0.0)
         assertEquals(1, ride.completed.size)
     }
 }
