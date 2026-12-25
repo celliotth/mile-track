@@ -154,6 +154,9 @@ class AppScreenshotsTest {
     @Config(qualifiers = "w393dp-h2600dp-xxhdpi")
     fun fullPages() {
         renderAll(ThemeMode.DARK, "dark_full", listOf("summary", "settings"))
+        compose.onNodeWithText("Tracking").performClick()
+        settle()
+        save("settings_tracking_open_dark")
         compose.onNodeWithTag("nav_summary").performClick()
         settle()
         compose.onNodeWithText("Export report").performClick()

@@ -10,6 +10,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
@@ -30,6 +31,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.core.content.ContextCompat
@@ -49,6 +51,7 @@ import kotlinx.coroutines.flow.first
 import com.miletrack.app.domain.time.SystemTimeZone
 import com.miletrack.app.ui.components.PermissionHealthChecklist
 import com.miletrack.app.ui.components.MileTrackScaffold
+import com.miletrack.app.ui.components.MinutesField
 import com.miletrack.app.ui.components.SettingsSectionCard
 import com.miletrack.app.ui.components.SettingsSectionHeader
 import com.miletrack.app.ui.components.CollapsibleSettingsSection
@@ -209,17 +212,19 @@ fun SettingsScreen() {
                     checked = settings.useMetric,
                     onCheckedChange = { useMetric -> persist { s -> s.copy(useMetric = useMetric) } },
                 )
-                OutlinedTextField(
+                MinutesField(
                     value = stopMin,
                     onValueChange = { stopMin = it },
-                    label = { Text("Stop timeout (minutes)") },
+                    label = "Stop timeout (minutes)",
+                    help = "A trip ends after the car is stopped this long",
                     modifier = Modifier.fillMaxWidth().padding(top = 8.dp),
                 )
-                OutlinedTextField(
+                MinutesField(
                     value = joinMin,
                     onValueChange = { joinMin = it },
-                    label = { Text("Join trips after stops shorter than (minutes, 0 = off)") },
-                    modifier = Modifier.fillMaxWidth(),
+                    label = "Join short stops (minutes)",
+                    help = "Stops shorter than this don't split a trip. 0 turns it off",
+                    modifier = Modifier.fillMaxWidth().padding(top = 8.dp),
                 )
                 SettingSwitchRow(
                     title = "Keep road trips together",
@@ -243,6 +248,8 @@ fun SettingsScreen() {
                     value = rate,
                     onValueChange = { rate = it },
                     label = { Text("Custom business rate ($/mi)") },
+                    singleLine = true,
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
                     enabled = !settings.useIrsRates,
                     modifier = Modifier.fillMaxWidth(),
                 )
@@ -510,7 +517,7 @@ fun SettingsScreen() {
                 onClick = {
                     persist { current ->
                         current.copy(
-                            stopTimeoutMinutes = stopMin.toIntOrNull() ?: current.stopTimeoutMinutes,
+                            stopTimeoutMinutes = stopMin.toIntOrNull()?.coerceAtLeast(1) ?: current.stopTimeoutMinutes,
                             mileageRate = rate.toDoubleOrNull() ?: current.mileageRate,
                             joinStopsMinutes = joinMin.toIntOrNull()?.coerceIn(0, 120) ?: current.joinStopsMinutes,
                         )
