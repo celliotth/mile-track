@@ -46,10 +46,21 @@ import com.miletrack.app.domain.emergency.EmergencyAction
 import com.miletrack.app.domain.emergency.EmergencyAlert
 import com.miletrack.app.domain.emergency.EmergencySettings
 import com.miletrack.app.emergency.EmergencyDispatcher
-import com.miletrack.app.ui.components.SettingsSectionCard
-import com.miletrack.app.ui.components.SettingsSectionHeader
-import com.miletrack.app.ui.components.CollapsibleSettingsSection
+import com.miletrack.app.ui.components.ExpandingSettingRow
 import kotlinx.coroutines.launch
+
+/** Closed-group line for "I need help": who it reaches. */
+@Composable
+fun emergencySummary(): String {
+    val context = LocalContext.current
+    val repo = remember { EmergencySettingsRepository(context) }
+    val contacts = repo.settings.collectAsState(initial = EmergencySettings()).value.contacts
+    return when (contacts.size) {
+        0 -> "Not set up"
+        1 -> "On, reaches ${contacts.first().displayName}"
+        else -> "On, reaches ${contacts.size} contacts"
+    }
+}
 
 /** Settings → I need help: emergency contacts, what happens at zero, countdown length, test text. */
 @OptIn(ExperimentalLayoutApi::class)
@@ -123,18 +134,17 @@ fun EmergencySection() {
         if (settings.action.calls && !canCall) add(Manifest.permission.CALL_PHONE)
     }
 
-    CollapsibleSettingsSection(
-        "I need help",
-        summary = when {
-            settings.contacts.isEmpty() -> "Not set up"
-            settings.contacts.size == 1 -> "On · ${settings.contacts.first().name.ifBlank { "1 contact" }}"
-            else -> "On · ${settings.contacts.size} contacts"
-        },
-        subtitle = "During a drive, the red \"I need help\" button (in the app and the drive notification) starts a " +
-            "countdown with a huge False alarm button. If nobody taps it, LocalMiles " +
-            (if (EmergencyDispatcher.sendsTextsDirectly) "texts your location" else "opens a text with your location ready to send") +
-            " and/or calls your emergency contact. It's a backup, not a replacement for calling 911.",
-    ) {
+    // Shown inside the "I need help" group on the Settings page.
+    Column {
+        Text(
+            "During a drive, the red \"I need help\" button (in the app and the drive notification) starts a " +
+                "countdown with a huge False alarm button. If nobody taps it, LocalMiles " +
+                (if (EmergencyDispatcher.sendsTextsDirectly) "texts your location" else "opens a text with your location ready to send") +
+                " and/or calls your emergency contact. It's a backup, not a replacement for calling 911.",
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.padding(bottom = 8.dp),
+        )
         if (!hasTelephony) {
             Text(
                 "This device can't send texts or make calls, so \"I need help\" can't reach anyone from it.",
@@ -143,92 +153,88 @@ fun EmergencySection() {
             )
         }
 
-        OutlinedTextField(
-            value = nameDraft ?: settings.userName,
-            onValueChange = { value ->
-                val trimmed = value.take(60)
-                nameDraft = trimmed
-                save { it.copy(userName = trimmed) }
-            },
-            label = { Text("Your name (shown in the text)") },
-            singleLine = true,
-            modifier = Modifier.fillMaxWidth(),
-        )
-
-        Text(
+        ExpandingSettingRow(
             "Emergency contacts",
-            style = MaterialTheme.typography.titleSmall,
-            modifier = Modifier.padding(top = 16.dp),
-        )
-        if (settings.contacts.isEmpty()) {
-            Text(
-                "None yet. Add the person who should hear from you if something happens.",
-                style = MaterialTheme.typography.bodyMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            summary = when (settings.contacts.size) {
+                0 -> "Add at least one person"
+                else -> settings.contacts.joinToString(", ") { it.displayName }
+            },
+        ) {
+            if (settings.contacts.isEmpty()) {
+                Text(
+                    "None yet. Add the person who should hear from you if something happens.",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+            settings.contacts.forEachIndexed { index, contact ->
+                Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
+                    Column(Modifier.weight(1f)) {
+                        Text(contact.displayName, style = MaterialTheme.typography.bodyLarge)
+                        val role = if (index == 0 && settings.action.calls) " · gets the call" else ""
+                        Text(
+                            contact.phone + role,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                    IconButton(onClick = {
+                        save { s -> s.copy(contacts = s.contacts.filterIndexed { i, _ -> i != index }) }
+                    }) {
+                        Icon(Icons.Default.Delete, contentDescription = "Remove ${contact.displayName}")
+                    }
+                }
+            }
+            if (settings.contacts.size < EmergencyAlert.MAX_CONTACTS) {
+                FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    modifier = Modifier.padding(top = 8.dp),
+                ) {
+                    Button(onClick = {
+                        note = null
+                        runCatching {
+                            pickContact.launch(
+                                Intent(Intent.ACTION_PICK, ContactsContract.CommonDataKinds.Phone.CONTENT_URI),
+                            )
+                        }.onFailure { note = "No contacts app found. Add the number by hand." }
+                    }) { Text("Pick from contacts") }
+                    OutlinedButton(onClick = { note = null; showAddDialog = true }) { Text("Type a number") }
+                }
+            }
+        }
+        ExpandingSettingRow("Your name", summary = settings.userName.ifBlank { "Shown in the text they get" }) {
+            OutlinedTextField(
+                value = nameDraft ?: settings.userName,
+                onValueChange = { value ->
+                    val trimmed = value.take(60)
+                    nameDraft = trimmed
+                    save { it.copy(userName = trimmed) }
+                },
+                label = { Text("Your name (shown in the text)") },
+                singleLine = true,
+                modifier = Modifier.fillMaxWidth(),
             )
         }
-        settings.contacts.forEachIndexed { index, contact ->
-            Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
-                Column(Modifier.weight(1f)) {
-                    Text(contact.displayName, style = MaterialTheme.typography.bodyLarge)
-                    val role = if (index == 0 && settings.action.calls) " · gets the call" else ""
-                    Text(
-                        contact.phone + role,
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+        ExpandingSettingRow("What it does", summary = settings.action.label, subtitle = "When the countdown ends") {
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                EmergencyAction.entries.forEach { action ->
+                    FilterChip(
+                        selected = settings.action == action,
+                        onClick = { save { it.copy(action = action) } },
+                        label = { Text(action.label) },
                     )
                 }
-                IconButton(onClick = {
-                    save { s -> s.copy(contacts = s.contacts.filterIndexed { i, _ -> i != index }) }
-                }) {
-                    Icon(Icons.Default.Delete, contentDescription = "Remove ${contact.displayName}")
+            }
+        }
+        ExpandingSettingRow("Countdown", summary = "${settings.countdownSeconds} seconds to tap False alarm") {
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                EmergencyAlert.COUNTDOWN_OPTIONS.forEach { seconds ->
+                    FilterChip(
+                        selected = settings.countdownSeconds == seconds,
+                        onClick = { save { it.copy(countdownSeconds = seconds) } },
+                        label = { Text("${seconds}s") },
+                    )
                 }
-            }
-        }
-        if (settings.contacts.size < EmergencyAlert.MAX_CONTACTS) {
-            FlowRow(
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                modifier = Modifier.padding(top = 8.dp),
-            ) {
-                Button(onClick = {
-                    note = null
-                    runCatching {
-                        pickContact.launch(
-                            Intent(Intent.ACTION_PICK, ContactsContract.CommonDataKinds.Phone.CONTENT_URI),
-                        )
-                    }.onFailure { note = "No contacts app found. Add the number by hand." }
-                }) { Text("Pick from contacts") }
-                OutlinedButton(onClick = { note = null; showAddDialog = true }) { Text("Type a number") }
-            }
-        }
-
-        Text(
-            "When the countdown ends",
-            style = MaterialTheme.typography.titleSmall,
-            modifier = Modifier.padding(top = 16.dp),
-        )
-        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            EmergencyAction.entries.forEach { action ->
-                FilterChip(
-                    selected = settings.action == action,
-                    onClick = { save { it.copy(action = action) } },
-                    label = { Text(action.label) },
-                )
-            }
-        }
-
-        Text(
-            "Countdown length",
-            style = MaterialTheme.typography.titleSmall,
-            modifier = Modifier.padding(top = 16.dp),
-        )
-        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            EmergencyAlert.COUNTDOWN_OPTIONS.forEach { seconds ->
-                FilterChip(
-                    selected = settings.countdownSeconds == seconds,
-                    onClick = { save { it.copy(countdownSeconds = seconds) } },
-                    label = { Text("${seconds}s") },
-                )
             }
         }
 

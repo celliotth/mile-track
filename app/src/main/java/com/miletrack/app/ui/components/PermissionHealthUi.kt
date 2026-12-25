@@ -5,7 +5,9 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.ExpandLess
@@ -18,10 +20,10 @@ import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -91,113 +93,76 @@ fun PermissionHealthBanner(
     }
 }
 
+/**
+ * Top of Settings: one line when tracking is ready (tap for the full list). When something blocks
+ * tracking, the things to fix are always shown.
+ */
 @Composable
 fun PermissionHealthChecklist(
     report: PermissionHealthReport,
     onFix: (HealthCheckRow) -> Unit,
     modifier: Modifier = Modifier,
-    showAutoResetHint: Boolean = true,
 ) {
-    var sessionExpanded by remember { mutableStateOf(false) }
-
-    LaunchedEffect(report.allOk) {
-        if (!report.allOk) {
-            sessionExpanded = true
-        }
-    }
-
-    val expanded = !report.allOk || sessionExpanded
-    val rows = if (!report.allOk) {
-        report.rows.sortedBy { it.ok }
-    } else {
-        report.rows
-    }
-
-    SettingsSectionHeader(
-        title = "Tracking health",
-        subtitle = if (expanded) {
-            "Live status — revisits system settings after you tap Fix"
-        } else {
-            null
-        },
-    )
-
-    if (report.allOk && !expanded) {
-        Card(
-            modifier = modifier
-                .fillMaxWidth()
-                .clickable { sessionExpanded = true },
-            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant),
-        ) {
+    var showAll by remember { mutableStateOf(false) }
+    val ready = report.allOk
+    Surface(
+        modifier = modifier.fillMaxWidth(),
+        shape = RoundedCornerShape(22.dp),
+        color = MaterialTheme.colorScheme.surface,
+    ) {
+        Column {
             Row(
+                verticalAlignment = Alignment.CenterVertically,
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(horizontal = 16.dp, vertical = 14.dp),
-                verticalAlignment = Alignment.CenterVertically,
+                    .clickable(onClickLabel = if (showAll) "Show less" else "Show all checks") { showAll = !showAll }
+                    .heightIn(min = 56.dp)
+                    .padding(horizontal = 16.dp, vertical = 8.dp),
             ) {
                 Icon(
-                    Icons.Default.CheckCircle,
+                    if (ready) Icons.Default.CheckCircle else Icons.Default.Warning,
                     contentDescription = null,
-                    tint = MaterialTheme.colorScheme.primary,
+                    tint = if (ready) MaterialTheme.colorScheme.tertiary else MaterialTheme.colorScheme.error,
                 )
                 Text(
-                    "Tracking health: All good",
-                    modifier = Modifier
-                        .weight(1f)
-                        .padding(horizontal = 12.dp),
+                    when {
+                        ready -> "Ready to track your drives"
+                        report.failingCount == 1 -> "1 thing to fix so drives are recorded"
+                        else -> "${report.failingCount} things to fix so drives are recorded"
+                    },
                     style = MaterialTheme.typography.bodyLarge,
                     fontWeight = FontWeight.Medium,
+                    modifier = Modifier.weight(1f).padding(horizontal = 14.dp),
                 )
-                Icon(Icons.Default.ExpandMore, contentDescription = "Expand checklist")
+                Icon(
+                    if (showAll) Icons.Default.ExpandLess else Icons.Default.ExpandMore,
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
             }
-        }
-    } else {
-        SettingsSectionCard {
-            if (report.allOk) {
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .clickable { sessionExpanded = false }
-                        .padding(bottom = 4.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Icon(
-                        Icons.Default.CheckCircle,
-                        contentDescription = null,
-                        tint = MaterialTheme.colorScheme.primary,
-                    )
+            if (showAll || !ready) {
+                Column(Modifier.padding(start = 16.dp, end = 16.dp, bottom = 16.dp)) {
+                    report.rows.sortedBy { it.ok }.filter { showAll || !it.ok }.forEach { row ->
+                        PermissionHealthRowFull(row, onFix)
+                    }
                     Text(
-                        "Tracking health: All good",
-                        modifier = Modifier
-                            .weight(1f)
-                            .padding(horizontal = 12.dp),
-                        style = MaterialTheme.typography.titleSmall,
-                        fontWeight = FontWeight.SemiBold,
+                        "Tip: In app info, turn off “Pause app activity if unused” so Android doesn't take " +
+                            "permissions away when LocalMiles is idle.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.padding(top = 12.dp),
                     )
-                    Icon(Icons.Default.ExpandLess, contentDescription = "Collapse checklist")
+                    OutlinedButton(
+                        onClick = {
+                            onFix(
+                                report.rows.first {
+                                    it.id == com.miletrack.app.domain.health.HealthCheckId.BACKGROUND_LOCATION
+                                },
+                            )
+                        },
+                        modifier = Modifier.padding(top = 8.dp),
+                    ) { Text("Open app info") }
                 }
-            }
-            rows.forEach { row ->
-                PermissionHealthRowFull(row, onFix)
-            }
-            if (showAutoResetHint) {
-                Text(
-                    "Tip: In app info, disable “Pause app activity if unused” so Android does not " +
-                        "auto-remove permissions when LocalMiles is idle.",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.padding(top = 12.dp),
-                )
-                OutlinedButton(
-                    onClick = {
-                        onFix(
-                            report.rows.first {
-                                it.id == com.miletrack.app.domain.health.HealthCheckId.BACKGROUND_LOCATION
-                            },
-                        )
-                    },
-                    modifier = Modifier.padding(top = 8.dp),
-                ) { Text("Open app info") }
             }
         }
     }

@@ -32,7 +32,7 @@ import androidx.compose.ui.unit.dp
 import com.miletrack.app.data.settings.UserSettings
 import com.miletrack.app.domain.model.DriveCategory
 import com.miletrack.app.ui.components.CategoryChip
-import com.miletrack.app.ui.components.CollapsibleSettingsSection
+import com.miletrack.app.ui.components.ExpandingSettingRow
 import com.miletrack.app.ui.theme.CategoryDisplayOrder
 import com.miletrack.app.ui.theme.CategoryPalette
 import com.miletrack.app.ui.theme.color
@@ -40,7 +40,7 @@ import com.miletrack.app.ui.theme.color
 /** Settings → Category colors: pick the color used for each category across the app. */
 @Composable
 fun CategoryColorsSection(settings: UserSettings, persist: ((UserSettings) -> UserSettings) -> Unit) {
-    CollapsibleSettingsSection(
+    ExpandingSettingRow(
         "Category colors",
         summary = if (settings.categoryColors.isEmpty()) "Default colors" else "Custom colors",
         subtitle = "Used for trip tags, charts, rules and reports.",

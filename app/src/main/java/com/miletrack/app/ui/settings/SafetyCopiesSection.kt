@@ -22,7 +22,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import com.miletrack.app.data.backup.SafetyCopies
 import com.miletrack.app.ui.LocalAppContainer
-import com.miletrack.app.ui.components.CollapsibleSettingsSection
+import com.miletrack.app.ui.components.ExpandingSettingRow
 import com.miletrack.app.ui.time.AndroidMileTrackTimeFormat
 import kotlinx.coroutines.launch
 
@@ -38,8 +38,8 @@ fun SafetyCopiesSection() {
     var confirm by remember { mutableStateOf<SafetyCopies.Copy?>(null) }
     LaunchedEffect(refresh) { copies = safety.list() }
 
-    CollapsibleSettingsSection(
-        "Safety copies",
+    ExpandingSettingRow(
+        "Safety copies on this phone",
         summary = copies.firstOrNull()?.let {
             "Last copy ${AndroidMileTrackTimeFormat.formatTripTimestamp(context, it.takenAtMillis)} · ${it.tripCount} trips"
         } ?: "No copies yet",

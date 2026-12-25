@@ -26,11 +26,11 @@ fun StopTimeoutSlider(minutes: Double, onPicked: (Double) -> Unit, modifier: Mod
     val label = StopTimeout.label(position.toDouble())
     Column(modifier) {
         Row(Modifier.fillMaxWidth()) {
-            Text("Stop timeout", style = MaterialTheme.typography.bodyLarge, modifier = Modifier.weight(1f))
+            Text("End a trip after", style = MaterialTheme.typography.bodyLarge, modifier = Modifier.weight(1f))
             Text(label, style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.primary)
         }
         Text(
-            "A trip ends after the car is stopped this long",
+            "How long the car has to be stopped",
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
@@ -47,7 +47,7 @@ fun StopTimeoutSlider(minutes: Double, onPicked: (Double) -> Unit, modifier: Mod
                 inactiveTickColor = Color.Transparent,
             ),
             modifier = Modifier.semantics {
-                contentDescription = "Stop timeout"
+                contentDescription = "End a trip after"
                 stateDescription = label
             },
         )

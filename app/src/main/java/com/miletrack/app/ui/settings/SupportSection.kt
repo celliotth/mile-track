@@ -29,7 +29,7 @@ import com.miletrack.app.domain.support.SupportDiagnostics
 import com.miletrack.app.domain.support.SupportEmail
 import com.miletrack.app.domain.support.SupportTopic
 import com.miletrack.app.ui.LocalAppContainer
-import com.miletrack.app.ui.components.CollapsibleSettingsSection
+import com.miletrack.app.ui.components.ExpandingSettingRow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import java.util.Locale
@@ -67,8 +67,8 @@ fun SupportSection() {
         }
     }
 
-    CollapsibleSettingsSection(
-        "Help & support",
+    ExpandingSettingRow(
+        "Contact support",
         summary = "Report a problem, ask a question, or send an idea",
         subtitle = "Opens your email app with your app version and phone details filled in, so we can help faster. " +
             "Your trips and locations are not included.",

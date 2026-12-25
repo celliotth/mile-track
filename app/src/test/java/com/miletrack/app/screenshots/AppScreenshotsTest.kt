@@ -8,6 +8,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.asAndroidBitmap
+import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.captureToImage
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onRoot
@@ -15,6 +16,7 @@ import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
 import androidx.test.core.app.ApplicationProvider
 import com.miletrack.app.data.local.DriveEntity
 import com.miletrack.app.data.local.DrivePointEntity
@@ -100,6 +102,10 @@ class AppScreenshotsTest {
             settle()
             broken += brokenWords().map { "$tab: $it" }
         }
+        eachSettingsGroup { group ->
+            save("settings_${group}_narrow_bigtext")
+            broken += brokenWords().map { "settings $group: $it" }
+        }
         compose.onNodeWithTag("nav_drives").performClick()
         settle()
         compose.onNodeWithText("Rules").performClick()
@@ -111,6 +117,27 @@ class AppScreenshotsTest {
         save("add_rule_narrow_bigtext")
         broken += brokenWords().map { "add rule: $it" }
         if (broken.isNotEmpty()) throw AssertionError("Words split across lines:\n" + broken.distinct().joinToString("\n"))
+    }
+
+    /** Opens each drop-down on the Settings tab in turn; opening one closes the one before. */
+    private fun eachSettingsGroup(check: (String) -> Unit) {
+        listOf("driving", "mileage", "help", "look", "backup", "about").forEach { group ->
+            compose.onNodeWithTag("settings_group_$group").performScrollTo().performClick()
+            settle()
+            compose.onNodeWithTag("settings_group_$group").assert(
+                androidx.compose.ui.test.SemanticsMatcher.expectValue(
+                    androidx.compose.ui.semantics.SemanticsProperties.StateDescription, "Open",
+                ),
+            )
+            check(group)
+        }
+    }
+
+    /** Settings in light mode with one group open. */
+    @Test
+    fun settingsGroupLight() {
+        renderAll(ThemeMode.LIGHT, "light_groups", listOf("settings"))
+        eachSettingsGroup { save("settings_${it}_light") }
     }
 
     /** Tapping a trip opens Trip detail, also after visiting another tab and coming back. */
@@ -154,9 +181,7 @@ class AppScreenshotsTest {
     @Config(qualifiers = "w393dp-h2600dp-xxhdpi")
     fun fullPages() {
         renderAll(ThemeMode.DARK, "dark_full", listOf("summary", "settings"))
-        compose.onNodeWithText("Tracking").performClick()
-        settle()
-        save("settings_tracking_open_dark")
+        eachSettingsGroup { save("settings_${it}_dark") }
         compose.onNodeWithTag("nav_summary").performClick()
         settle()
         compose.onNodeWithText("Export report").performClick()
