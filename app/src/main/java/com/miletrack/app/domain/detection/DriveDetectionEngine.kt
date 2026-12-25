@@ -71,6 +71,12 @@ class DriveDetectionEngine(
     /** First good fix of the current stop: moving well away from it means the car isn't parked. */
     private var stopAnchor: GpsSample? = null
 
+    /** When only weak fixes started arriving mid-drive; they can't tell driving from parked. */
+    private var weakSinceMillis: Long? = null
+
+    /** True once decent fixes, not just a weak one, show the car really stopped. */
+    private var stopConfirmed = false
+
     /** Good fixes from the last [PACE_WINDOW_MILLIS] of the current stop, oldest first. */
     private val recentStopFixes = ArrayDeque<GpsSample>()
     private var lastSample: GpsSample? = null
@@ -126,11 +132,17 @@ class DriveDetectionEngine(
                 if (sample.speedMetersPerSecond >= stopSpeedMps) {
                     lastMovingSample = sample
                     stopStartedAtMillis = null
+                    weakSinceMillis = null
                     null
+                } else if (isWeak(sample)) {
+                    // Off by hundreds of meters: says nothing about whether the car stopped.
+                    if (weakSinceMillis == null) weakSinceMillis = sample.timestampMillis
+                    checkTimeout(sample.timestampMillis)
                 } else {
                     phase = DetectionPhase.STOPPING
                     stopStartedAtMillis = sample.timestampMillis
                     clearStopFixes()
+                    stopConfirmed = sample.hasSpeed && sample.accuracyMeters <= maxGoodAccuracyMeters
                     rememberStopFix(sample)
                     tryComplete(sample)
                 }
@@ -145,10 +157,28 @@ class DriveDetectionEngine(
                     null
                 } else {
                     rememberStopFix(sample)
+                    val stopAt = stopStartedAtMillis
+                    if (!isWeak(sample) && stopAt != null &&
+                        sample.timestampMillis - stopAt >= STOP_CONFIRM_MILLIS
+                    ) {
+                        stopConfirmed = true
+                    }
                     tryComplete(sample)
                 }
             }
         }
+    }
+
+    /** Too rough to tell driving from parked, and no speed that shows movement. */
+    private fun isWeak(sample: GpsSample): Boolean =
+        sample.accuracyMeters > WEAK_ACCURACY_METERS && sample.speedMetersPerSecond < stopSpeedMps
+
+    /** How long the drive waits before ending, given how much the last fix can be trusted. */
+    private fun endAfterMillis(last: GpsSample): Long = when {
+        isWeak(last) && !stopConfirmed -> maxOf(stopTimeoutMillis, MAX_WEAK_GPS_MILLIS)
+        stopStartedAtMillis == null && last.speedMetersPerSecond >= startSpeedMps ->
+            maxOf(stopTimeoutMillis, MIN_GPS_LOSS_MILLIS)
+        else -> stopTimeoutMillis
     }
 
     fun forceCompleteNow(sample: GpsSample): CompletedDrive? {
@@ -178,11 +208,9 @@ class DriveDetectionEngine(
     fun checkTimeout(nowMillis: Long): CompletedDrive? {
         if (phase == DetectionPhase.IDLE) return null
         val last = lastSample ?: driveStartSample ?: return null
-        val stoppedSince = stopStartedAtMillis ?: last.timestampMillis
-        val lostWhileMoving = stopStartedAtMillis == null && last.speedMetersPerSecond >= startSpeedMps
-        val limit = if (lostWhileMoving) maxOf(stopTimeoutMillis, MIN_GPS_LOSS_MILLIS) else stopTimeoutMillis
-        if (nowMillis - stoppedSince < limit) return null
-        if (stopStartedAtMillis == null) stopStartedAtMillis = last.timestampMillis
+        val stoppedSince = stopStartedAtMillis ?: weakSinceMillis ?: last.timestampMillis
+        if (nowMillis - stoppedSince < endAfterMillis(last)) return null
+        if (stopStartedAtMillis == null) stopStartedAtMillis = stoppedSince
         return endDrive(last.copy(timestampMillis = nowMillis))
     }
 
@@ -294,6 +322,8 @@ class DriveDetectionEngine(
     private fun clearStopFixes() {
         stopAnchor = null
         recentStopFixes.clear()
+        stopConfirmed = false
+        weakSinceMillis = null
     }
 
     private fun rememberIdleSample(sample: GpsSample) {
@@ -392,7 +422,7 @@ class DriveDetectionEngine(
 
     private fun tryComplete(sample: GpsSample): CompletedDrive? {
         val stopAt = stopStartedAtMillis ?: return null
-        if (sample.timestampMillis - stopAt < stopTimeoutMillis) return null
+        if (sample.timestampMillis - stopAt < endAfterMillis(sample)) return null
         return endDrive(sample)
     }
 
@@ -406,13 +436,19 @@ class DriveDetectionEngine(
         // The drive ended when the car stopped, not when the stop timeout noticed it.
         val endTime = (stopStartedAtMillis ?: endSample.timestampMillis)
             .coerceAtLeast(start.timestampMillis)
+        // A weak last fix can be a mile off, so end at the last place the route really reached.
+        val endPlace = if (endSample.accuracyMeters > maxGoodAccuracyMeters) {
+            filter.lastAccepted() ?: endSample
+        } else {
+            endSample
+        }
         val drive = CompletedDrive(
             startTimeMillis = start.timestampMillis,
             endTimeMillis = endTime,
             startLatitude = start.latitude,
             startLongitude = start.longitude,
-            endLatitude = endSample.latitude,
-            endLongitude = endSample.longitude,
+            endLatitude = endPlace.latitude,
+            endLongitude = endPlace.longitude,
             distanceMiles = miles,
             path = path.toList(),
         )
@@ -430,6 +466,15 @@ class DriveDetectionEngine(
 
         /** Shortest GPS silence that ends a drive when the last fix was at driving speed. */
         const val MIN_GPS_LOSS_MILLIS = 5 * 60_000L
+
+        /** Fixes rougher than this don't show whether the car stopped. */
+        const val WEAK_ACCURACY_METERS = 100f
+
+        /** Nothing but weak fixes for this long ends the drive, back when they started. */
+        const val MAX_WEAK_GPS_MILLIS = 15 * 60_000L
+
+        /** Decent fixes that stay put this long confirm a stop even without a reported speed. */
+        const val STOP_CONFIRM_MILLIS = 45_000L
 
         /** Clear move (beyond GPS error) from the stop that shows an "in vehicle" phone is still driving. */
         const val MIN_VEHICLE_MOVE_METERS = 50.0
