@@ -223,7 +223,7 @@ class DriveDetectionEngineTest {
             repeat(seconds / 5) {
                 t += 5_000
                 lat += mps * 5 / 111_195.0
-                engine.onSample(GpsSample(t, lat, -75.0, reportedSpeed, accuracy, inVehicle))?.let(completed::add)
+                engine.onSample(GpsSample(t, lat, -75.0, reportedSpeed, accuracy, inVehicle, hasSpeed = reportedSpeed > 0f || mps == 0.0))?.let(completed::add)
             }
         }
 
@@ -332,5 +332,57 @@ class DriveDetectionEngineTest {
         val walk = Ride(DriveDetectionEngine(), inVehicle = null)
         walk.go(900, 1.5, reportedSpeed = 0f)
         assertEquals(DetectionPhase.IDLE, walk.engine.phase)
+    }
+
+    @Test
+    fun weakFixesMidDriveAreNotAStop() {
+        // Dec 25, 4:09-4:20 PM: 22 mph at 26 m, then only fixes off by 500 to 1400 m.
+        val ride = Ride(DriveDetectionEngine(stopTimeoutMillis = 300_000L), inVehicle = null)
+        ride.go(120, 10.0, accuracy = 26f)
+        ride.go(10, 10.0, reportedSpeed = 0f, accuracy = 87f)
+        ride.go(600, 10.0, reportedSpeed = 0f, accuracy = 1100f)
+        assertEquals(0, ride.completed.size)
+        ride.go(60, 10.0, accuracy = 26f)
+        assertEquals(0, ride.completed.size)
+        assertEquals(DetectionPhase.DRIVING, ride.engine.phase)
+        // The stretch without usable GPS still counts, as a straight line.
+        assertEquals(790 * 10 / 1609.34, ride.engine.activeDistanceMiles(), 0.1)
+    }
+
+    @Test
+    fun onlyWeakFixesEventuallyEndTheDriveWhereTheRouteStopped() {
+        val ride = Ride(DriveDetectionEngine(stopTimeoutMillis = 300_000L), inVehicle = null)
+        ride.go(120, 10.0)
+        val lastGoodLat = ride.lat
+        val weakFrom = ride.t + 5_000
+        ride.go(1_000, 0.5, reportedSpeed = 0f, accuracy = 1100f)
+        val done = ride.completed.single()
+        assertEquals(weakFrom, done.endTimeMillis)
+        assertEquals(lastGoodLat, done.endLatitude, 1e-9)
+    }
+
+    @Test
+    fun realStopFollowedByWeakFixesStillEndsOnTime() {
+        val ride = Ride(DriveDetectionEngine(stopTimeoutMillis = 300_000L), inVehicle = null)
+        ride.go(120, 10.0)
+        ride.go(10, 0.0) // 0 mph on a good fix, then indoors
+        repeat(62) {
+            ride.t += 5_000
+            ride.engine.onSample(GpsSample(ride.t, ride.lat, -75.0, 0f, 400f, null, hasSpeed = false))
+                ?.let(ride.completed::add)
+        }
+        assertEquals(1, ride.completed.size)
+    }
+
+    @Test
+    fun parkedOnWifiFixesWithoutASpeedStillEndsOnTime() {
+        val ride = Ride(DriveDetectionEngine(stopTimeoutMillis = 300_000L), inVehicle = null)
+        ride.go(120, 10.0)
+        repeat(62) {
+            ride.t += 5_000
+            ride.engine.onSample(GpsSample(ride.t, ride.lat, -75.0, 0f, 60f, null, hasSpeed = false))
+                ?.let(ride.completed::add)
+        }
+        assertEquals(1, ride.completed.size)
     }
 }

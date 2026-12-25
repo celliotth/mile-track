@@ -7,4 +7,6 @@ data class GpsSample(
     val speedMetersPerSecond: Float,
     val accuracyMeters: Float,
     val inVehicle: Boolean? = null,
+    /** False when the fix carried no speed at all; [speedMetersPerSecond] is then 0 but means unknown. */
+    val hasSpeed: Boolean = true,
 )

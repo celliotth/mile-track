@@ -13,11 +13,14 @@ import android.hardware.Sensor
 import android.hardware.SensorManager
 import android.hardware.TriggerEvent
 import android.hardware.TriggerEventListener
+import android.location.GnssStatus
 import android.location.Location
+import android.location.LocationManager
 import android.os.Build
 import android.os.Handler
 import android.os.IBinder
 import android.os.Looper
+import android.os.PowerManager
 import androidx.core.app.ActivityCompat
 import androidx.core.app.ServiceCompat
 import androidx.core.content.ContextCompat
@@ -125,12 +128,50 @@ class DriveTrackingService : Service() {
             "no fixes"
         } else {
             "$probeFixes fixes, $probeFixesWithSpeed with speed, best ±${probeBestAccuracy.toInt()} m"
-        }
+        } + "; ${gpsConditions()}"
         if (detectionEngine.phase == DetectionPhase.IDLE) {
             scope.launch { detectionLog.append("GPS probe ended, no drive: $summary") }
         }
         refreshLocationUpdates()
         armSignificantMotion()
+    }
+
+    // Satellite reception, only for the detection log: tells a weak signal from GPS being off.
+    private var satellitesSeen = 0
+    private var satellitesUsed = 0
+    @Volatile
+    private var satelliteStatusMillis = 0L
+    private var watchingSatellites = false
+    private val satelliteCallback = object : GnssStatus.Callback() {
+        override fun onSatelliteStatusChanged(status: GnssStatus) {
+            satellitesSeen = status.satelliteCount
+            satellitesUsed = (0 until status.satelliteCount).count { status.usedInFix(it) }
+            satelliteStatusMillis = System.currentTimeMillis()
+        }
+    }
+
+    private fun watchSatellites() {
+        if (watchingSatellites) return
+        if (ActivityCompat.checkSelfPermission(this, Manifest.permission.ACCESS_FINE_LOCATION)
+            != PackageManager.PERMISSION_GRANTED
+        ) {
+            return
+        }
+        // Passive: this never turns GPS on by itself.
+        watchingSatellites = runCatching {
+            getSystemService(LocationManager::class.java)?.registerGnssStatusCallback(satelliteCallback, mainHandler) == true
+        }.getOrDefault(false)
+    }
+
+    /** e.g. "satellites 4 of 21, Battery Saver on, battery optimized". */
+    private fun gpsConditions(): String {
+        val power = getSystemService(PowerManager::class.java)
+        val fresh = System.currentTimeMillis() - satelliteStatusMillis < SATELLITE_STATUS_FRESH_MILLIS
+        return listOfNotNull(
+            if (fresh) "satellites $satellitesUsed of $satellitesSeen" else "satellite GPS not running",
+            "Battery Saver on".takeIf { power?.isPowerSaveMode == true },
+            "battery optimized".takeIf { power?.isIgnoringBatteryOptimizations(packageName) == false },
+        ).joinToString(", ")
     }
 
     private fun handleLocation(location: Location) {
@@ -144,6 +185,7 @@ class DriveTrackingService : Service() {
             speedMetersPerSecond = location.speed.coerceAtLeast(0f),
             accuracyMeters = location.accuracy,
             inVehicle = vehicleHintOrNull(),
+            hasSpeed = location.hasSpeed(),
         )
         lastKnownSample = sample
         probeFixes++
@@ -153,9 +195,10 @@ class DriveTrackingService : Service() {
         val completed = detectionEngine.onSample(sample)
         if (previousPhase != detectionEngine.phase) {
             val newPhase = detectionEngine.phase.name
+            val conditions = gpsConditions()
             scope.launch {
                 val speed = if (location.hasSpeed()) "%.0f mph".format(location.speed * 2.23694f) else "no speed"
-                detectionLog.append("GPS phase ${previousPhase.name} → $newPhase ($speed, ±${location.accuracy.toInt()} m)")
+                detectionLog.append("GPS phase ${previousPhase.name} → $newPhase ($speed, ±${location.accuracy.toInt()} m; $conditions)")
             }
             onPhaseChanged()
         }
@@ -276,6 +319,10 @@ class DriveTrackingService : Service() {
             motionArmed = false
         }
         locationFeed.stop()
+        if (watchingSatellites) {
+            runCatching { getSystemService(LocationManager::class.java)?.unregisterGnssStatusCallback(satelliteCallback) }
+            watchingSatellites = false
+        }
         updatesActive = false
         serviceRunning.set(false)
         super.onDestroy()
@@ -366,6 +413,7 @@ class DriveTrackingService : Service() {
             vehicleHintKnown.get() && vehicleInVehicle.get() ||
             detectionEngine.phase != DetectionPhase.IDLE ||
             System.currentTimeMillis() < probeUntilMillis
+        watchSatellites()
         if (updatesActive && !restart && drivingLikely == fastUpdates) return
         if (updatesActive) locationFeed.stop()
         fastUpdates = drivingLikely
@@ -525,6 +573,7 @@ class DriveTrackingService : Service() {
     companion object {
         private const val EXTRA_IN_VEHICLE = "in_vehicle"
         private const val MOTION_PROBE_MILLIS = 3 * 60_000L
+        private const val SATELLITE_STATUS_FRESH_MILLIS = 30_000L
         private const val TICK_MILLIS = 60_000L
         private const val FIRST_TICK_MILLIS = 5_000L
         private const val SNAPSHOT_INTERVAL_MILLIS = 15_000L
