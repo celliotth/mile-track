@@ -11,7 +11,7 @@ import org.junit.Test
 
 /**
  * Whole rides through the same path as on the phone (source choice, then detection, then distance),
- * with satellite fixes every 2 s and combined Wi-Fi/cell fixes every 10 s, both with realistic error.
+ * with satellite fixes every 5 s and combined Wi-Fi/cell fixes every 10 s, both with realistic error.
  */
 class PhoneReplayTest {
     private enum class Wifi { NORMAL, TRAVELS_WITH_CAR, ROUGH }
@@ -42,7 +42,7 @@ class PhoneReplayTest {
                 // GPS error wanders slowly rather than jumping around.
                 driftNorth = driftNorth * 0.98 + random.nextGaussian() * gpsError * 0.14
                 driftEast = driftEast * 0.98 + random.nextGaussian() * gpsError * 0.14
-                if (gps && second % 2 == 0) {
+                if (gps && second % 5 == 0) {
                     val speed = abs(mps + random.nextGaussian() * 0.25)
                     deliver(north + driftNorth, east + driftEast, speed.toFloat(), (gpsError * 1.5).toFloat(), true, true)
                 }
@@ -217,5 +217,39 @@ class PhoneReplayTest {
         phone.go(60, 0.0, shaking = true)
         phone.go(300, 0.0, gps = false, shaking = true)
         assertEquals("seed $seed", 1, phone.drives.size)
+    }
+
+    @Test
+    fun aFlightIsNotRecordedAndTheDriveToTheAirportStays() = eachSeed { seed ->
+        val phone = Phone(seed)
+        phone.go(1_200, 25.0)
+        phone.go(3_600, 0.0)
+        phone.assertOneDrive("to the airport, seed $seed")
+        phone.go(600, 7.0) // taxi
+        phone.go(10, 30.0) // take-off run and climb
+        phone.go(10, 55.0)
+        phone.go(120, 80.0)
+        phone.go(3_600, 230.0)
+        phone.go(300, 75.0)
+        phone.go(20, 40.0)
+        phone.go(600, 7.0) // taxi
+        phone.go(1_800, 0.0)
+        assertTrue("seed $seed: ${phone.drives}", phone.drives.drop(1).all { it.distanceMiles < 3.0 })
+        assertTrue("seed $seed", phone.drives.size <= 2)
+        val before = phone.drives.size
+        phone.go(900, 25.0)
+        phone.go(400, 0.0)
+        assertEquals("seed $seed", before + 1, phone.drives.size)
+        assertEquals("seed $seed", 900 * 25.0 / 1609.344, phone.drives.last().distanceMiles, 0.5)
+    }
+
+    @Test
+    fun aVeryFastCarIsStillOneDrive() = eachSeed { seed ->
+        val phone = Phone(seed)
+        phone.go(600, 25.0)
+        phone.go(120, 50.0)
+        phone.go(600, 25.0)
+        phone.go(400, 0.0)
+        phone.assertOneDrive("fast car, seed $seed")
     }
 }

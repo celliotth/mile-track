@@ -26,7 +26,7 @@ class LocationFeedTest {
         val feed = LocationFeed(context) { _, _ -> }
         feed.startDriving()
         val request = manager.getLocationRequests(LocationManager.GPS_PROVIDER).single()
-        assertTrue("every ${request.intervalMillis} ms", request.intervalMillis <= 2_000)
+        assertTrue("every ${request.intervalMillis} ms", request.intervalMillis <= 5_000)
         assertEquals(0f, request.minUpdateDistanceMeters)
         feed.askSatellitesAgain()
         assertEquals(1, manager.getLocationRequests(LocationManager.GPS_PROVIDER).size)
