@@ -1,0 +1,4 @@
+LocalMiles.xcodeproj/
+build/
+*.xcresult
+LocalMiles/Info.plist
