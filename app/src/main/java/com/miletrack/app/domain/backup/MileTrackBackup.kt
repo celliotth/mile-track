@@ -226,7 +226,9 @@ object BackupCodec {
 
     private fun jsonToSettings(o: JSONObject) = UserSettings(
         useMetric = o.optBoolean("useMetric", false),
-        stopTimeoutMinutes = o.optInt("stopTimeoutMinutes", 5),
+        stopTimeoutMinutes = com.miletrack.app.domain.model.StopTimeout.clean(
+            o.optDouble("stopTimeoutMinutes", com.miletrack.app.domain.model.StopTimeout.DEFAULT_MINUTES),
+        ),
         mileageRate = o.optDouble("mileageRate", 0.67),
         workHoursEnabled = o.optBoolean("workHoursEnabled", false),
         workHoursStart = java.time.LocalTime.parse(o.optString("workHoursStart", "09:00")),
