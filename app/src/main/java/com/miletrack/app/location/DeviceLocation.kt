@@ -107,6 +107,11 @@ class LocationFeed(
     private val onProblem: (String) -> Unit = {},
     private val onLocation: (location: Location, satellite: Boolean) -> Unit,
 ) {
+    private companion object {
+        /** Often enough for turns and short stops; the time between lets some GPS chips rest. */
+        const val DRIVING_INTERVAL_MILLIS = 5_000L
+    }
+
     private val usePlay = DeviceLocation.hasPlayServices(context)
     private val fused by lazy { LocationServices.getFusedLocationProviderClient(context) }
     private val lm by lazy { context.getSystemService(LocationManager::class.java) }
@@ -123,13 +128,13 @@ class LocationFeed(
     val sourceName: String get() = if (usePlay) "Google fused location" else "Android GPS (no Google Play services)"
 
     /**
-     * GPS every 2 seconds plus the backup source: for driving, or finding out whether we are.
+     * GPS every 5 seconds plus the backup source: for driving, or finding out whether we are.
      * This is the only time satellite GPS is on (except on phones without Google Play services).
      */
     fun startDriving() {
         stop()
         active = true
-        requestProvider(LocationManager.GPS_PROVIDER, 2_000L, 0f, gpsListener)
+        requestProvider(LocationManager.GPS_PROVIDER, DRIVING_INTERVAL_MILLIS, 0f, gpsListener)
         // No minimum distance: a parked car must look parked, not like lost GPS.
         requestBackup(Priority.PRIORITY_HIGH_ACCURACY, 10_000L, 0f)
     }
@@ -138,7 +143,7 @@ class LocationFeed(
     fun askSatellitesAgain() {
         if (!active) return
         lm?.let { runCatching { LocationManagerCompat.removeUpdates(it, gpsListener) } }
-        requestProvider(LocationManager.GPS_PROVIDER, 2_000L, 0f, gpsListener)
+        requestProvider(LocationManager.GPS_PROVIDER, DRIVING_INTERVAL_MILLIS, 0f, gpsListener)
     }
 
     /**

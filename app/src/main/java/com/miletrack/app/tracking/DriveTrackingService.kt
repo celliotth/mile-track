@@ -771,7 +771,7 @@ class DriveTrackingService : Service() {
         private const val EXTRA_IN_VEHICLE = "in_vehicle"
         private const val MOTION_PROBE_MILLIS = 2 * 60_000L
         private const val ON_FOOT_CHECK_MILLIS = 45_000L
-        private const val ON_FOOT_MIN_FIXES = 8
+        private const val ON_FOOT_MIN_FIXES = 5
         private const val ON_FOOT_MAX_MPS = 2.5f
         private const val PROBE_REST_MILLIS = 60_000L
         private const val FEED_SILENT_MILLIS = 3 * 60_000L

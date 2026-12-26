@@ -19,7 +19,17 @@ class BootCompletedReceiver : BroadcastReceiver() {
                 val app = context.applicationContext as MileTrackApplication
                 val settings = app.settingsRepository.settings.first()
                 if (settings.trackingEnabled) {
+                    val reason = if (intent?.action == Intent.ACTION_BOOT_COMPLETED) "phone restart" else "app update"
+                    val log = DetectionLogRepository(context)
                     runCatching { DriveTrackingService.start(context) }
+                        .onSuccess { log.append("Starting tracking after $reason") }
+                        .onFailure {
+                            // Without this, drives would go missing until the app is opened.
+                            log.append("Tracking didn't start after $reason: ${it.javaClass.simpleName}")
+                            PermissionHealthAlert.showPermissionRegression(
+                                context, emptyList(), listOf("Open LocalMiles so it can record drives again"),
+                            )
+                        }
                 }
             } finally {
                 pending.finish()

@@ -90,6 +90,15 @@ class DriveDetectionEngine(
     /** When the phone last shook like in a moving car (see [RideShake]). */
     private var rideShakeAtMillis: Long? = null
 
+    /** Last fix, miles and route size before going faster than cars do, in case it's a take-off. */
+    private class RoadEnd(val sample: GpsSample, val meters: Double, val pathSize: Int)
+
+    private var roadEnd: RoadEnd? = null
+
+    /** When the current stretch at airplane speed began, and the last fix of a confirmed flight. */
+    private var flightSinceMillis: Long? = null
+    private var lastFlightMillis: Long? = null
+
     /** Good fixes from the last [PACE_WINDOW_MILLIS] of the current stop, oldest first. */
     private val recentStopFixes = ArrayDeque<GpsSample>()
     private var lastSample: GpsSample? = null
@@ -112,6 +121,7 @@ class DriveDetectionEngine(
         stopStartedAtMillis = null
         clearStopFixes()
         rideShakeAtMillis = null
+        roadEnd = null
         highSpeedStreak = 0
         lastSample = null
         path.clear()
@@ -134,10 +144,11 @@ class DriveDetectionEngine(
 
     fun onSample(sample: GpsSample): CompletedDrive? {
         updateHighSpeedStreak(sample)
+        if (updateFlight(sample) && phase != DetectionPhase.IDLE) return endBeforeTakeOff()
         if (phase != DetectionPhase.IDLE) lastSample = sample
         return when (phase) {
             DetectionPhase.IDLE -> {
-                if (shouldStartTrip(sample) || rollingAway(sample)) {
+                if (!flying(sample) && (shouldStartTrip(sample) || rollingAway(sample))) {
                     beginDrive(sample)
                 } else {
                     rememberIdleSample(sample)
@@ -189,6 +200,45 @@ class DriveDetectionEngine(
                 }
             }
         }
+    }
+
+    /**
+     * True once the phone has been too fast for any car for a while: it's on a plane. The speed has
+     * to come from GPS. An accelerometer only feels changes in speed, so cruising feels like rest.
+     */
+    private fun updateFlight(sample: GpsSample): Boolean {
+        if (!sample.hasSpeed || sample.accuracyMeters > WEAK_ACCURACY_METERS) return false
+        if (sample.speedMetersPerSecond < FASTEST_ROAD_MPS) {
+            roadEnd = null
+        } else if (roadEnd == null && phase != DetectionPhase.IDLE) {
+            roadEnd = lastSample?.let { RoadEnd(it, filter.totalMeters(), path.size) }
+        }
+        if (sample.speedMetersPerSecond < FLIGHT_MPS) {
+            flightSinceMillis = null
+            return false
+        }
+        val since = flightSinceMillis ?: sample.timestampMillis.also { flightSinceMillis = it }
+        if (sample.timestampMillis - since < MIN_FLIGHT_MILLIS) return false
+        lastFlightMillis = sample.timestampMillis
+        return true
+    }
+
+    /** In the air, or taxiing after landing. */
+    private fun flying(sample: GpsSample): Boolean =
+        sample.speedMetersPerSecond >= FLIGHT_MPS ||
+            lastFlightMillis?.let { sample.timestampMillis - it in 0..AFTER_FLIGHT_MILLIS } == true
+
+    /** Keeps the part of the drive before the take-off run, so no real driving is thrown away. */
+    private fun endBeforeTakeOff(): CompletedDrive? {
+        val end = roadEnd
+        if (end == null) {
+            reset()
+            return null
+        }
+        filter.restore(end.meters, end.sample)
+        while (path.size > end.pathSize) path.removeAt(path.size - 1)
+        stopStartedAtMillis = null
+        return endDrive(end.sample)
     }
 
     /** Too rough to tell driving from parked, and no speed that shows movement. */
@@ -353,7 +403,7 @@ class DriveDetectionEngine(
         return rollingFixes.any { first ->
             val seconds = (sample.timestampMillis - first.timestampMillis) / 1000.0
             val away = clearMoveMeters(first, sample)
-            seconds > 0 && seconds <= ROLLING_WINDOW_MILLIS / 1000 &&
+            seconds > 0 && seconds <= ROLLING_WINDOW_MILLIS / 1000 && away / seconds < FLIGHT_MPS &&
                 away >= MIN_ROLLING_METERS && away / seconds >= startSpeedMps &&
                 rollingFixes.any { middle ->
                     middle.timestampMillis > first.timestampMillis &&
@@ -548,6 +598,16 @@ class DriveDetectionEngine(
 
         /** Longest that shaking alone keeps a drive open after it seemed to stop. */
         const val MAX_SHAKE_HOLD_MILLIS = 30 * 60_000L
+
+        /** ~100 mph: faster may be the start of a take-off run. */
+        const val FASTEST_ROAD_MPS = 45f
+
+        /** ~150 mph, held for a while: only a plane (or a very fast train) does this. */
+        const val FLIGHT_MPS = 67f
+        const val MIN_FLIGHT_MILLIS = 20_000L
+
+        /** Taxiing after landing isn't a drive. */
+        const val AFTER_FLIGHT_MILLIS = 15 * 60_000L
 
         /** Decent fixes that stay put this long confirm a stop even without a reported speed. */
         const val STOP_CONFIRM_MILLIS = 45_000L
