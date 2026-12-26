@@ -28,6 +28,7 @@ final class Tracker: NSObject, ObservableObject, CLLocationManagerDelegate {
     private var probeUntil: Date?
     private var inVehicle: Bool?
     private var gpsOn = false
+    private var gpsOffAt = Date.distantPast
     private var watching = false
     private var restored = false
     private var lastPersist = Date.distantPast
@@ -107,6 +108,7 @@ final class Tracker: NSObject, ObservableObject, CLLocationManagerDelegate {
     }
 
     private func stopGps() {
+        if gpsOn { gpsOffAt = Date() }
         gpsOn = false
         probeUntil = nil
         ticker?.invalidate()
@@ -161,7 +163,8 @@ final class Tracker: NSObject, ObservableObject, CLLocationManagerDelegate {
             if engine.phase == .idle, location.timestamp.timeIntervalSinceNow < -60 { continue }
             use(location)
         }
-        if !gpsOn, engine.phase == .idle { startProbe("the phone moved") }
+        // Fixes still on their way when GPS was just turned off aren't news.
+        if !gpsOn, engine.phase == .idle, Date().timeIntervalSince(gpsOffAt) > 15 { startProbe("the phone moved") }
         endProbeIfDue(Date())
     }
 
