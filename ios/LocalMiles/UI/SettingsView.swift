@@ -103,10 +103,13 @@ struct SettingsView: View {
                 }), in: StopTimeout.minMinutes...StopTimeout.maxMinutes, step: 0.5)
                 .accessibilityLabel("Minutes stopped before a trip ends")
             }
-            Picker("Ignore stops shorter than", selection: store.binding(\.joinStopsMinutes)) {
-                Text("Off").tag(0)
-                ForEach([5, 10, 15, 20, 30], id: \.self) { Text("\($0) min").tag($0) }
-                if ![0, 5, 10, 15, 20, 30].contains(s.joinStopsMinutes) { Text("\(s.joinStopsMinutes) min").tag(s.joinStopsMinutes) }
+            LabeledContent("Ignore stops shorter than") {
+                Picker("Ignore stops shorter than", selection: store.binding(\.joinStopsMinutes)) {
+                    Text("Off").tag(0)
+                    ForEach([5, 10, 15, 20, 30], id: \.self) { Text("\($0) min").tag($0) }
+                    if ![0, 5, 10, 15, 20, 30].contains(s.joinStopsMinutes) { Text("\(s.joinStopsMinutes) min").tag(s.joinStopsMinutes) }
+                }
+                .labelsHidden()
             }
             toggle("Keep road trips together", "Gas, food and snack stops up to 45 minutes", store.binding(\.joinRoadTrips))
         }

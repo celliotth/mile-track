@@ -67,7 +67,7 @@ struct SummaryView: View {
             }
             let trips = data.totals.driveCount
             Text("\(trips) \(trips == 1 ? "trip" : "trips")  ·  \(Formats.money(data.totals.businessDeduction)) business deduction"
-                + (data.totals.volunteerDeduction > 0 ? "  ·  \(Formats.money(data.totals.volunteerDeduction)) charitable" : ""))
+                + (data.totals.volunteerDeduction > 0 ? "\n\(Formats.money(data.totals.volunteerDeduction)) charitable deduction" : ""))
                 .font(.subheadline)
         }
         .foregroundStyle(accent.onContainer)
@@ -83,7 +83,7 @@ struct SummaryView: View {
                 ForEach(data.bars) { bar in
                     ForEach(DriveCategory.displayOrder) { c in
                         if let miles = bar.miles[c], miles > 0 {
-                            BarMark(x: .value("When", bar.id), y: .value("Distance", units.value(miles)), width: .ratio(0.7)).foregroundStyle(c.color)
+                            BarMark(x: .value("When", bar.id), y: .value("Distance", units.value(miles)), width: .fixed(min(28, 210 / CGFloat(data.bars.count)))).foregroundStyle(c.color)
                         }
                     }
                 }
