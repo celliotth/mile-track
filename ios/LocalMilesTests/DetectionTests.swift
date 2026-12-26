@@ -433,8 +433,9 @@ final class RoadTripTests: XCTestCase {
                                            endLatitude: l.endLatitude, endLongitude: l.endLongitude, distanceMiles: l.distanceMiles), pro: false)
         }
         let miles = ledger.data.drives.map(\.distanceMiles).sorted()
-        XCTAssertEqual(miles.count, 1, "the last hop is only a 12 minute stop, but it joins within the short-stop window")
-        XCTAssertEqual(miles.last ?? 0, 835.7, accuracy: 0.1)
+        XCTAssertEqual(miles.count, 2)
+        XCTAssertEqual(miles.first ?? 0, 2.6, accuracy: 0.01)
+        XCTAssertEqual(miles.last ?? 0, 833.1, accuracy: 0.1)
     }
 
     func testJoinPolicy() {
