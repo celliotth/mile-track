@@ -5,6 +5,9 @@ name: UI screenshots
 on:
   push:
     branches-ignore: [main]
+    paths-ignore:
+      - "ios/**"
+      - ".github/workflows/ios*.yml"
   workflow_dispatch:
 
 permissions:

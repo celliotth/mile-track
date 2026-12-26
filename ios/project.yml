@@ -1,0 +1,64 @@
+# XcodeGen spec. CI runs `xcodegen generate` to make LocalMiles.xcodeproj, so there's no
+# hand-edited Xcode project file to keep in sync.
+name: LocalMiles
+options:
+  bundleIdPrefix: me.crcdigital
+  deploymentTarget:
+    iOS: "17.0"
+  createIntermediateGroups: true
+settings:
+  base:
+    SWIFT_VERSION: "5.0"
+    MARKETING_VERSION: "1.0.0"
+    CURRENT_PROJECT_VERSION: "1"
+targets:
+  LocalMiles:
+    type: application
+    platform: iOS
+    sources:
+      - path: LocalMiles
+    settings:
+      base:
+        PRODUCT_NAME: LocalMiles
+        PRODUCT_BUNDLE_IDENTIFIER: me.crcdigital.localmiles
+        TARGETED_DEVICE_FAMILY: "1"
+        ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
+        CODE_SIGN_STYLE: Automatic
+    info:
+      path: LocalMiles/Info.plist
+      properties:
+        CFBundleDisplayName: LocalMiles
+        CFBundleShortVersionString: $(MARKETING_VERSION)
+        CFBundleVersion: $(CURRENT_PROJECT_VERSION)
+        LSApplicationCategoryType: public.app-category.business
+        ITSAppUsesNonExemptEncryption: false
+        UILaunchScreen: {}
+        UISupportedInterfaceOrientations:
+          - UIInterfaceOrientationPortrait
+        UIBackgroundModes:
+          - location
+        NSLocationWhenInUseUsageDescription: LocalMiles uses your location to notice when you drive, measure the miles, and note where each trip starts and ends.
+        NSLocationAlwaysAndWhenInUseUsageDescription: LocalMiles uses your location in the background, even when the app is closed, to notice when you start driving, measure the miles, and note where each trip starts and ends.
+        NSMotionUsageDescription: LocalMiles uses motion activity to tell driving from walking, so trips start and stop at the right time.
+  LocalMilesTests:
+    type: bundle.unit-test
+    platform: iOS
+    sources:
+      - path: LocalMilesTests
+    dependencies:
+      - target: LocalMiles
+    settings:
+      base:
+        GENERATE_INFOPLIST_FILE: YES
+        PRODUCT_BUNDLE_IDENTIFIER: me.crcdigital.localmiles.tests
+schemes:
+  LocalMiles:
+    build:
+      targets:
+        LocalMiles: all
+        LocalMilesTests: [test]
+    test:
+      targets:
+        - LocalMilesTests
+    archive:
+      config: Release

@@ -1,0 +1,75 @@
+name: iOS
+
+# Builds the iPhone app (ios/) on a GitHub Mac, runs its tests in the iOS simulator, and saves
+# screenshots of the demo build. Runs only when files under ios/ change.
+on:
+  push:
+    paths: ["ios/**", ".github/workflows/ios.yml"]
+  workflow_dispatch:
+
+concurrency:
+  group: ios-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  simulator:
+    runs-on: macos-15
+    timeout-minutes: 45
+    defaults:
+      run:
+        working-directory: ios
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Pick Xcode and a simulator
+        run: |
+          # The newest released Xcode on the runner (the App Store wants apps built with the current SDK).
+          xcode=$(ls -d /Applications/Xcode_*.app | grep -vi beta | sort -V | tail -1)
+          sudo xcode-select -s "$xcode"
+          xcodebuild -version
+          echo "SIM=$(scripts/pick-simulator.sh)" >> "$GITHUB_ENV"
+
+      - name: Generate the Xcode project
+        run: |
+          brew install xcodegen
+          xcodegen generate
+
+      - name: Build and run tests
+        run: |
+          mkdir -p build
+          ok=1
+          xcodebuild test \
+            -project LocalMiles.xcodeproj -scheme LocalMiles \
+            -destination "id=$SIM" \
+            -derivedDataPath build \
+            -resultBundlePath build/Tests.xcresult \
+            -skipPackagePluginValidation \
+            > build/xcodebuild.log 2>&1 || ok=0
+          grep -E "error:|Test Case .* (passed|failed)|Executed|\*\* (TEST|BUILD)" build/xcodebuild.log | tail -150 || true
+          if [ "$ok" != 1 ]; then echo "---- last lines ----"; tail -60 build/xcodebuild.log; exit 1; fi
+
+      - name: Screenshots of the demo build
+        run: scripts/screenshots.sh "$SIM" build/Build/Products/Debug-iphonesimulator/LocalMiles.app build/screenshots
+
+      # Small copies in the log too, so a review that can't download artifacts can still see them.
+      - name: Screenshot previews in the log
+        run: |
+          for f in build/screenshots/*.png; do
+            sips -s format jpeg -s formatOptions 55 -Z 900 "$f" --out "$RUNNER_TEMP/p.jpg" >/dev/null
+            echo "PREVIEW $(basename "$f" .png) $(base64 -i "$RUNNER_TEMP/p.jpg" | tr -d '\n')"
+          done
+
+      - name: Zip the simulator app
+        if: success()
+        run: cd build/Build/Products/Debug-iphonesimulator && zip -qry "$GITHUB_WORKSPACE/LocalMiles-simulator.zip" LocalMiles.app
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: localmiles-ios-${{ github.run_number }}
+          path: |
+            ios/build/screenshots
+            ios/build/xcodebuild.log
+            LocalMiles-simulator.zip
+          if-no-files-found: ignore
+          retention-days: 14
