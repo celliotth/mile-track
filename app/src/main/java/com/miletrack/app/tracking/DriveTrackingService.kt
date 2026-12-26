@@ -10,6 +10,8 @@ import android.content.IntentFilter
 import android.content.pm.PackageManager
 import android.content.pm.ServiceInfo
 import android.hardware.Sensor
+import android.hardware.SensorEvent
+import android.hardware.SensorEventListener
 import android.hardware.SensorManager
 import android.hardware.TriggerEvent
 import android.hardware.TriggerEventListener
@@ -37,6 +39,7 @@ import com.miletrack.app.domain.detection.DistanceCalculator
 import com.miletrack.app.domain.detection.DriveDetectionEngine
 import com.miletrack.app.domain.detection.FixSelector
 import com.miletrack.app.domain.detection.GpsSample
+import com.miletrack.app.domain.detection.RideShake
 import com.miletrack.app.domain.detection.SatelliteWatch
 import com.miletrack.app.domain.model.DriveCategory
 import java.util.concurrent.atomic.AtomicBoolean
@@ -105,6 +108,7 @@ class DriveTrackingService : Service() {
     private val tick = object : Runnable {
         override fun run() {
             checkSatellites()
+            updateShakeSensor()
             if (detectionEngine.phase != DetectionPhase.IDLE) {
                 val completed = detectionEngine.checkTimeout(System.currentTimeMillis())
                 if (completed != null) {
@@ -140,6 +144,46 @@ class DriveTrackingService : Service() {
             motionArmed = false // one-shot: Android disarms it after each trigger
             onSignificantMotion()
         }
+    }
+
+    // Shaking like in a moving car, felt only during a drive while satellite GPS is missing.
+    private val rideShake = RideShake()
+    private var feelingShake = false
+    private var lastSatelliteFixMillis = 0L // elapsedRealtime
+    private val shakeListener = object : SensorEventListener {
+        override fun onSensorChanged(event: SensorEvent) {
+            if (!feelingShake) return
+            val atMillis = event.timestamp / 1_000_000
+            val ridingAt = rideShake.add(atMillis, event.values[0], event.values[1], event.values[2]) ?: return
+            // Readings arrive in batches, so use when they were taken.
+            val age = (SystemClock.elapsedRealtime() - ridingAt).coerceAtLeast(0L)
+            detectionEngine.onRideShake(System.currentTimeMillis() - age)
+        }
+
+        override fun onAccuracyChanged(sensor: Sensor?, accuracy: Int) = Unit
+    }
+
+    private fun updateShakeSensor() {
+        val needed = detectionEngine.phase != DetectionPhase.IDLE &&
+            SystemClock.elapsedRealtime() - lastSatelliteFixMillis > NO_SATELLITE_MILLIS
+        if (needed == feelingShake) return
+        if (!needed) {
+            stopFeelingShake()
+            return
+        }
+        // The wake-up kind, where there is one, keeps its readings while the phone sleeps.
+        val sensor = sensorManager?.getDefaultSensor(Sensor.TYPE_ACCELEROMETER, true)
+            ?: sensorManager?.getDefaultSensor(Sensor.TYPE_ACCELEROMETER) ?: return
+        rideShake.reset()
+        feelingShake = sensorManager?.registerListener(
+            shakeListener, sensor, SHAKE_SAMPLE_MICROS, SHAKE_BATCH_MICROS, mainHandler,
+        ) == true
+    }
+
+    private fun stopFeelingShake() {
+        if (!feelingShake) return
+        feelingShake = false
+        sensorManager?.unregisterListener(shakeListener)
     }
 
     private val probeEnded = Runnable {
@@ -284,6 +328,7 @@ class DriveTrackingService : Service() {
         lastFixMillis = now
         if (!satellite) checkSatellites() // timers pause while the phone sleeps
         if (satellite) {
+            lastSatelliteFixMillis = SystemClock.elapsedRealtime()
             onSatelliteSign()
             probeSatelliteFixes++
             probeTopSpeed = maxOf(probeTopSpeed, sample.speedMetersPerSecond)
@@ -293,12 +338,14 @@ class DriveTrackingService : Service() {
         probeBestAccuracy = minOf(probeBestAccuracy, location.accuracy)
         val previousPhase = detectionEngine.phase
         val completed = detectionEngine.onSample(sample)
+        val shake = rideShake.level.takeIf { feelingShake }
+        updateShakeSensor()
         if (previousPhase != detectionEngine.phase) {
             val newPhase = detectionEngine.phase.name
             val conditions = gpsConditions()
             scope.launch {
                 val speed = if (location.hasSpeed()) "%.0f mph".format(location.speed * 2.23694f) else "no speed"
-                detectionLog.append("GPS phase ${previousPhase.name} → $newPhase ($speed, ±${location.accuracy.toInt()} m, ${if (satellite) "GPS" else "Wi-Fi/cell"}; $conditions)")
+                detectionLog.append("GPS phase ${previousPhase.name} → $newPhase ($speed, ±${location.accuracy.toInt()} m, ${if (satellite) "GPS" else "Wi-Fi/cell"}; $conditions${shake?.let { ", shaking %.2f".format(it) }.orEmpty()})")
             }
             onPhaseChanged()
         }
@@ -432,6 +479,7 @@ class DriveTrackingService : Service() {
             significantMotionSensor?.let { sensorManager?.cancelTriggerSensor(motionListener, it) }
             motionArmed = false
         }
+        stopFeelingShake()
         locationFeed.stop()
         if (watchingSatellites) {
             runCatching { getSystemService(LocationManager::class.java)?.unregisterGnssStatusCallback(satelliteCallback) }
@@ -638,6 +686,7 @@ class DriveTrackingService : Service() {
             mainHandler.removeCallbacks(probeEnded)
             armSignificantMotion()
         }
+        updateShakeSensor()
         refreshLocationUpdates()
         promoteForeground()
     }
@@ -727,6 +776,9 @@ class DriveTrackingService : Service() {
         private const val PROBE_REST_MILLIS = 60_000L
         private const val FEED_SILENT_MILLIS = 3 * 60_000L
         private const val SATELLITE_STATUS_FRESH_MILLIS = 30_000L
+        private const val NO_SATELLITE_MILLIS = 30_000L
+        private const val SHAKE_SAMPLE_MICROS = 100_000 // 10 a second
+        private const val SHAKE_BATCH_MICROS = 10_000_000
         private const val UNKNOWN_ACCURACY_METERS = 150f
         private const val CLOCK_JUMP_MILLIS = 60_000L
         private const val VEHICLE_HINT_MILLIS = 3 * 60 * 60_000L

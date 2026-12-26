@@ -84,6 +84,12 @@ class DriveDetectionEngine(
     /** True once decent fixes, not just a weak one, show the car really stopped. */
     private var stopConfirmed = false
 
+    /** Satellite GPS itself saw the current stop, so shaking can't argue with it. */
+    private var stoppedOnSatellite = false
+
+    /** When the phone last shook like in a moving car (see [RideShake]). */
+    private var rideShakeAtMillis: Long? = null
+
     /** Good fixes from the last [PACE_WINDOW_MILLIS] of the current stop, oldest first. */
     private val recentStopFixes = ArrayDeque<GpsSample>()
     private var lastSample: GpsSample? = null
@@ -105,6 +111,7 @@ class DriveDetectionEngine(
         lastMovingSample = null
         stopStartedAtMillis = null
         clearStopFixes()
+        rideShakeAtMillis = null
         highSpeedStreak = 0
         lastSample = null
         path.clear()
@@ -119,6 +126,11 @@ class DriveDetectionEngine(
 
     /** Snapshot of the path recorded so far for the active drive. */
     fun activePath(): List<RoutePoint> = path.toList()
+
+    /** The accelerometer says the phone is riding along. Only ever keeps a drive open, for a while. */
+    fun onRideShake(timeMillis: Long) {
+        if (phase != DetectionPhase.IDLE) rideShakeAtMillis = timeMillis
+    }
 
     fun onSample(sample: GpsSample): CompletedDrive? {
         updateHighSpeedStreak(sample)
@@ -151,6 +163,7 @@ class DriveDetectionEngine(
                     stopStartedAtMillis = sample.timestampMillis
                     clearStopFixes()
                     stopConfirmed = sample.hasSpeed && sample.accuracyMeters <= maxGoodAccuracyMeters
+                    stoppedOnSatellite = sample.satellite
                     rememberStopFix(sample)
                     tryComplete(sample)
                 }
@@ -164,6 +177,7 @@ class DriveDetectionEngine(
                     lastMovingSample = sample
                     null
                 } else {
+                    if (sample.satellite) stoppedOnSatellite = true
                     rememberStopFix(sample)
                     val stopAt = stopStartedAtMillis
                     if (!isWeak(sample) && stopAt != null &&
@@ -187,6 +201,18 @@ class DriveDetectionEngine(
         stopStartedAtMillis == null && last.speedMetersPerSecond >= startSpeedMps ->
             maxOf(stopTimeoutMillis, MIN_GPS_LOSS_MILLIS)
         else -> stopTimeoutMillis
+    }
+
+    /**
+     * Without satellite GPS, a ride can look like a stop (Wi-Fi fixes that stand still or carry no
+     * speed). Shaking since then keeps the drive open, but not for long on its own: a phone in the
+     * hand in a parked car shakes too.
+     */
+    private fun shakingHoldsDrive(last: GpsSample, stoppedSince: Long, nowMillis: Long): Boolean {
+        val shookAt = rideShakeAtMillis ?: return false
+        if (stoppedOnSatellite || last.inVehicle == false) return false
+        return shookAt > stoppedSince && nowMillis - shookAt < stopTimeoutMillis &&
+            nowMillis - stoppedSince < MAX_SHAKE_HOLD_MILLIS
     }
 
     fun forceCompleteNow(sample: GpsSample): CompletedDrive? {
@@ -218,6 +244,7 @@ class DriveDetectionEngine(
         val last = lastSample ?: driveStartSample ?: return null
         val stoppedSince = stopStartedAtMillis ?: weakSinceMillis ?: last.timestampMillis
         if (nowMillis - stoppedSince < endAfterMillis(last)) return null
+        if (shakingHoldsDrive(last, stoppedSince, nowMillis)) return null
         if (stopStartedAtMillis == null) stopStartedAtMillis = stoppedSince
         return endDrive(last.copy(timestampMillis = nowMillis))
     }
@@ -244,7 +271,10 @@ class DriveDetectionEngine(
         lastMovingSample = snapshot.lastMoving
         lastSample = snapshot.lastSample
         stopStartedAtMillis = snapshot.stopStartedAtMillis
-        if (snapshot.phase == DetectionPhase.STOPPING) snapshot.lastSample?.let(::rememberStopFix)
+        if (snapshot.phase == DetectionPhase.STOPPING) {
+            snapshot.lastSample?.let(::rememberStopFix)
+            stoppedOnSatellite = snapshot.lastSample?.satellite == true
+        }
         filter.restore(snapshot.totalMeters, snapshot.lastAccepted)
         path.addAll(snapshot.path)
         satellitePathSize = path.size
@@ -346,6 +376,7 @@ class DriveDetectionEngine(
         stopAnchor = null
         recentStopFixes.clear()
         stopConfirmed = false
+        stoppedOnSatellite = false
         weakSinceMillis = null
         creeping = false
     }
@@ -458,6 +489,7 @@ class DriveDetectionEngine(
     private fun tryComplete(sample: GpsSample): CompletedDrive? {
         val stopAt = stopStartedAtMillis ?: return null
         if (sample.timestampMillis - stopAt < endAfterMillis(sample)) return null
+        if (shakingHoldsDrive(sample, stopAt, sample.timestampMillis)) return null
         return endDrive(sample)
     }
 
@@ -513,6 +545,9 @@ class DriveDetectionEngine(
 
         /** Nothing but weak fixes for this long ends the drive, back when they started. */
         const val MAX_WEAK_GPS_MILLIS = 15 * 60_000L
+
+        /** Longest that shaking alone keeps a drive open after it seemed to stop. */
+        const val MAX_SHAKE_HOLD_MILLIS = 30 * 60_000L
 
         /** Decent fixes that stay put this long confirm a stop even without a reported speed. */
         const val STOP_CONFIRM_MILLIS = 45_000L
