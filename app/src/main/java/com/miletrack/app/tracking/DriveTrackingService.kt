@@ -37,6 +37,7 @@ import com.miletrack.app.domain.detection.DistanceCalculator
 import com.miletrack.app.domain.detection.DriveDetectionEngine
 import com.miletrack.app.domain.detection.FixSelector
 import com.miletrack.app.domain.detection.GpsSample
+import com.miletrack.app.domain.detection.SatelliteWatch
 import com.miletrack.app.domain.model.DriveCategory
 import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicInteger
@@ -103,6 +104,7 @@ class DriveTrackingService : Service() {
     /** Once a minute: end drives whose car has been parked with no GPS fixes, and save progress. */
     private val tick = object : Runnable {
         override fun run() {
+            checkSatellites()
             if (detectionEngine.phase != DetectionPhase.IDLE) {
                 val completed = detectionEngine.checkTimeout(System.currentTimeMillis())
                 if (completed != null) {
@@ -174,12 +176,43 @@ class DriveTrackingService : Service() {
     @Volatile
     private var satelliteStatusMillis = 0L
     private var watchingSatellites = false
+    private val satelliteWatch = SatelliteWatch()
     private val satelliteCallback = object : GnssStatus.Callback() {
+        override fun onStarted() = onSatelliteSign()
+
+        override fun onFirstFix(ttffMillis: Int) {
+            scope.launch { detectionLog.append("Satellite GPS found its position after ${ttffMillis / 1000} s") }
+        }
+
         override fun onSatelliteStatusChanged(status: GnssStatus) {
             satellitesSeen = status.satelliteCount
             satellitesUsed = (0 until status.satelliteCount).count { status.usedInFix(it) }
             satelliteStatusMillis = System.currentTimeMillis()
+            onSatelliteSign()
         }
+    }
+
+    private fun onSatelliteSign() {
+        if (satelliteWatch.onSign(SystemClock.elapsedRealtime())) {
+            scope.launch { detectionLog.append("Satellite GPS is answering again") }
+            PermissionHealthAlert.clearGpsSilent(this)
+        }
+    }
+
+    /** Called often while driving; asks for GPS again, and tells the user, when it never answers. */
+    private fun checkSatellites() {
+        // Without the status reports a garage would look the same as GPS that is stuck.
+        if (!watchingSatellites || !gpsEnabled()) return
+        val now = SystemClock.elapsedRealtime()
+        val silentSeconds = (satelliteWatch.silentMillis(now) ?: return) / 1000
+        val action = satelliteWatch.check(now, driving = detectionEngine.phase != DetectionPhase.IDLE)
+        if (action == SatelliteWatch.Action.NONE) return
+        val phone = "${Build.MANUFACTURER} ${Build.MODEL}, Android ${Build.VERSION.RELEASE}, build ${Build.ID}"
+        scope.launch {
+            detectionLog.append("Satellite GPS asked for but silent for $silentSeconds s: asking again ($phone; ${gpsConditions()})")
+        }
+        locationFeed.askSatellitesAgain()
+        if (action == SatelliteWatch.Action.ASK_AGAIN_AND_WARN) PermissionHealthAlert.showGpsSilent(this)
     }
 
     private fun watchSatellites() {
@@ -193,6 +226,7 @@ class DriveTrackingService : Service() {
         watchingSatellites = runCatching {
             getSystemService(LocationManager::class.java)?.registerGnssStatusCallback(satelliteCallback, mainHandler) == true
         }.getOrDefault(false)
+        if (!watchingSatellites) scope.launch { detectionLog.append("Android won't report satellite status") }
     }
 
     /** e.g. "satellites 4 of 21, Battery Saver on, battery optimized". */
@@ -200,7 +234,11 @@ class DriveTrackingService : Service() {
         val power = getSystemService(PowerManager::class.java)
         val fresh = System.currentTimeMillis() - satelliteStatusMillis < SATELLITE_STATUS_FRESH_MILLIS
         return listOfNotNull(
-            if (fresh) "satellites $satellitesUsed of $satellitesSeen" else "satellite GPS not running",
+            when {
+                fresh -> "satellites $satellitesUsed of $satellitesSeen"
+                !watchingSatellites -> "satellite status unavailable"
+                else -> "satellite GPS not running"
+            },
             "GPS off in Android settings".takeIf { !gpsEnabled() },
             "Battery Saver on".takeIf { power?.isPowerSaveMode == true },
             // 0 = Battery Saver leaves location alone; anything else can hold GPS back.
@@ -244,7 +282,9 @@ class DriveTrackingService : Service() {
         if (!fixSelector.use(sample)) return
         lastKnownSample = sample
         lastFixMillis = now
+        if (!satellite) checkSatellites() // timers pause while the phone sleeps
         if (satellite) {
+            onSatelliteSign()
             probeSatelliteFixes++
             probeTopSpeed = maxOf(probeTopSpeed, sample.speedMetersPerSecond)
         }
@@ -312,7 +352,10 @@ class DriveTrackingService : Service() {
     override fun onCreate() {
         super.onCreate()
         serviceRunning.set(true)
-        locationFeed = com.miletrack.app.location.LocationFeed(this) { location, satellite -> handleLocation(location, satellite) }
+        locationFeed = com.miletrack.app.location.LocationFeed(
+            this,
+            onProblem = { problem -> scope.launch { detectionLog.append("Location problem: $problem") } },
+        ) { location, satellite -> handleLocation(location, satellite) }
         detectionEngine = DriveDetectionEngine()
         detectionLog = DetectionLogRepository(this)
         activeStore = ActiveDriveStore(this)
@@ -486,8 +529,11 @@ class DriveTrackingService : Service() {
         if (updatesActive) locationFeed.stop()
         fastUpdates = drivingLikely
         if (drivingLikely) {
+            satelliteWatch.onRequested(SystemClock.elapsedRealtime())
             locationFeed.startDriving()
         } else {
+            satelliteWatch.onReleased()
+            PermissionHealthAlert.clearGpsSilent(this)
             locationFeed.startIdle(hasMotionSensor = significantMotionSensor != null)
         }
         updatesActive = true

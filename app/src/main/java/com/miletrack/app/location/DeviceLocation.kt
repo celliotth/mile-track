@@ -101,7 +101,12 @@ object DeviceLocation {
  * So while driving is likely this asks Android's GPS directly, which every phone with GPS must
  * honor, and keeps the combined location beside it as a backup.
  */
-class LocationFeed(private val context: Context, private val onLocation: (location: Location, satellite: Boolean) -> Unit) {
+class LocationFeed(
+    private val context: Context,
+    /** Told when Android turns a request down, which otherwise looks just like a weak signal. */
+    private val onProblem: (String) -> Unit = {},
+    private val onLocation: (location: Location, satellite: Boolean) -> Unit,
+) {
     private val usePlay = DeviceLocation.hasPlayServices(context)
     private val fused by lazy { LocationServices.getFusedLocationProviderClient(context) }
     private val lm by lazy { context.getSystemService(LocationManager::class.java) }
@@ -127,6 +132,13 @@ class LocationFeed(private val context: Context, private val onLocation: (locati
         requestProvider(LocationManager.GPS_PROVIDER, 2_000L, 0f, gpsListener)
         // No minimum distance: a parked car must look parked, not like lost GPS.
         requestBackup(Priority.PRIORITY_HIGH_ACCURACY, 10_000L, 0f)
+    }
+
+    /** Asks for satellite GPS afresh, for when it was asked for and never answered. */
+    fun askSatellitesAgain() {
+        if (!active) return
+        lm?.let { runCatching { LocationManagerCompat.removeUpdates(it, gpsListener) } }
+        requestProvider(LocationManager.GPS_PROVIDER, 2_000L, 0f, gpsListener)
     }
 
     /**
@@ -157,8 +169,10 @@ class LocationFeed(private val context: Context, private val onLocation: (locati
     /** Skips a provider the phone doesn't have; one that is switched off starts once it's on. */
     @SuppressLint("MissingPermission")
     private fun requestProvider(provider: String, intervalMs: Long, minDistanceM: Float, listener: LocationListenerCompat) {
-        val manager = lm ?: return
-        if (!runCatching { manager.allProviders.contains(provider) }.getOrDefault(false)) return
+        val manager = lm ?: return onProblem("no location manager")
+        if (!runCatching { manager.allProviders.contains(provider) }.getOrDefault(false)) {
+            return onProblem("this phone has no \"$provider\" source")
+        }
         val request = LocationRequestCompat.Builder(intervalMs)
             .setMinUpdateIntervalMillis(intervalMs / 2)
             .setMinUpdateDistanceMeters(minDistanceM)
@@ -166,7 +180,7 @@ class LocationFeed(private val context: Context, private val onLocation: (locati
             .build()
         runCatching {
             LocationManagerCompat.requestLocationUpdates(manager, provider, request, listener, Looper.getMainLooper())
-        }
+        }.onFailure { onProblem("\"$provider\" request refused: ${it.javaClass.simpleName} ${it.message.orEmpty().take(120)}") }
     }
 
     fun stop() {

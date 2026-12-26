@@ -13,6 +13,7 @@ import com.miletrack.app.ui.MainActivity
 object PermissionHealthAlert {
     const val CHANNEL = "permission_health"
     private const val NOTIFICATION_ID = 3003
+    private const val GPS_NOTIFICATION_ID = 3004
 
     fun ensureChannel(context: Context) {
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) return
@@ -26,6 +27,37 @@ object PermissionHealthAlert {
                 description = "Notifies when a permission needed for drive tracking was revoked"
             },
         )
+    }
+
+    /** The phone gives no satellite GPS although it's on and allowed, so miles may be missed. */
+    fun showGpsSilent(context: Context) {
+        ensureChannel(context)
+        val text = "LocalMiles is using Wi-Fi and cell towers instead, so miles may be off. " +
+            "When you're parked, turn airplane mode on for 10 seconds, then off. " +
+            "If this comes back, restart the phone."
+        val open = PendingIntent.getActivity(
+            context,
+            2,
+            Intent(context, MainActivity::class.java).apply {
+                flags = Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP
+            },
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
+        )
+        context.getSystemService(NotificationManager::class.java).notify(
+            GPS_NOTIFICATION_ID,
+            NotificationCompat.Builder(context, CHANNEL)
+                .setSmallIcon(R.drawable.ic_notification_app)
+                .setContentTitle("Your phone's GPS isn't responding")
+                .setContentText(text)
+                .setStyle(NotificationCompat.BigTextStyle().bigText(text))
+                .setContentIntent(open)
+                .setAutoCancel(true)
+                .build(),
+        )
+    }
+
+    fun clearGpsSilent(context: Context) {
+        context.getSystemService(NotificationManager::class.java).cancel(GPS_NOTIFICATION_ID)
     }
 
     fun showPermissionRegression(context: Context, regressed: List<HealthCheckId>, titles: List<String>) {
