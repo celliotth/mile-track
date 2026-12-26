@@ -77,6 +77,8 @@ class ActiveDriveStore(context: Context) {
         put("lng", s.longitude)
         put("speed", s.speedMetersPerSecond.toDouble())
         put("acc", s.accuracyMeters.toDouble())
+        put("hasSpeed", s.hasSpeed)
+        put("sat", s.satellite)
     }
 
     private fun jsonToSample(o: JSONObject) = GpsSample(
@@ -85,5 +87,7 @@ class ActiveDriveStore(context: Context) {
         longitude = o.getDouble("lng"),
         speedMetersPerSecond = o.getDouble("speed").toFloat(),
         accuracyMeters = o.getDouble("acc").toFloat(),
+        hasSpeed = o.optBoolean("hasSpeed", true),
+        satellite = o.optBoolean("sat", false),
     )
 }

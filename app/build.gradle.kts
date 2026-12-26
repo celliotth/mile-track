@@ -115,6 +115,13 @@ android {
         unitTests {
             isIncludeAndroidResources = true
             all {
+                // Robolectric downloads its Android jars itself. Maven Central often rate limits CI
+                // (HTTP 429), so use Google's mirror of it.
+                it.systemProperty("robolectric.dependency.repo.id", "google-maven-central")
+                it.systemProperty(
+                    "robolectric.dependency.repo.url",
+                    "https://maven-central.storage-download.googleapis.com/maven2",
+                )
                 // ./gradlew testDebugUnitTest -Pscreenshots=true renders app screenshots to build/screenshots.
                 it.systemProperty("miletrack.screenshots", providers.gradleProperty("screenshots").getOrElse("false"))
                 it.systemProperty("miletrack.screenshotDir", layout.buildDirectory.dir("screenshots").get().asFile.path)
