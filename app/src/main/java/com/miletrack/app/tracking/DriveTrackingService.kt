@@ -35,10 +35,10 @@ import com.google.android.gms.location.DetectedActivity
 import com.miletrack.app.MileTrackApplication
 import com.miletrack.app.domain.detection.CompletedDrive
 import com.miletrack.app.domain.detection.DetectionPhase
-import com.miletrack.app.domain.detection.DistanceCalculator
 import com.miletrack.app.domain.detection.DriveDetectionEngine
 import com.miletrack.app.domain.detection.FixSelector
 import com.miletrack.app.domain.detection.GpsSample
+import com.miletrack.app.domain.detection.MoveWatch
 import com.miletrack.app.domain.detection.RideShake
 import com.miletrack.app.domain.detection.SatelliteWatch
 import com.miletrack.app.domain.model.DriveCategory
@@ -73,9 +73,8 @@ class DriveTrackingService : Service() {
     private var lastKnownSample: GpsSample? = null
     private val fixSelector = FixSelector()
 
-    /** Last fix while idle, to notice the phone has moved on phones whose motion sensor misses it. */
-    private var lastIdleSample: GpsSample? = null
-    private var nextMoveProbeMillis = 0L
+    /** Watches idle fixes, to notice the phone has moved on phones whose motion sensor misses it. */
+    private val moveWatch = MoveWatch()
     private var vehicleHintMillis = 0L
     private lateinit var activeStore: ActiveDriveStore
     private var lastSnapshotSaveMillis = 0L
@@ -173,7 +172,8 @@ class DriveTrackingService : Service() {
         }
         // The wake-up kind, where there is one, keeps its readings while the phone sleeps.
         val sensor = sensorManager?.getDefaultSensor(Sensor.TYPE_ACCELEROMETER, true)
-            ?: sensorManager?.getDefaultSensor(Sensor.TYPE_ACCELEROMETER) ?: return
+            ?: sensorManager?.getDefaultSensor(Sensor.TYPE_ACCELEROMETER)
+            ?: return // No accelerometer: the drive goes by GPS and Wi-Fi/cell fixes alone.
         rideShake.reset()
         feelingShake = sensorManager?.registerListener(
             shakeListener, sensor, SHAKE_SAMPLE_MICROS, SHAKE_BATCH_MICROS, mainHandler,
@@ -311,7 +311,10 @@ class DriveTrackingService : Service() {
         val now = System.currentTimeMillis()
         val time = fixTimeMillis(location)
         // The clock was set back: without this every new fix would look old and be ignored.
-        lastKnownSample?.let { if (it.timestampMillis - now > CLOCK_JUMP_MILLIS) fixSelector.reset() }
+        if ((lastKnownSample?.timestampMillis ?: now) - now > CLOCK_JUMP_MILLIS) {
+            fixSelector.reset()
+            moveWatch.reset()
+        }
         val sample = GpsSample(
             timestampMillis = time,
             latitude = location.latitude,
@@ -446,8 +449,9 @@ class DriveTrackingService : Service() {
         registerActivityTransitions()
         sensorManager = getSystemService(SensorManager::class.java)
         significantMotionSensor = sensorManager?.getDefaultSensor(Sensor.TYPE_SIGNIFICANT_MOTION)
+        moveWatch.hasMotionSensor = significantMotionSensor != null
         if (significantMotionSensor == null) {
-            scope.launch { detectionLog.append("No significant-motion sensor; relying on AR + GPS only") }
+            scope.launch { detectionLog.append("No significant-motion sensor: using position changes to notice drives") }
         }
         armSignificantMotion()
     }
@@ -631,15 +635,8 @@ class DriveTrackingService : Service() {
      * still, so after one of these probes the next waits a while.
      */
     private fun probeIfMoved(sample: GpsSample) {
-        val previous = lastIdleSample
-        lastIdleSample = sample
-        val now = System.currentTimeMillis()
-        if (previous == null || now < probeUntilMillis || now < nextMoveProbeMillis) return
-        val moved = DistanceCalculator.haversineMeters(
-            previous.latitude, previous.longitude, sample.latitude, sample.longitude,
-        ) - previous.accuracyMeters - sample.accuracyMeters
-        if (moved < IDLE_MOVE_METERS) return
-        nextMoveProbeMillis = now + MOVE_PROBE_PAUSE_MILLIS
+        val checking = System.currentTimeMillis() < probeUntilMillis
+        val moved = moveWatch.check(sample, checking) ?: return
         startProbe("Moved ${moved.toInt()} m")
     }
 
@@ -679,7 +676,7 @@ class DriveTrackingService : Service() {
         if (detectionEngine.phase == DetectionPhase.IDLE) {
             // Whatever Android last said about a vehicle was about the drive that just ended.
             vehicleHintKnown.set(false)
-            lastIdleSample = null
+            moveWatch.onDriveEnded()
             ActiveDriveMonitor.clear()
             lastForegroundUpdateMillis = 0L
             probeUntilMillis = 0L
@@ -782,8 +779,6 @@ class DriveTrackingService : Service() {
         private const val UNKNOWN_ACCURACY_METERS = 150f
         private const val CLOCK_JUMP_MILLIS = 60_000L
         private const val VEHICLE_HINT_MILLIS = 3 * 60 * 60_000L
-        private const val IDLE_MOVE_METERS = 150.0
-        private const val MOVE_PROBE_PAUSE_MILLIS = 10 * 60_000L
         private const val TICK_MILLIS = 60_000L
         private const val FIRST_TICK_MILLIS = 5_000L
         private const val SNAPSHOT_INTERVAL_MILLIS = 15_000L
