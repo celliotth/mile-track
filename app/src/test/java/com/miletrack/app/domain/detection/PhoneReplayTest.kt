@@ -31,7 +31,7 @@ class PhoneReplayTest {
         val t get() = second * 1_000L
 
         /** Travels at [mps] with slight bends; [gps] false is a tunnel, garage or blocked phone. */
-        fun go(seconds: Int, mps: Double, gps: Boolean = true, wifi: Wifi = Wifi.NORMAL, gpsError: Double = 6.0) {
+        fun go(seconds: Int, mps: Double, gps: Boolean = true, wifi: Wifi = Wifi.NORMAL, gpsError: Double = 6.0, shaking: Boolean = false) {
             val wifiSpot = north to east
             repeat(seconds) {
                 second++
@@ -54,6 +54,7 @@ class PhoneReplayTest {
                         Wifi.ROUGH -> deliver(north + noise(400.0), east + noise(400.0), 0f, 900f, false, false)
                     }
                 }
+                if (shaking && second % 5 == 0) engine.onRideShake(t)
                 if (second % 60 == 0) engine.checkTimeout(t)?.let(drives::add)
             }
         }
@@ -175,5 +176,46 @@ class PhoneReplayTest {
             filter.accept(GpsSample(i * 2_000L, 36.0 + drift / 111_195.0, -95.0, speed, 9f, satellite = true))
         }
         assertTrue("seed $seed: ${filter.totalMeters()} m", filter.totalMeters() < 100)
+    }
+
+    /** GPS gone and the car's own Wi-Fi says "standing still": only the shaking shows the ride. */
+    @Test
+    fun shakingKeepsARideWithoutGpsTogether() = eachSeed { seed ->
+        for ((shaking, drives) in listOf(true to 1, false to 2)) {
+            val phone = Phone(seed)
+            phone.go(600, 25.0)
+            phone.go(1_200, 25.0, gps = false, wifi = Wifi.TRAVELS_WITH_CAR, shaking = shaking)
+            phone.go(600, 25.0)
+            phone.go(400, 0.0)
+            assertEquals("shaking $shaking, seed $seed", drives, phone.drives.size)
+        }
+    }
+
+    @Test
+    fun parkedWithoutGpsStillEndsOnTimeOnceTheShakingStops() = eachSeed { seed ->
+        val phone = Phone(seed)
+        phone.go(900, 13.0)
+        phone.go(120, 0.0, gps = false, shaking = true)
+        phone.go(420, 0.0, gps = false)
+        assertEquals("seed $seed", 1, phone.drives.size)
+        assertEquals("seed $seed", 900_000.0, phone.drives.single().endTimeMillis.toDouble(), 45_000.0)
+    }
+
+    @Test
+    fun aPhoneInTheHandCannotHoldAParkedDriveOpenForever() = eachSeed { seed ->
+        val phone = Phone(seed)
+        phone.go(900, 13.0)
+        phone.go(2_000, 0.0, gps = false, shaking = true)
+        assertEquals("seed $seed", 1, phone.drives.size)
+        assertEquals("seed $seed", 900_000.0, phone.drives.single().endTimeMillis.toDouble(), 45_000.0)
+    }
+
+    @Test
+    fun shakingDoesNotArgueWithSatelliteGps() = eachSeed { seed ->
+        val phone = Phone(seed)
+        phone.go(900, 13.0)
+        phone.go(60, 0.0, shaking = true)
+        phone.go(300, 0.0, gps = false, shaking = true)
+        assertEquals("seed $seed", 1, phone.drives.size)
     }
 }
