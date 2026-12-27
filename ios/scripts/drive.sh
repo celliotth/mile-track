@@ -20,6 +20,8 @@ xcrun simctl location "$UDID" set "$A"
 
 # The app's folder can move on its first launch, so look it up again each time it is needed.
 data() { xcrun simctl get_app_container "$UDID" "$BUNDLE" data; }
+# The app's own settings file; "simctl spawn defaults" only sees the simulator's.
+detection_log() { plutil -p "$(data)/Library/Preferences/$BUNDLE.plist"; }
 xcrun simctl launch "$UDID" "$BUNDLE" >/dev/null; sleep 5
 xcrun simctl terminate "$UDID" "$BUNDLE"; sleep 2
 FILES="$(data)/Library/Application Support/LocalMiles"
@@ -30,7 +32,10 @@ say "Parked, app opened and then put in the background"
 xcrun simctl launch "$UDID" "$BUNDLE" >/dev/null; sleep 5
 background; sleep 10
 # Stop early if the app didn't take the settings above.
-xcrun simctl spawn "$UDID" defaults read "$BUNDLE" detectionLog
+xcrun simctl io "$UDID" screenshot "$OUT/10-start.png" >/dev/null 2>&1
+if ! detection_log | grep -q "Watching for drives"; then
+  echo "LocalMiles isn't tracking"; detection_log || true; ls -laR "$(data)/Library/Application Support" "$(data)/Library/Preferences"; exit 1
+fi
 sleep 80
 say "Driving 3 km"
 xcrun simctl location "$UDID" start --speed=20 --interval=1 "$A" "$B"; sleep 155
@@ -48,7 +53,7 @@ xcrun simctl launch "$UDID" "$BUNDLE" >/dev/null; sleep 6
 xcrun simctl io "$UDID" screenshot "$OUT/20-after-drive.png" >/dev/null
 xcrun simctl terminate "$UDID" "$BUNDLE"; sleep 3
 echo "---- detection log ----"
-xcrun simctl spawn "$UDID" defaults read "$BUNDLE" detectionLog || true
+detection_log || true
 echo "---- trips ----"
 python3 - "$(data)/Library/Application Support/LocalMiles/data.json" <<'P'
 import json, sys
