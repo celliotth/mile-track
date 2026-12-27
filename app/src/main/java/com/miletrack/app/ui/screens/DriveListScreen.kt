@@ -175,7 +175,7 @@ fun DriveListScreen(
                                 if (settings.useMetric) "km" else "mi",
                             )
                         }
-                        else -> "${visibleDrives.size} trips · %.0f %s".format(totalMiles, if (settings.useMetric) "km" else "mi")
+                        else -> "${visibleDrives.size} ${if (visibleDrives.size == 1) "trip" else "trips"} · %.0f %s".format(totalMiles, if (settings.useMetric) "km" else "mi")
                     },
                     actions = {
                         if (mergeSelectMode) {
@@ -399,6 +399,10 @@ fun DriveListScreen(
 /** "All" and "To review" at the top of the list: show every trip, or only those without a category. */
 @Composable
 private fun TripFilterButtons(reviewOnly: Boolean, reviewCount: Int, onReviewOnly: (Boolean) -> Unit) {
+    val colors = androidx.compose.material3.FilterChipDefaults.filterChipColors(
+        selectedContainerColor = MaterialTheme.colorScheme.primary,
+        selectedLabelColor = MaterialTheme.colorScheme.onPrimary,
+    )
     Row(
         horizontalArrangement = Arrangement.spacedBy(8.dp),
         modifier = Modifier.padding(horizontal = 16.dp),
@@ -407,12 +411,14 @@ private fun TripFilterButtons(reviewOnly: Boolean, reviewCount: Int, onReviewOnl
             selected = !reviewOnly,
             onClick = { onReviewOnly(false) },
             label = { Text("All") },
+            colors = colors,
             modifier = Modifier.testTag("filter_all"),
         )
         androidx.compose.material3.FilterChip(
             selected = reviewOnly,
             onClick = { onReviewOnly(true) },
             label = { Text(if (reviewCount > 0) "To review ($reviewCount)" else "To review") },
+            colors = colors,
             modifier = Modifier.testTag("filter_review"),
         )
     }

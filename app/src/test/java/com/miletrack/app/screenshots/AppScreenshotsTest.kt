@@ -7,6 +7,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.asAndroidBitmap
 import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.assertIsDisplayed
@@ -17,7 +18,9 @@ import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.click
 import androidx.compose.ui.test.performSemanticsAction
+import androidx.compose.ui.test.performTouchInput
 import androidx.test.core.app.ApplicationProvider
 import com.miletrack.app.data.local.DriveEntity
 import com.miletrack.app.data.local.DrivePointEntity
@@ -63,7 +66,11 @@ class AppScreenshotsTest {
     fun seed() {
         assumeTrue(System.getProperty("miletrack.screenshots") == "true")
         outDir.mkdirs()
-        runBlocking { SampleData.insert(app) }
+        // The tests share one database, and some change trips: start each from the same samples.
+        runBlocking {
+            kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { app.database.clearAllTables() }
+            SampleData.insert(app)
+        }
     }
 
     @Test
@@ -168,7 +175,8 @@ class AppScreenshotsTest {
         settle()
         save("drives_to_review_dark")
         check(cards() == 1) { "Expected only the uncategorized sample trip, got ${cards()}" }
-        compose.onAllNodesWithTag("trip_card")[0].performClick()
+        // Near the card's top: the middle of a card waiting for a category is its text box.
+        compose.onAllNodesWithTag("trip_card")[0].performTouchInput { click(Offset(centerX, height * 0.08f)) }
         settle()
         compose.onNodeWithText("Trip detail").assertExists()
         compose.runOnUiThread { compose.activity.onBackPressedDispatcher.onBackPressed() }
