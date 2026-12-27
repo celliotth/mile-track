@@ -165,13 +165,13 @@ class AppScreenshotsTest {
         compose.onNodeWithText("Trip detail").assertExists()
     }
 
-    /** "To review" shows only trips without a category, also after opening one and coming back. */
+    /** "Review" shows only trips without a category, also after opening one and coming back. */
     @Test
     fun toReviewShowsOnlyUncategorizedTrips() {
         renderAll(ThemeMode.DARK, "filter", listOf("drives"))
         fun cards() = compose.onAllNodesWithTag("trip_card").fetchSemanticsNodes().size
         check(cards() > 1) { "Expected several sample trips, got ${cards()}" }
-        compose.onNodeWithTag("filter_review").performClick()
+        compose.onNodeWithText("Review 1").performClick()
         settle()
         save("drives_to_review_dark")
         check(cards() == 1) { "Expected only the uncategorized sample trip, got ${cards()}" }
@@ -182,13 +182,16 @@ class AppScreenshotsTest {
         compose.runOnUiThread { compose.activity.onBackPressedDispatcher.onBackPressed() }
         settle()
         check(cards() == 1) { "Filter was lost after opening a trip, got ${cards()}" }
+        compose.onNodeWithText("Show all").performClick()
+        settle()
+        check(cards() > 1) { "\"Show all\" should bring every trip back, got ${cards()}" }
+        compose.onNodeWithText("Review 1").performClick()
+        settle()
         compose.onNodeWithText("Business").performClick()
         settle()
-        save("drives_all_caught_up_dark")
-        compose.onNodeWithText("All caught up").assertExists()
-        compose.onNodeWithTag("filter_all").performClick()
-        settle()
-        check(cards() > 1) { "\"All\" should bring every trip back, got ${cards()}" }
+        save("drives_review_done_dark")
+        check(cards() > 1) { "Every trip should be back once none need review, got ${cards()}" }
+        compose.onNodeWithTag("review_button").assertDoesNotExist()
     }
 
     /** Merge takes any number of trips: three picked trips become one with all their miles. */

@@ -136,6 +136,16 @@ fun DriveListScreen(
         }
     }
 
+    // The review button goes away with the last trip to review, so go back to all trips then.
+    LaunchedEffect(drives, categoryFilter) {
+        if (categoryFilter == DriveCategory.UNCLASSIFIED && drives.isNotEmpty() &&
+            drives.none { it.category == DriveCategory.UNCLASSIFIED }
+        ) {
+            listState.scrollToItem(0)
+            categoryFilter = null
+        }
+    }
+
     var roadTripSuggestions by remember { mutableStateOf<List<List<DriveEntity>>>(emptyList()) }
     LaunchedEffect(drives, settings.dismissedMergeSuggestions) {
         roadTripSuggestions = container.repository.roadTripSuggestions(drives, settings.dismissedMergeSuggestions)
@@ -160,66 +170,63 @@ fun DriveListScreen(
         topBar = {
             val totalMiles = visibleDrives.sumOf { it.distanceMiles } * if (settings.useMetric) 1.60934 else 1.0
             val unclassifiedCount = drives.count { it.category == DriveCategory.UNCLASSIFIED }
-            Column {
-                com.miletrack.app.ui.components.MileHeader(
-                    title = when {
-                        mergeSelectMode -> "Pick trips"
-                        else -> "Trips"
-                    },
-                    subtitle = when {
-                        mergeSelectMode && selectedForMerge.isEmpty() -> "Tap every trip to join into one"
-                        mergeSelectMode -> {
-                            val miles = drives.filter { it.id in selectedForMerge }.sumOf { it.distanceMiles }
-                            "${selectedForMerge.size} picked · %.1f %s".format(
-                                if (settings.useMetric) miles * 1.60934 else miles,
-                                if (settings.useMetric) "km" else "mi",
-                            )
+            com.miletrack.app.ui.components.MileHeader(
+                title = when {
+                    mergeSelectMode -> "Pick trips"
+                    else -> "Trips"
+                },
+                subtitle = when {
+                    mergeSelectMode && selectedForMerge.isEmpty() -> "Tap every trip to join into one"
+                    mergeSelectMode -> {
+                        val miles = drives.filter { it.id in selectedForMerge }.sumOf { it.distanceMiles }
+                        "${selectedForMerge.size} picked · %.1f %s".format(
+                            if (settings.useMetric) miles * 1.60934 else miles,
+                            if (settings.useMetric) "km" else "mi",
+                        )
+                    }
+                    else -> "${visibleDrives.size} ${if (visibleDrives.size == 1) "trip" else "trips"}${if (categoryFilter == DriveCategory.UNCLASSIFIED) " to review" else ""} · %.0f %s".format(totalMiles, if (settings.useMetric) "km" else "mi")
+                },
+                middle = {
+                    if (unclassifiedCount > 0) {
+                        val reviewing = categoryFilter == DriveCategory.UNCLASSIFIED
+                        ReviewButton(reviewing, unclassifiedCount) {
+                            categoryFilter = if (reviewing) null else DriveCategory.UNCLASSIFIED
+                            scope.launch { listState.scrollToItem(0) }
                         }
-                        else -> "${visibleDrives.size} ${if (visibleDrives.size == 1) "trip" else "trips"} · %.0f %s".format(totalMiles, if (settings.useMetric) "km" else "mi")
-                    },
-                    actions = {
-                        if (mergeSelectMode) {
-                            TextButton(onClick = { exitMergeMode() }) { Text("Cancel") }
-                            TextButton(
-                                enabled = selectedForMerge.size >= 2,
-                                onClick = {
-                                    val ids = selectedForMerge.toList()
-                                    exitMergeMode()
-                                    scope.launch { container.repository.mergeAll(ids) }
-                                },
-                            ) { Text("Merge") }
-                        } else {
-                            TextButton(
-                                enabled = drives.size >= 2,
-                                onClick = {
-                                    mergeSelectMode = true
-                                    selectedForMerge = emptySet()
-                                },
-                            ) { Text("Merge") }
-                            TextButton(onClick = onOpenRules) { Text("Rules") }
-                            if (!passengerOn) {
-                                androidx.compose.material3.IconButton(onClick = { askPassenger = true }) {
-                                    Icon(
-                                        Icons.Default.AirlineSeatReclineNormal,
-                                        contentDescription = "Passenger mode",
-                                        tint = MaterialTheme.colorScheme.primary,
-                                    )
-                                }
+                    }
+                },
+                actions = {
+                    if (mergeSelectMode) {
+                        TextButton(onClick = { exitMergeMode() }) { Text("Cancel") }
+                        TextButton(
+                            enabled = selectedForMerge.size >= 2,
+                            onClick = {
+                                val ids = selectedForMerge.toList()
+                                exitMergeMode()
+                                scope.launch { container.repository.mergeAll(ids) }
+                            },
+                        ) { Text("Merge") }
+                    } else {
+                        TextButton(
+                            enabled = drives.size >= 2,
+                            onClick = {
+                                mergeSelectMode = true
+                                selectedForMerge = emptySet()
+                            },
+                        ) { Text("Merge") }
+                        TextButton(onClick = onOpenRules) { Text("Rules") }
+                        if (!passengerOn) {
+                            androidx.compose.material3.IconButton(onClick = { askPassenger = true }) {
+                                Icon(
+                                    Icons.Default.AirlineSeatReclineNormal,
+                                    contentDescription = "Passenger mode",
+                                    tint = MaterialTheme.colorScheme.primary,
+                                )
                             }
                         }
-                    },
-                )
-                if (drives.isNotEmpty()) {
-                    TripFilterButtons(
-                        reviewOnly = categoryFilter == DriveCategory.UNCLASSIFIED,
-                        reviewCount = unclassifiedCount,
-                        onReviewOnly = { only ->
-                            categoryFilter = if (only) DriveCategory.UNCLASSIFIED else null
-                            scope.launch { listState.scrollToItem(0) }
-                        },
-                    )
-                }
-            }
+                    }
+                },
+            )
         },
         floatingActionButton = {
             if (!mergeSelectMode) {
@@ -310,21 +317,6 @@ fun DriveListScreen(
                         )
                     }
                 }
-                if (categoryFilter != null && visibleDrives.isEmpty() && drives.isNotEmpty()) {
-                    item {
-                        Column(
-                            horizontalAlignment = Alignment.CenterHorizontally,
-                            modifier = Modifier.fillMaxWidth().padding(horizontal = 24.dp, vertical = 48.dp),
-                        ) {
-                            Text("All caught up", style = MaterialTheme.typography.titleLarge)
-                            Text(
-                                "Every trip has a category.",
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                modifier = Modifier.padding(top = 4.dp),
-                            )
-                        }
-                    }
-                }
                 items(visibleDrives, key = { it.id }) { drive ->
                     val selected = selectedForMerge.contains(drive.id)
                     DriveRow(
@@ -396,31 +388,21 @@ fun DriveListScreen(
     }
 }
 
-/** "All" and "To review" at the top of the list: show every trip, or only those without a category. */
+/** In the header while trips wait for a category: "Review 8" shows only those, "Show all" goes back. */
 @Composable
-private fun TripFilterButtons(reviewOnly: Boolean, reviewCount: Int, onReviewOnly: (Boolean) -> Unit) {
-    val colors = androidx.compose.material3.FilterChipDefaults.filterChipColors(
-        selectedContainerColor = MaterialTheme.colorScheme.primary,
-        selectedLabelColor = MaterialTheme.colorScheme.onPrimary,
-    )
-    Row(
-        horizontalArrangement = Arrangement.spacedBy(8.dp),
-        modifier = Modifier.padding(horizontal = 16.dp),
+private fun ReviewButton(reviewing: Boolean, count: Int, onClick: () -> Unit) {
+    val scheme = MaterialTheme.colorScheme
+    androidx.compose.material3.Button(
+        onClick = onClick,
+        contentPadding = PaddingValues(horizontal = 14.dp, vertical = 0.dp),
+        colors = androidx.compose.material3.ButtonDefaults.buttonColors(
+            containerColor = if (reviewing) androidx.compose.ui.graphics.Color.Transparent else scheme.primary,
+            contentColor = if (reviewing) scheme.primary else scheme.onPrimary,
+        ),
+        border = androidx.compose.foundation.BorderStroke(1.dp, scheme.primary),
+        modifier = Modifier.height(34.dp).testTag("review_button"),
     ) {
-        androidx.compose.material3.FilterChip(
-            selected = !reviewOnly,
-            onClick = { onReviewOnly(false) },
-            label = { Text("All") },
-            colors = colors,
-            modifier = Modifier.testTag("filter_all"),
-        )
-        androidx.compose.material3.FilterChip(
-            selected = reviewOnly,
-            onClick = { onReviewOnly(true) },
-            label = { Text(if (reviewCount > 0) "To review ($reviewCount)" else "To review") },
-            colors = colors,
-            modifier = Modifier.testTag("filter_review"),
-        )
+        Text(if (reviewing) "Show all" else "Review $count", maxLines = 1, softWrap = false)
     }
 }
 
