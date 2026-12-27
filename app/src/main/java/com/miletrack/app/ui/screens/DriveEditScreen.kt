@@ -47,6 +47,7 @@ import com.miletrack.app.ui.components.MilesSuggestionCard
 import com.miletrack.app.ui.components.TripAddressField
 import com.miletrack.app.domain.time.SystemTimeZone
 import com.miletrack.app.ui.places.AddPlaceSheet
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 import java.time.Instant
@@ -300,7 +301,8 @@ fun DriveEditScreen(driveId: Long?, onDone: () -> Unit) {
             com.miletrack.app.ui.components.EvenButtonRow(modifier = Modifier.fillMaxWidth().padding(top = 16.dp)) {
                 Button(
                     onClick = {
-                        scope.launch {
+                        // On the main thread after saving too: going back to the list requires it.
+                        scope.launch(Dispatchers.Main.immediate) {
                             val start = millisOf(startDateTime, zone, original?.startTimeMillis)
                             val end = millisOf(endDateTime, zone, original?.endTimeMillis)
                             val entity = DriveEntity(
