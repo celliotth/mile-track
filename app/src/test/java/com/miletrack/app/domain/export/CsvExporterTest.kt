@@ -36,4 +36,14 @@ class CsvExporterTest {
         assertTrue(result.csv.contains(",Volunteer,,Troop meeting"))
         assertTrue(result.csv.contains("Volunteer miles,10.00"))
     }
+
+    @Test
+    fun editedTripsAreMarkedInTheirOwnColumn() {
+        val row = CsvDriveRow(1_700_000_000_000, 1_700_000_360_000, "Home", "Client", 12.5, DriveCategory.BUSINESS, "Visit")
+        val marked = CsvExporter(mileageRatePerMile = 0.70).export(listOf(row.copy(edited = true))).csv
+        assertTrue(marked.lines().first().endsWith("Purpose/Notes,Edited"))
+        assertTrue(marked.contains(",12.50,Business,,Visit,*"))
+        assertTrue(marked.contains("* Edited"))
+        assertTrue("Edited" !in CsvExporter(mileageRatePerMile = 0.70).export(listOf(row)).csv)
+    }
 }

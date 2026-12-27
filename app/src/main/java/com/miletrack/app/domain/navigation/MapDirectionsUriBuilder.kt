@@ -33,6 +33,13 @@ object MapDirectionsUriBuilder {
         return builder.toString()
     }
 
+    /** Google Maps driving directions between two points, to look up a trip's miles. */
+    fun drivingRouteUri(startLat: Double, startLng: Double, endLat: Double, endLng: Double): String =
+        "https://www.google.com/maps/dir/?api=1" +
+            "&origin=" + urlEncode("${formatCoord(startLat)},${formatCoord(startLng)}") +
+            "&destination=" + urlEncode("${formatCoord(endLat)},${formatCoord(endLng)}") +
+            "&travelmode=driving"
+
     fun formatCoord(value: Double): String =
         String.format(Locale.US, "%.6f", value)
 

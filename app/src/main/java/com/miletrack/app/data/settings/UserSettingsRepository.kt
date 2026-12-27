@@ -47,6 +47,8 @@ data class UserSettings(
     /** Road trip merge suggestions the user said "Not now" to, as "previousId-nextId" pairs. */
     val dismissedMergeSuggestions: Set<String> = emptySet(),
     val weeklyReminderEnabled: Boolean = true,
+    /** Put a * on reports next to trips whose address, times or miles were changed by hand. */
+    val markEditedTrips: Boolean = true,
     /** Colors the user picked per category (ARGB). Missing categories use the default color. */
     val categoryColors: Map<com.miletrack.app.domain.model.DriveCategory, Long> = emptyMap(),
 )
@@ -80,6 +82,7 @@ class UserSettingsRepository(private val context: Context) {
             joinRoadTrips = prefs[Keys.JOIN_ROAD_TRIPS] ?: true,
             dismissedMergeSuggestions = prefs[Keys.DISMISSED_MERGES] ?: emptySet(),
             weeklyReminderEnabled = prefs[Keys.WEEKLY_REMINDER] ?: true,
+            markEditedTrips = prefs[Keys.MARK_EDITED_TRIPS] ?: true,
             categoryColors = parseColors(prefs[Keys.CATEGORY_COLORS]),
         )
     }
@@ -107,6 +110,7 @@ class UserSettingsRepository(private val context: Context) {
             prefs[Keys.JOIN_ROAD_TRIPS] = next.joinRoadTrips
             prefs[Keys.DISMISSED_MERGES] = next.dismissedMergeSuggestions
             prefs[Keys.WEEKLY_REMINDER] = next.weeklyReminderEnabled
+            prefs[Keys.MARK_EDITED_TRIPS] = next.markEditedTrips
             prefs[Keys.CATEGORY_COLORS] = next.categoryColors.entries
                 .joinToString(";") { (c, argb) -> "${c.name}=${java.lang.Long.toHexString(argb)}" }
         }
@@ -150,6 +154,7 @@ class UserSettingsRepository(private val context: Context) {
         val JOIN_ROAD_TRIPS = booleanPreferencesKey("join_road_trips")
         val DISMISSED_MERGES = stringSetPreferencesKey("dismissed_merge_suggestions")
         val WEEKLY_REMINDER = booleanPreferencesKey("weekly_reminder")
+        val MARK_EDITED_TRIPS = booleanPreferencesKey("mark_edited_trips")
         val CATEGORY_COLORS = stringPreferencesKey("category_colors")
     }
 }

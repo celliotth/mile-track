@@ -165,6 +165,40 @@ class AppScreenshotsTest {
         compose.onNodeWithText("Trip detail").assertExists()
     }
 
+    /** Correcting the start to a saved place offers new miles; using and saving them marks the trip edited. */
+    @Test
+    @Config(qualifiers = "w393dp-h1500dp-xxhdpi")
+    fun correctingAnAddressSuggestsMiles() {
+        renderAll(ThemeMode.DARK, "fix_address", listOf("drives"))
+        val dao = app.database.driveDao()
+        // The newest sample trip: Home to Main St Office, 20.8 miles.
+        val before = runBlocking { dao.getBetween(0, Long.MAX_VALUE) }.maxByOrNull { it.startTimeMillis }!!
+        compose.onAllNodesWithTag("trip_card")[0].performClick()
+        settle()
+        compose.onNodeWithText("Start · Home").performSemanticsAction(androidx.compose.ui.semantics.SemanticsActions.SetText) {
+            it(androidx.compose.ui.text.AnnotatedString("Food"))
+        }
+        settle()
+        save("trip_address_typing_dark")
+        compose.onNodeWithText("Food Bank").performClick()
+        settle()
+        save("trip_miles_suggestion_dark")
+        compose.onNodeWithTag("miles_suggestion").assertExists()
+        compose.onNodeWithText("Use ", substring = true).performClick()
+        settle()
+        compose.onNodeWithTag("miles_suggestion").assertDoesNotExist()
+        compose.onNodeWithText("Recorded: 20.8").assertExists()
+        save("trip_miles_used_dark")
+        compose.onNodeWithText("Save").performSemanticsAction(androidx.compose.ui.semantics.SemanticsActions.OnClick)
+        settle()
+        val after = runBlocking { dao.getById(before.id) }!!
+        check(after.edited) { "Trip should be marked edited" }
+        check(after.recordedMiles == 20.8) { "Recorded miles: ${after.recordedMiles}" }
+        check(after.distanceMiles != before.distanceMiles) { "Miles did not change" }
+        check(after.startLatitude == 39.88) { "Start did not move: ${after.startLatitude}" }
+        check(after.startTimeMillis == before.startTimeMillis && after.category == before.category) { "Something else changed" }
+    }
+
     /** "Review" shows only trips without a category, also after opening one and coming back. */
     @Test
     fun toReviewShowsOnlyUncategorizedTrips() {
@@ -307,7 +341,10 @@ class AppScreenshotsTest {
             periodLabel = month.format(java.time.format.DateTimeFormatter.ofPattern("MMMM yyyy")),
             fromMillis = from,
             toMillisExclusive = to,
-            drives = drives.map { it.copy(purposeNotes = if (it.category == DriveCategory.VOLUNTEER) "Volunteer shift" else "") },
+            drives = drives.mapIndexed { i, d ->
+                d.copy(purposeNotes = if (d.category == DriveCategory.VOLUNTEER) "Volunteer shift" else "", edited = i % 5 == 1)
+            },
+            markEdited = true,
             places = places,
             rates = com.miletrack.app.domain.model.MileageRateResolver.irs(zone),
             zone = zone,

@@ -1,5 +1,6 @@
 package com.miletrack.app.domain.export
 
+import com.miletrack.app.domain.miles.TripEdits
 import com.miletrack.app.domain.model.DriveCategory
 import com.miletrack.app.domain.model.MileageRateResolver
 import com.miletrack.app.domain.model.MileageRates
@@ -18,6 +19,8 @@ data class CsvDriveRow(
     val organization: String = "",
     /** Which phone the trip came from; only shown in combined two-phone reports. */
     val source: String = "",
+    /** Changed by hand, and the user wants that marked. */
+    val edited: Boolean = false,
 )
 
 data class CsvExportResult(
@@ -52,10 +55,12 @@ class CsvExporter(
         var businessDeduction = 0.0
         val businessRatesUsed = sortedSetOf<Double>()
         val includePhone = rows.any { it.source.isNotBlank() }
+        // A column of its own, so the miles stay plain numbers a spreadsheet can add up.
+        val includeEdited = rows.any { it.edited }
         val sb = StringBuilder()
         sb.appendLine(
             "Date,Start Time,End Time,Start Address,End Address,Miles,Category,Organization/Client,Purpose/Notes" +
-                if (includePhone) ",Phone" else "",
+                (if (includePhone) ",Phone" else "") + (if (includeEdited) ",Edited" else ""),
         )
         for (row in rows.sortedBy { it.startTimeMillis }) {
             val start = Instant.ofEpochMilli(row.startTimeMillis).atZone(zoneId)
@@ -84,8 +89,10 @@ class CsvExporter(
                 escape(row.purposeNotes),
             )
             if (includePhone) cells += escape(row.source)
+            if (includeEdited) cells += if (row.edited) "*" else ""
             sb.appendLine(cells.joinToString(","))
         }
+        if (includeEdited) sb.appendLine(escape(TripEdits.REPORT_NOTE))
         sb.appendLine()
         sb.appendLine("Summary")
         sb.appendLine("Personal miles,${"%.2f".format(personal)}")

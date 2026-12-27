@@ -28,6 +28,11 @@ import com.miletrack.app.domain.reporting.DashboardAggregator
 import com.miletrack.app.domain.reporting.DashboardData
 import com.miletrack.app.domain.reporting.PeriodRangeCalculator
 import com.miletrack.app.domain.reporting.ReportingPeriod
+import com.miletrack.app.domain.miles.MilesSuggester
+import com.miletrack.app.domain.miles.MilesSuggestion
+import com.miletrack.app.domain.miles.PastTrip
+import com.miletrack.app.domain.miles.TripEdits
+import com.miletrack.app.domain.miles.TripPoint
 import com.miletrack.app.domain.model.DriveCategory
 import com.miletrack.app.domain.model.MileageRates
 import com.miletrack.app.domain.model.RuleAnchor
@@ -39,8 +44,10 @@ import com.miletrack.app.domain.rules.RulesEngine
 import com.miletrack.app.domain.rules.WorkHoursConfig
 import com.miletrack.app.domain.split.RoutePoint
 import com.miletrack.app.domain.split.TripSplit
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.withContext
 import java.time.YearMonth
 import java.time.ZoneId
 import java.util.Locale
@@ -204,6 +211,7 @@ class DriveRepository(
             endLongitude = completed.endLongitude,
             endAddress = endAddress,
             distanceMiles = previous.distanceMiles + unseenMiles + completed.distanceMiles,
+            recordedMiles = previous.recordedMiles?.let { it + unseenMiles + completed.distanceMiles },
             category = if (keepPreviousCategory) previous.category else category,
             appliedRuleId = if (keepPreviousCategory) previous.appliedRuleId else ruleId,
             organization = previous.organization.ifBlank { organization },
@@ -294,7 +302,8 @@ class DriveRepository(
         val theirs = otherBackup.drives
             .filter { it.startTimeMillis in from until to }
             .filter { (it.startTimeMillis to Math.round(it.distanceMiles * 100)) !in seen }
-        val rows = mine.map { it.toCsvRow(source = "This phone") } + theirs.map { it.toCsvRow(source = "Other phone") }
+        val mark = marksEditedTrips()
+        val rows = mine.map { it.toCsvRow("This phone", mark) } + theirs.map { it.toCsvRow("Other phone", mark) }
         return CsvExporter(zone, rateResolver(), use24HourTime).export(rows).csv
     }
 
@@ -322,8 +331,9 @@ class DriveRepository(
             driveDao.insert(drive.copy(isManual = true))
         } else {
             // Editing a tracked trip's details doesn't turn it into a hand-entered one.
-            val wasManual = driveDao.getById(drive.id)?.isManual ?: true
-            driveDao.update(drive.copy(isManual = wasManual))
+            val before = driveDao.getById(drive.id)
+            val saved = drive.copy(isManual = before?.isManual ?: true)
+            driveDao.update(if (before != null) TripEdits.mark(before, saved) else saved)
             drive.id
         }
     }
@@ -341,6 +351,8 @@ class DriveRepository(
             startAddress = if (a.startTimeMillis <= b.startTimeMillis) a.startAddress else b.startAddress,
             endAddress = if (a.endTimeMillis >= b.endTimeMillis) a.endAddress else b.endAddress,
             distanceMiles = a.distanceMiles + b.distanceMiles,
+            edited = a.edited || b.edited,
+            recordedMiles = if (a.recordedMiles == null && b.recordedMiles == null) null else a.milesRecorded + b.milesRecorded,
             organization = a.organization.ifBlank { b.organization },
             // Joining two tracked trips keeps it a tracked trip, so later stops can still auto-join.
             isManual = a.isManual || b.isManual,
@@ -361,6 +373,7 @@ class DriveRepository(
         val route = points.map { RoutePoint(it.latitude, it.longitude, it.timestampMillis) }
         if (!TripSplit.canSplit(route) || index !in TripSplit.splitRange(route)) return null
         val plan = TripSplit.preview(route, index, drive.distanceMiles)
+        val recorded = drive.recordedMiles?.let { TripSplit.preview(route, index, it) }
         val at = points[index]
         val splitAddress = geocoder.resolve(at.latitude, at.longitude)
         val second = drive.copy(
@@ -370,6 +383,7 @@ class DriveRepository(
             startLongitude = at.longitude,
             startAddress = splitAddress,
             distanceMiles = plan.secondMiles,
+            recordedMiles = recorded?.secondMiles,
             isManual = true,
         )
         val secondId = driveDao.insert(second)
@@ -383,6 +397,7 @@ class DriveRepository(
                 endLongitude = at.longitude,
                 endAddress = splitAddress,
                 distanceMiles = plan.firstMiles,
+                recordedMiles = recorded?.firstMiles,
                 isManual = true,
             ),
         )
@@ -453,8 +468,46 @@ class DriveRepository(
     }
 
     suspend fun exportCsv(fromMillis: Long, toMillis: Long, use24HourTime: Boolean = true): String {
-        val rows = driveDao.getBetween(fromMillis, toMillis).map { it.toCsvRow() }
+        val mark = marksEditedTrips()
+        val rows = driveDao.getBetween(fromMillis, toMillis).map { it.toCsvRow(markEdited = mark) }
         return CsvExporter(ZoneId.systemDefault(), rateResolver(), use24HourTime).export(rows).csv
+    }
+
+    /** Whether reports put a * on trips changed by hand (Settings, Backup and reports). */
+    suspend fun marksEditedTrips(): Boolean = settingsRepository.settings.first().markEditedTrips
+
+    /**
+     * Miles to suggest once a trip's start or end address was corrected, or null when there is
+     * nothing sensible to suggest. [driveId] is null for a trip being typed in.
+     */
+    suspend fun suggestMiles(driveId: Long?, start: TripPoint, end: TripPoint): MilesSuggestion? {
+        val drive = driveId?.let { driveDao.getById(it) }
+        val route = driveId?.let { drivePointDao.getForDrive(it) }.orEmpty()
+            .map { RoutePoint(it.latitude, it.longitude, it.timestampMillis) }
+            .ifEmpty {
+                // A tracked trip without its map line still has the two ends it recorded.
+                if (drive == null || drive.isManual || drive.edited) {
+                    emptyList()
+                } else {
+                    listOf(
+                        RoutePoint(drive.startLatitude, drive.startLongitude, drive.startTimeMillis),
+                        RoutePoint(drive.endLatitude, drive.endLongitude, drive.endTimeMillis),
+                    )
+                }
+            }
+        // Only miles the phone measured itself: not typed-in trips or ones changed by hand.
+        val past = driveDao.getBetween(0, Long.MAX_VALUE)
+            .filter { it.id != driveId && !it.isManual && !it.edited }
+            .map {
+                PastTrip(
+                    TripPoint(it.startLatitude, it.startLongitude),
+                    TripPoint(it.endLatitude, it.endLongitude),
+                    it.distanceMiles,
+                )
+            }
+        return withContext(Dispatchers.Default) {
+            MilesSuggester.suggest(route, drive?.milesRecorded ?: 0.0, start, end, past)
+        }
     }
 
     /** Saved places reduced to what's needed to name a trip's start or end. */
@@ -705,7 +758,7 @@ data class SavedDrive(
     val joinedPrevious: Boolean,
 )
 
-fun DriveEntity.toCsvRow(source: String = "") = CsvDriveRow(
+fun DriveEntity.toCsvRow(source: String = "", markEdited: Boolean = false) = CsvDriveRow(
     startTimeMillis = startTimeMillis,
     endTimeMillis = endTimeMillis,
     startAddress = startAddress,
@@ -715,6 +768,7 @@ fun DriveEntity.toCsvRow(source: String = "") = CsvDriveRow(
     purposeNotes = purposeNotes,
     organization = organization,
     source = source,
+    edited = markEdited && edited,
 )
 
 private fun PlaceEntity.toNamed() = NamedPlace(id, name, latitude, longitude, radiusMeters)

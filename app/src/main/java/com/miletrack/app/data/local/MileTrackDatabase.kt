@@ -16,7 +16,7 @@ import androidx.sqlite.db.SupportSQLiteDatabase
         DrivePointEntity::class,
         OdometerReadingEntity::class,
     ],
-    version = 4,
+    version = 5,
     exportSchema = false,
 )
 @TypeConverters(Converters::class)
@@ -33,15 +33,14 @@ abstract class MileTrackDatabase : RoomDatabase() {
 
         fun get(context: Context): MileTrackDatabase =
             instance ?: synchronized(this) {
-                instance ?: Room.databaseBuilder(
-                    context.applicationContext,
-                    MileTrackDatabase::class.java,
-                    "miletrack.db",
-                )
-                    .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4)
-                    .fallbackToDestructiveMigration()
-                    .build().also { instance = it }
+                instance ?: open(context, "miletrack.db").also { instance = it }
             }
+
+        internal fun open(context: Context, name: String): MileTrackDatabase =
+            Room.databaseBuilder(context.applicationContext, MileTrackDatabase::class.java, name)
+                .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5)
+                .fallbackToDestructiveMigration()
+                .build()
 
         private val MIGRATION_1_2 = object : Migration(1, 2) {
             override fun migrate(db: SupportSQLiteDatabase) {
@@ -81,6 +80,14 @@ abstract class MileTrackDatabase : RoomDatabase() {
                         "`reading` REAL NOT NULL, " +
                         "`note` TEXT NOT NULL)",
                 )
+            }
+        }
+
+        /** Remembers which trips were edited and what they recorded first. Keeps all existing data. */
+        private val MIGRATION_4_5 = object : Migration(4, 5) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE drives ADD COLUMN edited INTEGER NOT NULL DEFAULT 0")
+                db.execSQL("ALTER TABLE drives ADD COLUMN recordedMiles REAL")
             }
         }
     }

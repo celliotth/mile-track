@@ -400,6 +400,12 @@ fun SettingsScreen() {
                             checked = backupSettings.autoYearlyReport,
                             onCheckedChange = { on -> persistBackup { it.copy(autoYearlyReport = on) } },
                         )
+                        SettingSwitchRow(
+                            title = "Mark edited trips with *",
+                            subtitle = "On reports, for trips whose address, times or miles you changed",
+                            checked = settings.markEditedTrips,
+                            onCheckedChange = { on -> persist { s -> s.copy(markEditedTrips = on) } },
+                        )
                         ExpandingSettingRow("Save or share a report", summary = "Last 30 days, last month or last year") {
                             Button(
                                 onClick = {
