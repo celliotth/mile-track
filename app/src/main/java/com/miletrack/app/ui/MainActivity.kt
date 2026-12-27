@@ -29,6 +29,7 @@ import com.miletrack.app.domain.health.FixActionKind
 import com.miletrack.app.domain.health.HealthCheckRow
 import com.miletrack.app.health.PermissionHealthFixer
 import com.miletrack.app.tracking.DriveTrackingService
+import com.miletrack.app.ui.components.RestoreProgressDialog
 import com.miletrack.app.ui.navigation.DriveListFilterState
 import com.miletrack.app.ui.navigation.MileTrackNavHost
 import com.miletrack.app.ui.theme.MileTrackTheme
@@ -40,6 +41,7 @@ class MainActivity : ComponentActivity() {
         const val EXTRA_OPEN_BACKUP_PICKER = "open_backup_picker"
         const val EXTRA_SHOW_UNCLASSIFIED = "show_unclassified"
         const val EXTRA_OPEN_SETTINGS = "open_settings"
+        private const val STATE_RESTORE_MODE = "restore_mode"
     }
 
     private val app get() = application as MileTrackApplication
@@ -102,19 +104,20 @@ class MainActivity : ComponentActivity() {
         ActivityResultContracts.OpenDocument(),
     ) { uri: Uri? ->
         if (uri == null) return@registerForActivityResult
-        val json = contentResolver.openInputStream(uri)?.use {
-            it.readBytes().toString(Charsets.UTF_8)
-        } ?: return@registerForActivityResult
         val mode = pendingRestoreMode
-        lifecycleScope.launch {
-            runCatching { app.backupManager.restore(json, mode) }
-            app.permissionHealthMonitor.refresh()
+        val resolver = applicationContext.contentResolver
+        app.restoreRunner.start { onProgress ->
+            val json = checkNotNull(resolver.openInputStream(uri)) { "Can't open the backup file" }.use {
+                it.readBytes().toString(Charsets.UTF_8)
+            }
+            app.backupManager.restore(json, mode, onProgress)
         }
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         enableEdgeToEdge()
         super.onCreate(savedInstanceState)
+        savedInstanceState?.getString(STATE_RESTORE_MODE)?.let { pendingRestoreMode = RestoreMode.valueOf(it) }
         if (savedInstanceState == null) requestRuntimePermissions()
         lifecycleScope.launch { app.permissionHealthMonitor.refresh() }
         setContent {
@@ -144,6 +147,8 @@ class MainActivity : ComponentActivity() {
                     ) {
                         MileTrackNavHost()
                     }
+                    val restore by app.restoreRunner.state.collectAsState()
+                    restore?.let { RestoreProgressDialog(it, onClose = app.restoreRunner::dismiss) }
                     disclosure?.let { kind ->
                         LocationDisclosureDialog(
                             kind = kind,
@@ -168,6 +173,12 @@ class MainActivity : ComponentActivity() {
             launchBackupFolderPicker()
         }
         handleShowUnclassified(intent)
+    }
+
+    /** Android may close the app behind the file picker; a Merge must not come back as a Replace. */
+    override fun onSaveInstanceState(outState: Bundle) {
+        super.onSaveInstanceState(outState)
+        outState.putString(STATE_RESTORE_MODE, pendingRestoreMode.name)
     }
 
     private fun handleShowUnclassified(intent: Intent?) {

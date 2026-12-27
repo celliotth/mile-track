@@ -64,14 +64,16 @@ open class MileTrackApplication : Application() {
     val backupManager by lazy {
         BackupManager(
             this,
-            database.driveDao(),
-            database.placeDao(),
-            database.ruleDao(),
-            settingsRepository,
-            backupSettingsRepository,
-            safTreeStorage,
-            repository,
+            database,
+            userSettings = settingsRepository,
+            backupSettings = backupSettingsRepository,
+            saf = safTreeStorage,
+            repository = repository,
         )
+    }
+
+    val restoreRunner by lazy {
+        com.miletrack.app.data.backup.RestoreRunner(appScope, onFinished = { permissionHealthMonitor.refresh() })
     }
 
     override fun onCreate() {

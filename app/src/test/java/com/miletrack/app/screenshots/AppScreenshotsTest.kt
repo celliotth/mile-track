@@ -216,6 +216,40 @@ class AppScreenshotsTest {
         check(merged.endTimeMillis == newestThree.maxOf { it.endTimeMillis }) { "Wrong end" }
     }
 
+    /** The restore window at each stage, in dark and (while running) light. */
+    @Test
+    fun restoreProgress() {
+        val state = androidx.compose.runtime.mutableStateOf<com.miletrack.app.data.backup.RestoreState>(
+            com.miletrack.app.data.backup.RestoreState.Reading,
+        )
+        val mode = androidx.compose.runtime.mutableStateOf(ThemeMode.DARK)
+        compose.mainClock.autoAdvance = false
+        compose.setContent {
+            MileTrackTheme(themeMode = mode.value, accent = com.miletrack.app.ui.theme.AccentColor.ORANGE) {
+                Surface(modifier = Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
+                    com.miletrack.app.ui.components.RestoreProgressDialog(state.value, onClose = {})
+                }
+            }
+        }
+        fun shot(name: String, next: com.miletrack.app.data.backup.RestoreState, text: String) {
+            state.value = next
+            settle()
+            compose.onNodeWithText(text).assertExists()
+            val view = org.robolectric.shadows.ShadowDialog.getLatestDialog().window!!.decorView
+            val bitmap = Bitmap.createBitmap(view.width, view.height, Bitmap.Config.ARGB_8888)
+            view.draw(android.graphics.Canvas(bitmap))
+            File(outDir, "$name.png").outputStream().use { bitmap.compress(Bitmap.CompressFormat.PNG, 100, it) }
+        }
+        shot("restore_1_reading_dark", com.miletrack.app.data.backup.RestoreState.Reading, "Reading your backup…")
+        compose.onNodeWithText("Done").assertDoesNotExist()
+        shot("restore_2_adding_dark", com.miletrack.app.data.backup.RestoreState.Adding(41, 64), "41 of 64 trips")
+        compose.onNodeWithText("Done").assertDoesNotExist()
+        shot("restore_3_finished_dark", com.miletrack.app.data.backup.RestoreState.Finished(64), "Done")
+        shot("restore_4_failed_dark", com.miletrack.app.data.backup.RestoreState.Failed, "Close")
+        mode.value = ThemeMode.LIGHT
+        shot("restore_2_adding_light", com.miletrack.app.data.backup.RestoreState.Adding(41, 64), "41 of 64 trips")
+    }
+
     /** Text on screen where a line ends in the middle of a word ("Volun|teer"). */
     private fun brokenWords(): List<String> {
         val bad = mutableListOf<String>()

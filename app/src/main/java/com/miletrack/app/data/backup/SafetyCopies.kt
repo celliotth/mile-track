@@ -60,7 +60,7 @@ class SafetyCopies(private val context: Context, private val backupManager: Back
     }
 
     /** Puts back trips (and their routes, places and rules) that are missing now. Returns trips added. */
-    suspend fun restoreMissing(copy: Copy): Int = withContext(Dispatchers.IO) {
-        backupManager.restoreMissingTrips(BackupCodec.decode(copy.file.readText()))
+    suspend fun restoreMissing(copy: Copy, onProgress: (Int, Int) -> Unit): Int = withContext(Dispatchers.IO) {
+        backupManager.restoreMissingTrips(BackupCodec.decode(copy.file.readText()), onProgress)
     }
 }
