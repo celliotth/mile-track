@@ -33,15 +33,14 @@ abstract class MileTrackDatabase : RoomDatabase() {
 
         fun get(context: Context): MileTrackDatabase =
             instance ?: synchronized(this) {
-                instance ?: Room.databaseBuilder(
-                    context.applicationContext,
-                    MileTrackDatabase::class.java,
-                    "miletrack.db",
-                )
-                    .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5)
-                    .fallbackToDestructiveMigration()
-                    .build().also { instance = it }
+                instance ?: open(context, "miletrack.db").also { instance = it }
             }
+
+        internal fun open(context: Context, name: String): MileTrackDatabase =
+            Room.databaseBuilder(context.applicationContext, MileTrackDatabase::class.java, name)
+                .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5)
+                .fallbackToDestructiveMigration()
+                .build()
 
         private val MIGRATION_1_2 = object : Migration(1, 2) {
             override fun migrate(db: SupportSQLiteDatabase) {

@@ -19,7 +19,7 @@ class MigrationTest {
     @Test
     fun tripsFromVersion4AreKept() {
         val context = ApplicationProvider.getApplicationContext<Application>()
-        val file = context.getDatabasePath("miletrack.db")
+        val file = context.getDatabasePath(NAME)
         file.parentFile!!.mkdirs()
         // The database exactly as versions up to 1.9.133 created it.
         SQLiteDatabase.openOrCreateDatabase(file, null).use { db ->
@@ -53,7 +53,7 @@ class MigrationTest {
             db.version = 4
         }
 
-        val database = MileTrackDatabase.get(context)
+        val database = MileTrackDatabase.open(context, NAME)
         try {
             val trip = runBlocking { database.driveDao().getById(7) }!!
             assertEquals(12.5, trip.distanceMiles, 0.0)
@@ -64,5 +64,10 @@ class MigrationTest {
         } finally {
             database.close()
         }
+    }
+
+    private companion object {
+        /** Its own file: the app's database is shared by every test in the run. */
+        const val NAME = "migration-test.db"
     }
 }
