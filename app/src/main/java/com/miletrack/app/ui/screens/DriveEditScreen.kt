@@ -14,6 +14,7 @@ import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ExposedDropdownMenuBox
 import androidx.compose.material3.ExposedDropdownMenuDefaults
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.OutlinedTextField
@@ -32,6 +33,9 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import com.miletrack.app.data.local.DriveEntity
+import com.miletrack.app.data.settings.UserSettings
+import com.miletrack.app.domain.miles.MilesSuggestion
+import com.miletrack.app.domain.miles.TripPoint
 import com.miletrack.app.domain.model.DriveCategory
 import com.miletrack.app.map.OsmdroidMapView
 import com.miletrack.app.map.RouteOverlay
@@ -39,10 +43,15 @@ import com.miletrack.app.tracking.TrackingNotificationHelper
 import com.miletrack.app.ui.LocalAppContainer
 import com.miletrack.app.ui.components.DateTimePickerField
 import com.miletrack.app.ui.components.MileTrackScaffold
+import com.miletrack.app.ui.components.MilesSuggestionCard
+import com.miletrack.app.ui.components.TripAddressField
 import com.miletrack.app.domain.time.SystemTimeZone
 import com.miletrack.app.ui.places.AddPlaceSheet
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
+import java.time.Instant
 import java.time.LocalDateTime
+import java.time.ZoneId
 import java.util.Locale
 import org.osmdroid.util.GeoPoint
 
@@ -73,6 +82,10 @@ fun DriveEditScreen(driveId: Long?, onDone: () -> Unit) {
     var showSplit by remember { mutableStateOf(false) }
     // Exact stored distance, so opening and saving a trip without touching Miles doesn't round it.
     var originalMiles by remember { mutableStateOf<Double?>(null) }
+    /** The trip as it was opened, to leave what the user didn't touch exactly as recorded. */
+    var original by remember { mutableStateOf<DriveEntity?>(null) }
+    var suggestion by remember { mutableStateOf<MilesSuggestion?>(null) }
+    var suggestionJob by remember { mutableStateOf<Job?>(null) }
     val appContext = LocalContext.current.applicationContext
 
     LaunchedEffect(Unit) {
@@ -84,6 +97,7 @@ fun DriveEditScreen(driveId: Long?, onDone: () -> Unit) {
             container.repository.getDrive(driveId)?.let { drive ->
                 miles = formatMiles(drive.distanceMiles)
                 originalMiles = drive.distanceMiles
+                original = drive
                 notes = drive.purposeNotes
                 organization = drive.organization
                 startAddress = drive.startAddress
@@ -119,6 +133,20 @@ fun DriveEditScreen(driveId: Long?, onDone: () -> Unit) {
 
     val hasRoute = (startLat != 0.0 || startLng != 0.0) && (endLat != 0.0 || endLng != 0.0)
 
+    val settings by container.settingsRepository.settings.collectAsState(initial = UserSettings())
+
+    /** After an address was picked: work out what the miles should be, and offer that if it differs. */
+    fun suggestMiles() {
+        suggestionJob?.cancel()
+        suggestion = null
+        if ((startLat == 0.0 && startLng == 0.0) || (endLat == 0.0 && endLng == 0.0)) return
+        val from = TripPoint(startLat, startLng)
+        val to = TripPoint(endLat, endLng)
+        suggestionJob = scope.launch {
+            suggestion = container.repository.suggestMiles(driveId, from, to)
+        }
+    }
+
     MileTrackScaffold(title = if (driveId == null) "Add drive" else "Trip detail") { padding ->
         Column(
             modifier = Modifier
@@ -135,7 +163,18 @@ fun DriveEditScreen(driveId: Long?, onDone: () -> Unit) {
                     route = RouteOverlay(startLat, startLng, endLat, endLng, routePath),
                 )
             }
-            OutlinedTextField(miles, { miles = it }, label = { Text("Miles") }, modifier = Modifier.fillMaxWidth())
+            val recorded = original?.milesRecorded?.let { formatMiles(it) }
+            OutlinedTextField(
+                miles,
+                { miles = it },
+                label = { Text("Miles") },
+                supportingText = if (recorded != null && recorded != miles) {
+                    { Text("Recorded: $recorded") }
+                } else {
+                    null
+                },
+                modifier = Modifier.fillMaxWidth(),
+            )
             DateTimePickerField(
                 label = "Start",
                 dateTime = startDateTime,
@@ -150,10 +189,19 @@ fun DriveEditScreen(driveId: Long?, onDone: () -> Unit) {
                 modifier = Modifier.fillMaxWidth(),
                 zoneId = zone,
             )
-            OutlinedTextField(
-                startAddress,
-                { startAddress = it },
-                label = { Text(startPlaceName?.let { "Start · $it" } ?: "Start address") },
+            TripAddressField(
+                value = startAddress,
+                label = startPlaceName?.let { "Start · $it" } ?: "Start address",
+                places = savedPlaces,
+                near = nearPoint(startLat, startLng) ?: nearPoint(endLat, endLng),
+                useMetric = settings.useMetric,
+                onTextChange = { startAddress = it },
+                onPick = { address, point ->
+                    startAddress = address
+                    startLat = point.latitude
+                    startLng = point.longitude
+                    suggestMiles()
+                },
                 modifier = Modifier.fillMaxWidth(),
             )
             if (hasRoute && startPlaceName == null) {
@@ -161,14 +209,48 @@ fun DriveEditScreen(driveId: Long?, onDone: () -> Unit) {
                     Text("Save start as place")
                 }
             }
-            OutlinedTextField(
-                endAddress,
-                { endAddress = it },
-                label = { Text(endPlaceName?.let { "End · $it" } ?: "End address") },
+            TripAddressField(
+                value = endAddress,
+                label = endPlaceName?.let { "End · $it" } ?: "End address",
+                places = savedPlaces,
+                near = nearPoint(endLat, endLng) ?: nearPoint(startLat, startLng),
+                useMetric = settings.useMetric,
+                onTextChange = { endAddress = it },
+                onPick = { address, point ->
+                    endAddress = address
+                    endLat = point.latitude
+                    endLng = point.longitude
+                    suggestMiles()
+                },
                 modifier = Modifier.fillMaxWidth(),
             )
             if (hasRoute && endPlaceName == null) {
                 OutlinedButton(onClick = { showSaveEndPlace = true }) { Text("Save end as place") }
+            }
+            suggestion?.let { s ->
+                val suggested = formatMiles(s.miles)
+                if (suggested == miles) {
+                    Text(
+                        "The miles still fit the new address.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.padding(vertical = 8.dp),
+                    )
+                } else {
+                    MilesSuggestionCard(
+                        suggestedMiles = suggested,
+                        currentMiles = miles.ifBlank { "0" },
+                        explanation = s.source.explanation,
+                        start = TripPoint(startLat, startLng),
+                        end = TripPoint(endLat, endLng),
+                        onUse = {
+                            miles = suggested
+                            suggestion = null
+                        },
+                        onKeep = { suggestion = null },
+                        modifier = Modifier.padding(vertical = 8.dp),
+                    )
+                }
             }
             OutlinedTextField(notes, { notes = it }, label = { Text("Purpose / notes") }, modifier = Modifier.fillMaxWidth())
             OutlinedTextField(
@@ -219,8 +301,8 @@ fun DriveEditScreen(driveId: Long?, onDone: () -> Unit) {
                 Button(
                     onClick = {
                         scope.launch {
-                            val start = startDateTime.atZone(zone).toInstant().toEpochMilli()
-                            val end = endDateTime.atZone(zone).toInstant().toEpochMilli()
+                            val start = millisOf(startDateTime, zone, original?.startTimeMillis)
+                            val end = millisOf(endDateTime, zone, original?.endTimeMillis)
                             val entity = DriveEntity(
                                 id = driveId ?: 0,
                                 startTimeMillis = start,
@@ -294,6 +376,15 @@ fun DriveEditScreen(driveId: Long?, onDone: () -> Unit) {
 
 private fun suggestPlaceName(address: String): String =
     address.substringBefore(',').ifBlank { "Place" }
+
+/** 0,0 means the trip has no location there. */
+private fun nearPoint(latitude: Double, longitude: Double): TripPoint? =
+    if (latitude == 0.0 && longitude == 0.0) null else TripPoint(latitude, longitude)
+
+/** The picked time, or exactly [recorded] when it wasn't changed (the hour a clock change repeats has two). */
+private fun millisOf(picked: LocalDateTime, zone: ZoneId, recorded: Long?): Long =
+    recorded?.takeIf { LocalDateTime.ofInstant(Instant.ofEpochMilli(it), zone) == picked }
+        ?: picked.atZone(zone).toInstant().toEpochMilli()
 
 /** One decimal place, like the odometer — 5.575124501209343 → "5.6". */
 private fun formatMiles(miles: Double): String = String.format(Locale.US, "%.1f", miles)

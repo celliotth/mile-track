@@ -22,4 +22,10 @@ data class DriveEntity(
     val appliedRuleId: Long? = null,
     /** Charity, troop, or client this trip was for (IRS records want the organization named). */
     val organization: String = "",
-)
+    /** The address, times or miles were changed by hand after the trip was saved. */
+    val edited: Boolean = false,
+    /** What the phone measured, kept when the user changes the miles; null while they match. */
+    val recordedMiles: Double? = null,
+) {
+    val milesRecorded: Double get() = recordedMiles ?: distanceMiles
+}
