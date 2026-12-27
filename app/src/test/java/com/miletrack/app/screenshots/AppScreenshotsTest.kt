@@ -158,6 +158,53 @@ class AppScreenshotsTest {
         compose.onNodeWithText("Trip detail").assertExists()
     }
 
+    /** "To review" shows only trips without a category, also after opening one and coming back. */
+    @Test
+    fun toReviewShowsOnlyUncategorizedTrips() {
+        renderAll(ThemeMode.DARK, "filter", listOf("drives"))
+        fun cards() = compose.onAllNodesWithTag("trip_card").fetchSemanticsNodes().size
+        check(cards() > 1) { "Expected several sample trips, got ${cards()}" }
+        compose.onNodeWithTag("filter_review").performClick()
+        settle()
+        save("drives_to_review_dark")
+        check(cards() == 1) { "Expected only the uncategorized sample trip, got ${cards()}" }
+        compose.onAllNodesWithTag("trip_card")[0].performClick()
+        settle()
+        compose.onNodeWithText("Trip detail").assertExists()
+        compose.runOnUiThread { compose.activity.onBackPressedDispatcher.onBackPressed() }
+        settle()
+        check(cards() == 1) { "Filter was lost after opening a trip, got ${cards()}" }
+        compose.onNodeWithText("Business").performClick()
+        settle()
+        save("drives_all_caught_up_dark")
+        compose.onNodeWithText("All caught up").assertExists()
+        compose.onNodeWithTag("filter_all").performClick()
+        settle()
+        check(cards() > 1) { "\"All\" should bring every trip back, got ${cards()}" }
+    }
+
+    /** Merge takes any number of trips: three picked trips become one with all their miles. */
+    @Test
+    fun mergesThreeTripsAtOnce() {
+        renderAll(ThemeMode.DARK, "merge", listOf("drives"))
+        val dao = app.database.driveDao()
+        val before = runBlocking { dao.getBetween(0, Long.MAX_VALUE) }
+        val newestThree = before.sortedByDescending { it.startTimeMillis }.take(3)
+        compose.onNodeWithText("Merge").performClick()
+        settle()
+        repeat(3) { compose.onAllNodesWithTag("trip_card")[it].performClick(); settle() }
+        save("drives_merge_three_dark")
+        compose.onNodeWithText("3 picked", substring = true).assertExists()
+        compose.onNodeWithText("Merge").performClick()
+        settle()
+        val after = runBlocking { dao.getBetween(0, Long.MAX_VALUE) }
+        check(after.size == before.size - 2) { "Expected ${before.size - 2} trips, got ${after.size}" }
+        val merged = after.maxByOrNull { it.distanceMiles }!!
+        check(kotlin.math.abs(merged.distanceMiles - newestThree.sumOf { it.distanceMiles }) < 0.01) { "Miles: ${merged.distanceMiles}" }
+        check(merged.startTimeMillis == newestThree.minOf { it.startTimeMillis }) { "Wrong start" }
+        check(merged.endTimeMillis == newestThree.maxOf { it.endTimeMillis }) { "Wrong end" }
+    }
+
     /** Text on screen where a line ends in the middle of a word ("Volun|teer"). */
     private fun brokenWords(): List<String> {
         val bad = mutableListOf<String>()

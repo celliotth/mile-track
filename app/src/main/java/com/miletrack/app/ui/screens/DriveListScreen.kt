@@ -102,7 +102,9 @@ fun DriveListScreen(
     val appContext = LocalContext.current.applicationContext
     var mergeSelectMode by remember { mutableStateOf(false) }
     var selectedForMerge by remember { mutableStateOf(setOf<Long>()) }
-    var categoryFilter by remember { mutableStateOf<DriveCategory?>(null) }
+    // Kept while a trip is open, so coming back from it still shows only the trips to review.
+    var categoryFilter by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf<DriveCategory?>(null) }
+    val listState = androidx.compose.foundation.lazy.rememberLazyListState()
     var askPassenger by remember { mutableStateOf(false) }
     // Re-check every minute so a timed passenger mode disappears when it ends.
     var minuteTick by remember { mutableStateOf(0L) }
@@ -158,51 +160,66 @@ fun DriveListScreen(
         topBar = {
             val totalMiles = visibleDrives.sumOf { it.distanceMiles } * if (settings.useMetric) 1.60934 else 1.0
             val unclassifiedCount = drives.count { it.category == DriveCategory.UNCLASSIFIED }
-            com.miletrack.app.ui.components.MileHeader(
-                title = when {
-                    mergeSelectMode -> "Pick 2 trips"
-                    categoryFilter != null -> categoryFilter!!.label
-                    else -> "Trips"
-                },
-                subtitle = when {
-                    mergeSelectMode -> "Tap two trips to merge them into one"
-                    else -> "${visibleDrives.size} trips · %.0f %s".format(totalMiles, if (settings.useMetric) "km" else "mi") +
-                        if (unclassifiedCount > 0 && categoryFilter == null) " · $unclassifiedCount to review" else ""
-                },
-                actions = {
-                    if (mergeSelectMode) {
-                        TextButton(onClick = { exitMergeMode() }) { Text("Cancel") }
-                        TextButton(
-                            enabled = selectedForMerge.size == 2,
-                            onClick = {
-                                val ids = selectedForMerge.toList()
-                                scope.launch {
-                                    container.repository.mergeDrives(ids[0], ids[1])
+            Column {
+                com.miletrack.app.ui.components.MileHeader(
+                    title = when {
+                        mergeSelectMode -> "Pick trips"
+                        else -> "Trips"
+                    },
+                    subtitle = when {
+                        mergeSelectMode && selectedForMerge.isEmpty() -> "Tap every trip to join into one"
+                        mergeSelectMode -> {
+                            val miles = drives.filter { it.id in selectedForMerge }.sumOf { it.distanceMiles }
+                            "${selectedForMerge.size} picked · %.1f %s".format(
+                                if (settings.useMetric) miles * 1.60934 else miles,
+                                if (settings.useMetric) "km" else "mi",
+                            )
+                        }
+                        else -> "${visibleDrives.size} trips · %.0f %s".format(totalMiles, if (settings.useMetric) "km" else "mi")
+                    },
+                    actions = {
+                        if (mergeSelectMode) {
+                            TextButton(onClick = { exitMergeMode() }) { Text("Cancel") }
+                            TextButton(
+                                enabled = selectedForMerge.size >= 2,
+                                onClick = {
+                                    val ids = selectedForMerge.toList()
                                     exitMergeMode()
+                                    scope.launch { container.repository.mergeAll(ids) }
+                                },
+                            ) { Text("Merge") }
+                        } else {
+                            TextButton(
+                                enabled = drives.size >= 2,
+                                onClick = {
+                                    mergeSelectMode = true
+                                    selectedForMerge = emptySet()
+                                },
+                            ) { Text("Merge") }
+                            TextButton(onClick = onOpenRules) { Text("Rules") }
+                            if (!passengerOn) {
+                                androidx.compose.material3.IconButton(onClick = { askPassenger = true }) {
+                                    Icon(
+                                        Icons.Default.AirlineSeatReclineNormal,
+                                        contentDescription = "Passenger mode",
+                                        tint = MaterialTheme.colorScheme.primary,
+                                    )
                                 }
-                            },
-                        ) { Text("Merge") }
-                    } else {
-                        TextButton(
-                            enabled = drives.size >= 2,
-                            onClick = {
-                                mergeSelectMode = true
-                                selectedForMerge = emptySet()
-                            },
-                        ) { Text("Merge") }
-                        TextButton(onClick = onOpenRules) { Text("Rules") }
-                        if (!passengerOn) {
-                            androidx.compose.material3.IconButton(onClick = { askPassenger = true }) {
-                                Icon(
-                                    Icons.Default.AirlineSeatReclineNormal,
-                                    contentDescription = "Passenger mode",
-                                    tint = MaterialTheme.colorScheme.primary,
-                                )
                             }
                         }
-                    }
-                },
-            )
+                    },
+                )
+                if (drives.isNotEmpty()) {
+                    TripFilterButtons(
+                        reviewOnly = categoryFilter == DriveCategory.UNCLASSIFIED,
+                        reviewCount = unclassifiedCount,
+                        onReviewOnly = { only ->
+                            categoryFilter = if (only) DriveCategory.UNCLASSIFIED else null
+                            scope.launch { listState.scrollToItem(0) }
+                        },
+                    )
+                }
+            }
         },
         floatingActionButton = {
             if (!mergeSelectMode) {
@@ -239,6 +256,7 @@ fun DriveListScreen(
             }
         } else {
             LazyColumn(
+                state = listState,
                 modifier = Modifier
                     .fillMaxSize()
                     .padding(padding),
@@ -292,10 +310,18 @@ fun DriveListScreen(
                         )
                     }
                 }
-                if (categoryFilter != null) {
+                if (categoryFilter != null && visibleDrives.isEmpty() && drives.isNotEmpty()) {
                     item {
-                        TextButton(onClick = { categoryFilter = null }) {
-                            Text("Clear filter")
+                        Column(
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                            modifier = Modifier.fillMaxWidth().padding(horizontal = 24.dp, vertical = 48.dp),
+                        ) {
+                            Text("All caught up", style = MaterialTheme.typography.titleLarge)
+                            Text(
+                                "Every trip has a category.",
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.padding(top = 4.dp),
+                            )
                         }
                     }
                 }
@@ -314,10 +340,8 @@ fun DriveListScreen(
                         onToggleSelect = {
                             selectedForMerge = if (selected) {
                                 selectedForMerge - drive.id
-                            } else if (selectedForMerge.size < 2) {
-                                selectedForMerge + drive.id
                             } else {
-                                selectedForMerge
+                                selectedForMerge + drive.id
                             }
                         },
                         onBusiness = { org ->
@@ -369,6 +393,28 @@ fun DriveListScreen(
                 }
             }
         }
+    }
+}
+
+/** "All" and "To review" at the top of the list: show every trip, or only those without a category. */
+@Composable
+private fun TripFilterButtons(reviewOnly: Boolean, reviewCount: Int, onReviewOnly: (Boolean) -> Unit) {
+    Row(
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+        modifier = Modifier.padding(horizontal = 16.dp),
+    ) {
+        androidx.compose.material3.FilterChip(
+            selected = !reviewOnly,
+            onClick = { onReviewOnly(false) },
+            label = { Text("All") },
+            modifier = Modifier.testTag("filter_all"),
+        )
+        androidx.compose.material3.FilterChip(
+            selected = reviewOnly,
+            onClick = { onReviewOnly(true) },
+            label = { Text(if (reviewCount > 0) "To review ($reviewCount)" else "To review") },
+            modifier = Modifier.testTag("filter_review"),
+        )
     }
 }
 

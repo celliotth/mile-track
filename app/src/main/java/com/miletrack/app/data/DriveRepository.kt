@@ -404,11 +404,16 @@ class DriveRepository(
         if (deleted.points.isNotEmpty()) drivePointDao.insertAll(deleted.points)
     }
 
-    /** Joins several trips into the first one, in order, e.g. the legs of one road trip. */
+    /**
+     * Joins several trips into the first one, in order, e.g. the legs of one road trip. Always
+     * finishes once started, so leaving the screen halfway can't leave a trip half merged.
+     */
     suspend fun mergeAll(ids: List<Long>) {
         if (ids.size < 2) return
-        val first = ids.first()
-        for (id in ids.drop(1)) mergeDrives(first, id)
+        kotlinx.coroutines.withContext(kotlinx.coroutines.NonCancellable) {
+            val first = ids.first()
+            for (id in ids.drop(1)) mergeDrives(first, id)
+        }
     }
 
     /** Trips that look like one split road trip, newest group first, for one-tap merge offers. */
