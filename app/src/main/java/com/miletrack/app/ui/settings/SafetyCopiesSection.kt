@@ -1,6 +1,5 @@
 package com.miletrack.app.ui.settings
 
-import android.widget.Toast
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.padding
@@ -74,19 +73,7 @@ fun SafetyCopiesSection() {
             confirmButton = {
                 TextButton(onClick = {
                     confirm = null
-                    scope.launch {
-                        val added = runCatching { safety.restoreMissing(copy) }.getOrElse { -1 }
-                        Toast.makeText(
-                            context,
-                            when {
-                                added < 0 -> "Couldn't read that copy"
-                                added == 0 -> "No missing trips in that copy"
-                                else -> "Brought back $added trip${if (added == 1) "" else "s"}"
-                            },
-                            Toast.LENGTH_LONG,
-                        ).show()
-                        refresh++
-                    }
+                    container.restoreRunner?.start { onProgress -> safety.restoreMissing(copy, onProgress) }
                 }) { Text("Restore") }
             },
             dismissButton = { TextButton(onClick = { confirm = null }) { Text("Cancel") } },
