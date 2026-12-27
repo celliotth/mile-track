@@ -75,6 +75,7 @@ fun MileHeader(
     modifier: Modifier = Modifier,
     subtitle: String? = null,
     leading: (@Composable () -> Unit)? = null,
+    middle: (@Composable () -> Unit)? = null,
     actions: @Composable RowScope.() -> Unit = {},
 ) {
     Box(
@@ -90,15 +91,17 @@ fun MileHeader(
             if (leading != null) {
                 Box(Modifier.padding(bottom = 4.dp)) { leading() }
             }
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Text(
-                    title,
-                    style = MaterialTheme.typography.headlineMedium,
-                    color = MaterialTheme.colorScheme.onBackground,
-                    modifier = Modifier.weight(1f),
-                )
-                Row(verticalAlignment = Alignment.CenterVertically, content = actions)
-            }
+            HeaderRow(
+                title = {
+                    Text(
+                        title,
+                        style = MaterialTheme.typography.headlineMedium,
+                        color = MaterialTheme.colorScheme.onBackground,
+                    )
+                },
+                middle = { middle?.invoke() },
+                actions = { Row(verticalAlignment = Alignment.CenterVertically, content = actions) },
+            )
             // Full width under the title and buttons, so small phones don't squeeze it.
             if (subtitle != null) {
                 Text(
@@ -107,6 +110,49 @@ fun MileHeader(
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     modifier = Modifier.padding(end = 8.dp),
                 )
+            }
+        }
+    }
+}
+
+/**
+ * Title on the left, actions on the right and [middle] centered in the space between them. When
+ * [middle] doesn't fit there (small phone, large text) it goes on its own line under the title.
+ */
+@Composable
+private fun HeaderRow(
+    title: @Composable () -> Unit,
+    middle: @Composable () -> Unit,
+    actions: @Composable () -> Unit,
+) {
+    androidx.compose.ui.layout.Layout(
+        contents = listOf(title, middle, actions),
+        modifier = Modifier.fillMaxWidth(),
+    ) { (titles, middles, actionRows), constraints ->
+        val width = constraints.maxWidth
+        val loose = constraints.copy(minWidth = 0, minHeight = 0)
+        val gap = 8.dp.roundToPx()
+        val right = actionRows.first().measure(loose)
+        val left = titles.first().measure(loose.copy(maxWidth = (width - right.width).coerceAtLeast(0)))
+        val mid = middles.firstOrNull()?.measure(loose)
+        val rowHeight = maxOf(left.height, right.height)
+        val space = width - left.width - right.width
+        val fits = mid == null || mid.width + 2 * gap <= space
+        val height = when {
+            mid == null -> rowHeight
+            fits -> maxOf(rowHeight, mid.height)
+            else -> rowHeight + mid.height
+        }
+        val lineHeight = if (fits) height else rowHeight
+        layout(width, height) {
+            left.placeRelative(0, (lineHeight - left.height) / 2)
+            right.placeRelative(width - right.width, (lineHeight - right.height) / 2)
+            if (mid != null) {
+                if (fits) {
+                    mid.placeRelative(left.width + (space - mid.width) / 2, (lineHeight - mid.height) / 2)
+                } else {
+                    mid.placeRelative(0, rowHeight)
+                }
             }
         }
     }
