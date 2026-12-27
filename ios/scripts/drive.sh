@@ -18,8 +18,11 @@ xcrun simctl privacy "$UDID" grant location-always "$BUNDLE"
 xcrun simctl privacy "$UDID" grant motion "$BUNDLE"
 xcrun simctl location "$UDID" set "$A"
 
-DATA=$(xcrun simctl get_app_container "$UDID" "$BUNDLE" data)
-FILES="$DATA/Library/Application Support/LocalMiles"
+# The app's folder can move on its first launch, so look it up again each time it is needed.
+data() { xcrun simctl get_app_container "$UDID" "$BUNDLE" data; }
+xcrun simctl launch "$UDID" "$BUNDLE" >/dev/null; sleep 5
+xcrun simctl terminate "$UDID" "$BUNDLE"; sleep 2
+FILES="$(data)/Library/Application Support/LocalMiles"
 mkdir -p "$FILES"
 echo '{"settings":{"onboarded":true,"stopTimeoutMinutes":3}}' > "$FILES/data.json"
 
@@ -42,9 +45,9 @@ xcrun simctl launch "$UDID" "$BUNDLE" >/dev/null; sleep 6
 xcrun simctl io "$UDID" screenshot "$OUT/20-after-drive.png" >/dev/null
 xcrun simctl terminate "$UDID" "$BUNDLE"; sleep 3
 echo "---- detection log ----"
-plutil -extract detectionLog json -o - "$DATA/Library/Preferences/$BUNDLE.plist" | python3 -c 'import json,sys; print("\n".join(json.load(sys.stdin)))' || true
+xcrun simctl spawn "$UDID" defaults read "$BUNDLE" detectionLog || true
 echo "---- trips ----"
-python3 - "$FILES/data.json" <<'P'
+python3 - "$(data)/Library/Application Support/LocalMiles/data.json" <<'P'
 import json, sys
 drives = json.load(open(sys.argv[1])).get("drives", [])
 for d in drives:
