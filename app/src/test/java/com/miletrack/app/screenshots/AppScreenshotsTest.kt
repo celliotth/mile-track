@@ -7,7 +7,10 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.asAndroidBitmap
+import androidx.compose.ui.test.assert
+import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.captureToImage
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onRoot
@@ -15,6 +18,9 @@ import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.click
+import androidx.compose.ui.test.performSemanticsAction
+import androidx.compose.ui.test.performTouchInput
 import androidx.test.core.app.ApplicationProvider
 import com.miletrack.app.data.local.DriveEntity
 import com.miletrack.app.data.local.DrivePointEntity
@@ -60,7 +66,11 @@ class AppScreenshotsTest {
     fun seed() {
         assumeTrue(System.getProperty("miletrack.screenshots") == "true")
         outDir.mkdirs()
-        runBlocking { SampleData.insert(app) }
+        // The tests share one database, and some change trips: start each from the same samples.
+        runBlocking {
+            kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { app.database.clearAllTables() }
+            SampleData.insert(app)
+        }
     }
 
     @Test
@@ -100,6 +110,10 @@ class AppScreenshotsTest {
             settle()
             broken += brokenWords().map { "$tab: $it" }
         }
+        eachSettingsGroup { group ->
+            save("settings_${group}_narrow_bigtext")
+            broken += brokenWords().map { "settings $group: $it" }
+        }
         compose.onNodeWithTag("nav_drives").performClick()
         settle()
         compose.onNodeWithText("Rules").performClick()
@@ -111,6 +125,30 @@ class AppScreenshotsTest {
         save("add_rule_narrow_bigtext")
         broken += brokenWords().map { "add rule: $it" }
         if (broken.isNotEmpty()) throw AssertionError("Words split across lines:\n" + broken.distinct().joinToString("\n"))
+    }
+
+    /** Opens each drop-down on the Settings tab in turn; opening one closes the one before. */
+    private fun eachSettingsGroup(check: (String) -> Unit) {
+        listOf("driving", "mileage", "help", "look", "backup", "about").forEach { group ->
+            // Not performScrollTo(): it loops forever while the test clock is paused.
+            compose.onNodeWithTag("settings_group_$group")
+                .performSemanticsAction(androidx.compose.ui.semantics.SemanticsActions.OnClick)
+            settle()
+            // The page itself must bring the opened group's title on screen.
+            compose.onNodeWithTag("settings_group_$group").assertIsDisplayed().assert(
+                androidx.compose.ui.test.SemanticsMatcher.expectValue(
+                    androidx.compose.ui.semantics.SemanticsProperties.StateDescription, "Open",
+                ),
+            )
+            check(group)
+        }
+    }
+
+    /** Settings in light mode with one group open. */
+    @Test
+    fun settingsGroupLight() {
+        renderAll(ThemeMode.LIGHT, "light_groups", listOf("settings"))
+        eachSettingsGroup { save("settings_${it}_light") }
     }
 
     /** Tapping a trip opens Trip detail, also after visiting another tab and coming back. */
@@ -125,6 +163,125 @@ class AppScreenshotsTest {
         settle()
         save("trip_detail_light")
         compose.onNodeWithText("Trip detail").assertExists()
+    }
+
+    /** Correcting the start to a saved place offers new miles; using and saving them marks the trip edited. */
+    @Test
+    @Config(qualifiers = "w393dp-h1500dp-xxhdpi")
+    fun correctingAnAddressSuggestsMiles() {
+        renderAll(ThemeMode.DARK, "fix_address", listOf("drives"))
+        val dao = app.database.driveDao()
+        // The newest sample trip: Home to Main St Office, 20.8 miles.
+        val before = runBlocking { dao.getBetween(0, Long.MAX_VALUE) }.maxByOrNull { it.startTimeMillis }!!
+        compose.onAllNodesWithTag("trip_card")[0].performClick()
+        settle()
+        compose.onNodeWithText("Start · Home").performSemanticsAction(androidx.compose.ui.semantics.SemanticsActions.SetText) {
+            it(androidx.compose.ui.text.AnnotatedString("Food"))
+        }
+        settle()
+        save("trip_address_typing_dark")
+        compose.onNodeWithText("Food Bank").performClick()
+        settle()
+        save("trip_miles_suggestion_dark")
+        compose.onNodeWithTag("miles_suggestion").assertExists()
+        compose.onNodeWithText("Use ", substring = true).performClick()
+        settle()
+        compose.onNodeWithTag("miles_suggestion").assertDoesNotExist()
+        compose.onNodeWithText("Recorded: 20.8").assertExists()
+        save("trip_miles_used_dark")
+        compose.onNodeWithText("Save").performSemanticsAction(androidx.compose.ui.semantics.SemanticsActions.OnClick)
+        settle()
+        val after = runBlocking { dao.getById(before.id) }!!
+        check(after.edited) { "Trip should be marked edited" }
+        check(after.recordedMiles == 20.8) { "Recorded miles: ${after.recordedMiles}" }
+        check(after.distanceMiles != before.distanceMiles) { "Miles did not change" }
+        check(after.startLatitude == 39.88) { "Start did not move: ${after.startLatitude}" }
+        check(after.startTimeMillis == before.startTimeMillis && after.category == before.category) { "Something else changed" }
+    }
+
+    /** "Review" shows only trips without a category, also after opening one and coming back. */
+    @Test
+    fun toReviewShowsOnlyUncategorizedTrips() {
+        renderAll(ThemeMode.DARK, "filter", listOf("drives"))
+        fun cards() = compose.onAllNodesWithTag("trip_card").fetchSemanticsNodes().size
+        check(cards() > 1) { "Expected several sample trips, got ${cards()}" }
+        compose.onNodeWithText("Review 1").performClick()
+        settle()
+        save("drives_to_review_dark")
+        check(cards() == 1) { "Expected only the uncategorized sample trip, got ${cards()}" }
+        // Near the card's top: the middle of a card waiting for a category is its text box.
+        compose.onAllNodesWithTag("trip_card")[0].performTouchInput { click(Offset(centerX, height * 0.08f)) }
+        settle()
+        compose.onNodeWithText("Trip detail").assertExists()
+        compose.runOnUiThread { compose.activity.onBackPressedDispatcher.onBackPressed() }
+        settle()
+        check(cards() == 1) { "Filter was lost after opening a trip, got ${cards()}" }
+        compose.onNodeWithText("Show all").performClick()
+        settle()
+        check(cards() > 1) { "\"Show all\" should bring every trip back, got ${cards()}" }
+        compose.onNodeWithText("Review 1").performClick()
+        settle()
+        compose.onNodeWithText("Business").performClick()
+        settle()
+        save("drives_review_done_dark")
+        check(cards() > 1) { "Every trip should be back once none need review, got ${cards()}" }
+        compose.onNodeWithTag("review_button").assertDoesNotExist()
+    }
+
+    /** Merge takes any number of trips: three picked trips become one with all their miles. */
+    @Test
+    fun mergesThreeTripsAtOnce() {
+        renderAll(ThemeMode.DARK, "merge", listOf("drives"))
+        val dao = app.database.driveDao()
+        val before = runBlocking { dao.getBetween(0, Long.MAX_VALUE) }
+        val newestThree = before.sortedByDescending { it.startTimeMillis }.take(3)
+        compose.onNodeWithText("Merge").performClick()
+        settle()
+        repeat(3) { compose.onAllNodesWithTag("trip_card")[it].performClick(); settle() }
+        save("drives_merge_three_dark")
+        compose.onNodeWithText("3 picked", substring = true).assertExists()
+        compose.onNodeWithText("Merge").performClick()
+        settle()
+        val after = runBlocking { dao.getBetween(0, Long.MAX_VALUE) }
+        check(after.size == before.size - 2) { "Expected ${before.size - 2} trips, got ${after.size}" }
+        val merged = after.maxByOrNull { it.distanceMiles }!!
+        check(kotlin.math.abs(merged.distanceMiles - newestThree.sumOf { it.distanceMiles }) < 0.01) { "Miles: ${merged.distanceMiles}" }
+        check(merged.startTimeMillis == newestThree.minOf { it.startTimeMillis }) { "Wrong start" }
+        check(merged.endTimeMillis == newestThree.maxOf { it.endTimeMillis }) { "Wrong end" }
+    }
+
+    /** The restore window at each stage, in dark and (while running) light. */
+    @Test
+    fun restoreProgress() {
+        val state = androidx.compose.runtime.mutableStateOf<com.miletrack.app.data.backup.RestoreState>(
+            com.miletrack.app.data.backup.RestoreState.Reading,
+        )
+        val mode = androidx.compose.runtime.mutableStateOf(ThemeMode.DARK)
+        compose.mainClock.autoAdvance = false
+        compose.setContent {
+            MileTrackTheme(themeMode = mode.value, accent = com.miletrack.app.ui.theme.AccentColor.ORANGE) {
+                Surface(modifier = Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
+                    com.miletrack.app.ui.components.RestoreProgressDialog(state.value, onClose = {})
+                }
+            }
+        }
+        fun shot(name: String, next: com.miletrack.app.data.backup.RestoreState, text: String) {
+            state.value = next
+            settle()
+            compose.onNodeWithText(text).assertExists()
+            val view = org.robolectric.shadows.ShadowDialog.getLatestDialog().window!!.decorView
+            val bitmap = Bitmap.createBitmap(view.width, view.height, Bitmap.Config.ARGB_8888)
+            view.draw(android.graphics.Canvas(bitmap))
+            File(outDir, "$name.png").outputStream().use { bitmap.compress(Bitmap.CompressFormat.PNG, 100, it) }
+        }
+        shot("restore_1_reading_dark", com.miletrack.app.data.backup.RestoreState.Reading, "Reading your backup…")
+        compose.onNodeWithText("Done").assertDoesNotExist()
+        shot("restore_2_adding_dark", com.miletrack.app.data.backup.RestoreState.Adding(41, 64), "41 of 64 trips")
+        compose.onNodeWithText("Done").assertDoesNotExist()
+        shot("restore_3_finished_dark", com.miletrack.app.data.backup.RestoreState.Finished(64), "Done")
+        shot("restore_4_failed_dark", com.miletrack.app.data.backup.RestoreState.Failed, "Close")
+        mode.value = ThemeMode.LIGHT
+        shot("restore_2_adding_light", com.miletrack.app.data.backup.RestoreState.Adding(41, 64), "41 of 64 trips")
     }
 
     /** Text on screen where a line ends in the middle of a word ("Volun|teer"). */
@@ -154,6 +311,7 @@ class AppScreenshotsTest {
     @Config(qualifiers = "w393dp-h2600dp-xxhdpi")
     fun fullPages() {
         renderAll(ThemeMode.DARK, "dark_full", listOf("summary", "settings"))
+        eachSettingsGroup { save("settings_${it}_dark") }
         compose.onNodeWithTag("nav_summary").performClick()
         settle()
         compose.onNodeWithText("Export report").performClick()
@@ -183,7 +341,10 @@ class AppScreenshotsTest {
             periodLabel = month.format(java.time.format.DateTimeFormatter.ofPattern("MMMM yyyy")),
             fromMillis = from,
             toMillisExclusive = to,
-            drives = drives.map { it.copy(purposeNotes = if (it.category == DriveCategory.VOLUNTEER) "Volunteer shift" else "") },
+            drives = drives.mapIndexed { i, d ->
+                d.copy(purposeNotes = if (d.category == DriveCategory.VOLUNTEER) "Volunteer shift" else "", edited = i % 5 == 1)
+            },
+            markEdited = true,
             places = places,
             rates = com.miletrack.app.domain.model.MileageRateResolver.irs(zone),
             zone = zone,

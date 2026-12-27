@@ -1,6 +1,7 @@
 package com.miletrack.app.domain.export
 
 import com.miletrack.app.data.local.DriveEntity
+import com.miletrack.app.domain.miles.TripEdits
 import com.miletrack.app.domain.model.DriveCategory
 import com.miletrack.app.domain.model.MileageRateResolver
 import com.miletrack.app.domain.model.MileageRates
@@ -44,6 +45,8 @@ data class ReportTrip(
     /** Rate used for this trip (business or charitable), null when not deductible. */
     val ratePerMile: Double?,
     val deduction: Double,
+    /** Changed by hand, and the user wants that marked. */
+    val edited: Boolean = false,
 )
 
 data class ReportCategoryLine(
@@ -96,6 +99,7 @@ data class MileageReport(
     val charitableDeduction: Double,
 ) {
     val tripCount: Int get() = trips.size
+    val hasEditedTrips: Boolean get() = trips.any { it.edited }
     val totalDeduction: Double get() = businessDeduction + charitableDeduction
 
     fun fileName(format: ReportFormat, detail: ReportDetail): String {
@@ -126,6 +130,8 @@ object MileageReportBuilder {
         now: Instant = Instant.now(),
         locale: Locale = Locale.US,
         filter: ReportFilter = ReportFilter(),
+        /** Put a * on trips changed by hand. */
+        markEdited: Boolean = false,
     ): MileageReport {
         val dateFmt = DateTimeFormatter.ofPattern("EEE, MMM d, yyyy", locale)
         val rangeFmt = DateTimeFormatter.ofPattern("MMM d, yyyy", locale)
@@ -156,6 +162,7 @@ object MileageReportBuilder {
                 notes = d.purposeNotes,
                 ratePerMile = rate,
                 deduction = (rate ?: 0.0) * d.distanceMiles,
+                edited = markEdited && d.edited,
             )
         }
 
@@ -209,11 +216,14 @@ object MileageReportBuilder {
 /** Spreadsheet version of a [MileageReport]. */
 object MileageReportCsv {
     fun write(report: MileageReport, detail: ReportDetail): String = buildString {
+        // A column of its own, so the miles stay plain numbers a spreadsheet can add up.
+        val editedHead = if (report.hasEditedTrips) arrayOf("Edited") else emptyArray()
+        fun editedCell(t: ReportTrip) = if (report.hasEditedTrips) arrayOf(if (t.edited) "*" else "") else emptyArray()
         when (detail) {
             ReportDetail.TRIPS_ONLY -> {
-                appendLine(row("Date", "Start Time", "End Time", "From", "To", "Category", "Miles"))
+                appendLine(row("Date", "Start Time", "End Time", "From", "To", "Category", "Miles", *editedHead))
                 report.trips.forEach { t ->
-                    appendLine(row(t.date.toString(), t.startTime, t.endTime, t.from, t.to, t.category.label, miles(t.miles)))
+                    appendLine(row(t.date.toString(), t.startTime, t.endTime, t.from, t.to, t.category.label, miles(t.miles), *editedCell(t)))
                 }
                 appendLine(row("Total", "", "", "", "", "${report.tripCount} trips", miles(report.totalMiles)))
             }
@@ -233,6 +243,7 @@ object MileageReportCsv {
                     row(
                         "Date", "Start Time", "End Time", "From", "From Address", "To", "To Address",
                         "Category", "Organization/Client", "Purpose/Notes", "Miles", "Rate", "Deduction",
+                        *editedHead,
                     ),
                 )
                 report.trips.forEach { t ->
@@ -242,11 +253,13 @@ object MileageReportCsv {
                             t.category.label, t.organization, t.notes, miles(t.miles),
                             t.ratePerMile?.let { "%.3f".format(it) } ?: "",
                             if (t.ratePerMile != null) money(t.deduction) else "",
+                            *editedCell(t),
                         ),
                     )
                 }
             }
         }
+        if (report.hasEditedTrips) appendLine(row(TripEdits.REPORT_NOTE))
     }
 
     private fun miles(v: Double) = "%.1f".format(v)

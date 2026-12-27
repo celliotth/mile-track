@@ -46,9 +46,7 @@ import com.miletrack.app.domain.backup.BackupCodec
 import com.miletrack.app.domain.model.IrsMileageRates
 import com.miletrack.app.ui.LocalAppContainer
 import com.miletrack.app.ui.components.SettingSwitchRow
-import com.miletrack.app.ui.components.SettingsSectionCard
-import com.miletrack.app.ui.components.SettingsSectionHeader
-import com.miletrack.app.ui.components.CollapsibleSettingsSection
+import com.miletrack.app.ui.components.ExpandingSettingRow
 import com.miletrack.app.ui.time.AndroidMileTrackTimeFormat
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -58,14 +56,14 @@ import java.time.LocalDate
 import java.time.Year
 import java.time.format.DateTimeFormatter
 
-/** "Use IRS rates by trip date" switch plus the current IRS rate. The custom rate field stays in SettingsScreen. */
+/** "Use the IRS rate" switch plus the current IRS rate. The custom rate field stays in SettingsScreen. */
 @Composable
 fun IrsRateRow(settings: UserSettings, persist: ((UserSettings) -> UserSettings) -> Unit) {
     val today = LocalDate.now()
     val rate = IrsMileageRates.businessRateOn(today)
     val since = IrsMileageRates.effectiveFrom(today).format(DateTimeFormatter.ofPattern("MMM d, yyyy"))
     SettingSwitchRow(
-        title = "Use IRS rates by trip date",
+        title = "Use the IRS rate",
         subtitle = "Each business trip uses the IRS rate in effect that day. Now: $%.3f/mi since %s".format(rate, since),
         checked = settings.useIrsRates,
         onCheckedChange = { on -> persist { it.copy(useIrsRates = on) } },
@@ -100,7 +98,7 @@ fun CarBluetoothSection(settings: UserSettings, persist: ((UserSettings) -> User
     val hasPermission = remember(refresh) { hasBluetoothPermission(context) }
     val devices = remember(refresh, hasPermission) { pairedDevices(context) }
 
-    CollapsibleSettingsSection(
+    ExpandingSettingRow(
         "Car Bluetooth",
         summary = when (settings.carBluetoothAddresses.size) {
             0 -> "No car picked"
@@ -161,7 +159,7 @@ fun OdometerSection() {
     val readings by container.repository.odometerReadings.collectAsState(initial = emptyList())
     var showAdd by remember { mutableStateOf(false) }
 
-    CollapsibleSettingsSection(
+    ExpandingSettingRow(
         "Odometer",
         summary = readings.firstOrNull()?.let { "Last reading %,.0f".format(it.reading) } ?: "No readings logged",
     ) {
@@ -264,7 +262,7 @@ fun CombinedReportSection() {
         }
     }
 
-    CollapsibleSettingsSection("Two phones", summary = "Combine another phone's trips into one yearly report") {
+    ExpandingSettingRow("Combine two phones", summary = "One yearly report from both") {
         Text(
             "Make one report from this phone's trips plus a backup file from your other phone. " +
                 "Nothing is imported; trips on both are listed once.",

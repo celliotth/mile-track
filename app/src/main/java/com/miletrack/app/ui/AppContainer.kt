@@ -26,6 +26,7 @@ data class AppContainer(
     val entitlements: EntitlementManager = EntitlementManager(),
     val safetyCopies: com.miletrack.app.data.backup.SafetyCopies? = null,
     val proStore: com.miletrack.app.billing.ProStore? = null,
+    val restoreRunner: com.miletrack.app.data.backup.RestoreRunner? = null,
 )
 
 fun AppContainer(application: MileTrackApplication) = AppContainer(
@@ -41,6 +42,7 @@ fun AppContainer(application: MileTrackApplication) = AppContainer(
     safetyCopies = application.safetyCopies,
     entitlements = application.entitlements,
     proStore = application.proStore,
+    restoreRunner = application.restoreRunner,
 )
 
 val LocalAppContainer = compositionLocalOf<AppContainer> {

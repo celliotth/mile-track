@@ -147,6 +147,8 @@ object BackupCodec {
         put("isManual", d.isManual)
         put("appliedRuleId", d.appliedRuleId ?: JSONObject.NULL)
         put("organization", d.organization)
+        put("edited", d.edited)
+        d.recordedMiles?.let { put("recordedMiles", it) }
     }
 
     private fun jsonToDrive(o: JSONObject) = DriveEntity(
@@ -165,6 +167,8 @@ object BackupCodec {
         isManual = o.optBoolean("isManual", false),
         appliedRuleId = if (o.isNull("appliedRuleId")) null else o.getLong("appliedRuleId"),
         organization = o.optString("organization", ""),
+        edited = o.optBoolean("edited", false),
+        recordedMiles = if (o.isNull("recordedMiles")) null else o.getDouble("recordedMiles"),
     )
 
     private fun placeToJson(p: PlaceEntity) = JSONObject().apply {
@@ -221,12 +225,15 @@ object BackupCodec {
         put("joinStopsMinutes", s.joinStopsMinutes)
         put("joinRoadTrips", s.joinRoadTrips)
         put("weeklyReminderEnabled", s.weeklyReminderEnabled)
+        put("markEditedTrips", s.markEditedTrips)
         // Car Bluetooth addresses are per-phone hardware, so they are deliberately not backed up.
     }
 
     private fun jsonToSettings(o: JSONObject) = UserSettings(
         useMetric = o.optBoolean("useMetric", false),
-        stopTimeoutMinutes = o.optInt("stopTimeoutMinutes", 5),
+        stopTimeoutMinutes = com.miletrack.app.domain.model.StopTimeout.clean(
+            o.optDouble("stopTimeoutMinutes", com.miletrack.app.domain.model.StopTimeout.DEFAULT_MINUTES),
+        ),
         mileageRate = o.optDouble("mileageRate", 0.67),
         workHoursEnabled = o.optBoolean("workHoursEnabled", false),
         workHoursStart = java.time.LocalTime.parse(o.optString("workHoursStart", "09:00")),
@@ -240,5 +247,6 @@ object BackupCodec {
         joinStopsMinutes = o.optInt("joinStopsMinutes", 10),
         joinRoadTrips = o.optBoolean("joinRoadTrips", true),
         weeklyReminderEnabled = o.optBoolean("weeklyReminderEnabled", true),
+        markEditedTrips = o.optBoolean("markEditedTrips", true),
     )
 }

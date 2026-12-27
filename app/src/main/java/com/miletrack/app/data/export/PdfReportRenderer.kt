@@ -10,6 +10,7 @@ import android.text.TextUtils
 import com.miletrack.app.domain.export.MileageReport
 import com.miletrack.app.domain.export.ReportDetail
 import com.miletrack.app.domain.export.ReportTrip
+import com.miletrack.app.domain.miles.TripEdits
 import com.miletrack.app.domain.model.DriveCategory
 import java.io.OutputStream
 import java.time.format.DateTimeFormatter
@@ -130,6 +131,7 @@ class PdfReportRenderer(
                 blocks += row
             }
             blocks += tripTotalRow()
+            if (report.hasEditedTrips) blocks += note(TripEdits.REPORT_NOTE)
         }
         if (detail == ReportDetail.FULL) {
             blocks += spacer(28f)
@@ -325,6 +327,8 @@ class PdfReportRenderer(
             drawText(t.category.label, x + 14f, base, text(9f, INK))
             x += cols[catIndex]
             drawText(oneDecimal(t.miles), x + cols[catIndex + 1] - 4f, base, body.rightAligned())
+            // Just right of the number, so the digits still line up with the rows around it.
+            if (t.edited) drawText("*", x + cols[catIndex + 1] - 3.5f, base, text(9.5f, INK, bold = true))
             x += cols[catIndex + 1]
             if (detail == ReportDetail.FULL) {
                 val d = if (t.ratePerMile != null) money(t.deduction) else "—"

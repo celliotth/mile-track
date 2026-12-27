@@ -22,7 +22,7 @@ import androidx.compose.ui.unit.dp
 import com.miletrack.app.billing.ProStatus
 import com.miletrack.app.billing.ProStore
 import com.miletrack.app.ui.LocalAppContainer
-import com.miletrack.app.ui.components.CollapsibleSettingsSection
+import com.miletrack.app.ui.components.ExpandingSettingRow
 import kotlinx.coroutines.flow.MutableStateFlow
 
 /** Settings › MileTrack Pro: buy once through Google Play, or restore on a new phone. */
@@ -40,7 +40,7 @@ fun ProSection() {
         status.pending -> "Payment pending"
         else -> "One-time unlock"
     }
-    CollapsibleSettingsSection("LocalMiles Pro", summary = summary) {
+    ExpandingSettingRow("LocalMiles Pro", summary = summary) {
         if (status.owned) {
             Text(
                 "LocalMiles Pro is unlocked on this phone. On a new phone, sign in to the same Google account " +

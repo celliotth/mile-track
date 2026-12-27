@@ -13,6 +13,7 @@ import androidx.datastore.preferences.preferencesDataStore
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
+import com.miletrack.app.domain.model.StopTimeout
 import com.miletrack.app.ui.theme.ThemeMode
 import java.time.LocalTime
 import java.time.format.DateTimeFormatter
@@ -21,7 +22,8 @@ private val Context.dataStore: DataStore<Preferences> by preferencesDataStore(na
 
 data class UserSettings(
     val useMetric: Boolean = false,
-    val stopTimeoutMinutes: Int = 5,
+    /** Always a value [com.miletrack.app.domain.model.StopTimeout] allows. */
+    val stopTimeoutMinutes: Double = StopTimeout.DEFAULT_MINUTES,
     val mileageRate: Double = 0.67,
     val workHoursEnabled: Boolean = false,
     val workHoursStart: LocalTime = LocalTime.of(9, 0),
@@ -45,6 +47,8 @@ data class UserSettings(
     /** Road trip merge suggestions the user said "Not now" to, as "previousId-nextId" pairs. */
     val dismissedMergeSuggestions: Set<String> = emptySet(),
     val weeklyReminderEnabled: Boolean = true,
+    /** Put a * on reports next to trips whose address, times or miles were changed by hand. */
+    val markEditedTrips: Boolean = true,
     /** Colors the user picked per category (ARGB). Missing categories use the default color. */
     val categoryColors: Map<com.miletrack.app.domain.model.DriveCategory, Long> = emptyMap(),
 )
@@ -55,7 +59,9 @@ class UserSettingsRepository(private val context: Context) {
     val settings: Flow<UserSettings> = context.dataStore.data.map { prefs ->
         UserSettings(
             useMetric = prefs[Keys.USE_METRIC] ?: false,
-            stopTimeoutMinutes = prefs[Keys.STOP_TIMEOUT_MIN] ?: 5,
+            stopTimeoutMinutes = StopTimeout.clean(
+                prefs[Keys.STOP_TIMEOUT] ?: prefs[Keys.OLD_STOP_TIMEOUT_MIN]?.toDouble() ?: StopTimeout.DEFAULT_MINUTES,
+            ),
             mileageRate = prefs[Keys.MILEAGE_RATE] ?: 0.67,
             workHoursEnabled = prefs[Keys.WORK_HOURS_ENABLED] ?: false,
             workHoursStart = parseTime(prefs[Keys.WORK_HOURS_START], LocalTime.of(9, 0)),
@@ -76,6 +82,7 @@ class UserSettingsRepository(private val context: Context) {
             joinRoadTrips = prefs[Keys.JOIN_ROAD_TRIPS] ?: true,
             dismissedMergeSuggestions = prefs[Keys.DISMISSED_MERGES] ?: emptySet(),
             weeklyReminderEnabled = prefs[Keys.WEEKLY_REMINDER] ?: true,
+            markEditedTrips = prefs[Keys.MARK_EDITED_TRIPS] ?: true,
             categoryColors = parseColors(prefs[Keys.CATEGORY_COLORS]),
         )
     }
@@ -85,7 +92,7 @@ class UserSettingsRepository(private val context: Context) {
         val next = block(current)
         context.dataStore.edit { prefs ->
             prefs[Keys.USE_METRIC] = next.useMetric
-            prefs[Keys.STOP_TIMEOUT_MIN] = next.stopTimeoutMinutes
+            prefs[Keys.STOP_TIMEOUT] = StopTimeout.clean(next.stopTimeoutMinutes)
             prefs[Keys.MILEAGE_RATE] = next.mileageRate
             prefs[Keys.WORK_HOURS_ENABLED] = next.workHoursEnabled
             prefs[Keys.WORK_HOURS_START] = next.workHoursStart.format(timeFmt)
@@ -103,6 +110,7 @@ class UserSettingsRepository(private val context: Context) {
             prefs[Keys.JOIN_ROAD_TRIPS] = next.joinRoadTrips
             prefs[Keys.DISMISSED_MERGES] = next.dismissedMergeSuggestions
             prefs[Keys.WEEKLY_REMINDER] = next.weeklyReminderEnabled
+            prefs[Keys.MARK_EDITED_TRIPS] = next.markEditedTrips
             prefs[Keys.CATEGORY_COLORS] = next.categoryColors.entries
                 .joinToString(";") { (c, argb) -> "${c.name}=${java.lang.Long.toHexString(argb)}" }
         }
@@ -126,7 +134,9 @@ class UserSettingsRepository(private val context: Context) {
 
     private object Keys {
         val USE_METRIC = booleanPreferencesKey("use_metric")
-        val STOP_TIMEOUT_MIN = intPreferencesKey("stop_timeout_min")
+        val STOP_TIMEOUT = doublePreferencesKey("stop_timeout_minutes")
+        /** Whole minutes, written by versions before the slider; only read when the new one is missing. */
+        val OLD_STOP_TIMEOUT_MIN = intPreferencesKey("stop_timeout_min")
         val MILEAGE_RATE = doublePreferencesKey("mileage_rate")
         val WORK_HOURS_ENABLED = booleanPreferencesKey("work_hours_enabled")
         val WORK_HOURS_START = stringPreferencesKey("work_hours_start")
@@ -144,6 +154,7 @@ class UserSettingsRepository(private val context: Context) {
         val JOIN_ROAD_TRIPS = booleanPreferencesKey("join_road_trips")
         val DISMISSED_MERGES = stringSetPreferencesKey("dismissed_merge_suggestions")
         val WEEKLY_REMINDER = booleanPreferencesKey("weekly_reminder")
+        val MARK_EDITED_TRIPS = booleanPreferencesKey("mark_edited_trips")
         val CATEGORY_COLORS = stringPreferencesKey("category_colors")
     }
 }

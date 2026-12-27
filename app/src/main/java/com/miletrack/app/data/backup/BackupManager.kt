@@ -1,9 +1,12 @@
 package com.miletrack.app.data.backup
 
 import android.content.Context
+import androidx.room.withTransaction
 import com.miletrack.app.BuildConfig
 import com.miletrack.app.data.DriveRepository
 import com.miletrack.app.data.local.DriveDao
+import com.miletrack.app.data.local.DriveEntity
+import com.miletrack.app.data.local.MileTrackDatabase
 import com.miletrack.app.data.local.PlaceDao
 import com.miletrack.app.data.local.RuleDao
 import com.miletrack.app.data.settings.BackupSettingsRepository
@@ -25,9 +28,10 @@ import java.time.format.DateTimeFormatter
 
 class BackupManager(
     private val context: Context,
-    private val driveDao: DriveDao,
-    private val placeDao: PlaceDao,
-    private val ruleDao: RuleDao,
+    private val database: MileTrackDatabase,
+    private val driveDao: DriveDao = database.driveDao(),
+    private val placeDao: PlaceDao = database.placeDao(),
+    private val ruleDao: RuleDao = database.ruleDao(),
     private val userSettings: UserSettingsRepository,
     private val backupSettings: BackupSettingsRepository,
     private val saf: SafTreeStorage = SafTreeStorage(context),
@@ -97,7 +101,10 @@ class BackupManager(
      * start time and distance), with their routes. Places and rules missing now come back too.
      * Nothing already on the phone is changed. Returns how many trips were added.
      */
-    suspend fun restoreMissingTrips(backup: MileTrackBackupFile): Int {
+    suspend fun restoreMissingTrips(
+        backup: MileTrackBackupFile,
+        onProgress: (Int, Int) -> Unit = { _, _ -> },
+    ): Int = database.withTransaction {
         val current = driveDao.getBetween(0, Long.MAX_VALUE)
         val ids = current.map { it.id }.toSet()
         val keys = current.map { it.startTimeMillis to Math.round(it.distanceMiles * 10) }.toSet()
@@ -116,46 +123,56 @@ class BackupManager(
                 ruleDao.insert(rule.copy(id = 0, placeId = place.id))
             }
         }
-        val idMap = HashMap<Long, Long>()
-        for (drive in backup.drives) {
-            if (drive.id in ids || (drive.startTimeMillis to Math.round(drive.distanceMiles * 10)) in keys) continue
-            idMap[drive.id] = driveDao.insert(drive.copy(id = 0))
+        val missing = backup.drives.filter { drive ->
+            drive.id !in ids && (drive.startTimeMillis to Math.round(drive.distanceMiles * 10)) !in keys
         }
-        repository.restoreRoutes(backup.routePoints, idMap)
-        return idMap.size
+        insertDrives(missing, backup, onProgress)
+        missing.size
     }
 
-    suspend fun restore(json: String, mode: RestoreMode) {
+    /**
+     * Restores a backup file. All or nothing: if anything goes wrong, or the app is closed part
+     * way, the phone keeps what it had. Returns how many trips were added.
+     */
+    suspend fun restore(
+        json: String,
+        mode: RestoreMode,
+        onProgress: (Int, Int) -> Unit = { _, _ -> },
+    ): Int {
         val backup = BackupCodec.decode(json)
-        if (mode == RestoreMode.MERGE) {
-            // Merge only adds what this phone is missing. Trips, places and settings already here
-            // keep any changes made since the backup (a category picked, a place renamed).
-            restoreMissingTrips(backup)
-            repository.restoreOdometer(backup.odometerReadings, replace = false)
-            return
-        }
-        when (mode) {
-            RestoreMode.REPLACE -> {
-                repository.deleteAllRoutes()
-                driveDao.deleteAll()
-                ruleDao.deleteAll()
-                placeDao.deleteAll()
+        return database.withTransaction {
+            when (mode) {
+                // Merge only adds what this phone is missing. Trips, places and settings already here
+                // keep any changes made since the backup (a category picked, a place renamed).
+                RestoreMode.MERGE -> {
+                    val added = restoreMissingTrips(backup, onProgress)
+                    repository.restoreOdometer(backup.odometerReadings, replace = false)
+                    added
+                }
+                RestoreMode.REPLACE -> {
+                    replaceEverything(backup, onProgress)
+                    backup.drives.size
+                }
             }
-            RestoreMode.MERGE -> {}
         }
-        for (place in backup.places) {
-            placeDao.insert(place.copy(id = if (mode == RestoreMode.MERGE) place.id else 0))
+    }
+
+    private suspend fun replaceEverything(backup: MileTrackBackupFile, onProgress: (Int, Int) -> Unit) {
+        repository.deleteAllRoutes()
+        driveDao.deleteAll()
+        ruleDao.deleteAll()
+        placeDao.deleteAll()
+        // Everything gets a new id, so links between rows have to follow.
+        val placeIds = backup.places.associate { it.id to placeDao.insert(it.copy(id = 0)) }
+        val ruleIds = backup.rules.associate { rule ->
+            rule.id to ruleDao.insert(rule.copy(id = 0, placeId = placeIds[rule.placeId] ?: rule.placeId))
         }
-        for (rule in backup.rules) {
-            ruleDao.insert(rule.copy(id = if (mode == RestoreMode.MERGE) rule.id else 0))
-        }
-        val driveIdMap = HashMap<Long, Long>()
-        for (drive in backup.drives) {
-            val newId = driveDao.insert(drive.copy(id = if (mode == RestoreMode.MERGE) drive.id else 0))
-            driveIdMap[drive.id] = newId
-        }
-        repository.restoreRoutes(backup.routePoints, driveIdMap)
-        repository.restoreOdometer(backup.odometerReadings, replace = mode == RestoreMode.REPLACE)
+        insertDrives(
+            backup.drives.map { it.copy(appliedRuleId = ruleIds[it.appliedRuleId]) },
+            backup,
+            onProgress,
+        )
+        repository.restoreOdometer(backup.odometerReadings, replace = true)
         // Car Bluetooth pairing is specific to this phone; keep it across restores.
         userSettings.update { current ->
             backup.settings.copy(
@@ -165,6 +182,21 @@ class BackupManager(
                 accentColor = current.accentColor,
                 passenger = current.passenger,
             )
+        }
+    }
+
+    /** Adds [drives] from [backup] under new ids, each with its route. */
+    private suspend fun insertDrives(
+        drives: List<DriveEntity>,
+        backup: MileTrackBackupFile,
+        onProgress: (Int, Int) -> Unit,
+    ) {
+        val routes = backup.routePoints.groupBy { it.driveId }
+        onProgress(0, drives.size)
+        drives.forEachIndexed { i, drive ->
+            val newId = driveDao.insert(drive.copy(id = 0))
+            routes[drive.id]?.let { repository.restoreRoutes(it, mapOf(drive.id to newId)) }
+            onProgress(i + 1, drives.size)
         }
     }
 

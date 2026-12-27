@@ -31,6 +31,7 @@ class ReportExporter(private val repository: DriveRepository) {
         rates = repository.rateResolver(),
         zone = zone,
         use24HourTime = use24HourTime,
+        markEdited = repository.marksEditedTrips(),
     )
 
     /** Organizations and clients used on trips or saved places, for the report filter. */

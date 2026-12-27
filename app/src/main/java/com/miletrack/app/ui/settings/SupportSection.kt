@@ -29,7 +29,7 @@ import com.miletrack.app.domain.support.SupportDiagnostics
 import com.miletrack.app.domain.support.SupportEmail
 import com.miletrack.app.domain.support.SupportTopic
 import com.miletrack.app.ui.LocalAppContainer
-import com.miletrack.app.ui.components.CollapsibleSettingsSection
+import com.miletrack.app.ui.components.ExpandingSettingRow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import java.util.Locale
@@ -67,8 +67,8 @@ fun SupportSection() {
         }
     }
 
-    CollapsibleSettingsSection(
-        "Help & support",
+    ExpandingSettingRow(
+        "Contact support",
         summary = "Report a problem, ask a question, or send an idea",
         subtitle = "Opens your email app with your app version and phone details filled in, so we can help faster. " +
             "Your trips and locations are not included.",
@@ -92,7 +92,7 @@ fun SupportSection() {
 
 private fun settingsLines(s: UserSettings, b: BackupSettings, trips: Int, unclassified: Int) = listOf(
     "Background tracking: ${if (s.trackingEnabled) "On" else "Off"}",
-    "Trip ends after stop of: ${s.stopTimeoutMinutes} min · Join stops under: ${s.joinStopsMinutes} min",
+    "Trip ends after stop of: ${com.miletrack.app.domain.model.StopTimeout.label(s.stopTimeoutMinutes)} · Join stops under: ${s.joinStopsMinutes} min",
     "Car Bluetooth devices picked: ${s.carBluetoothAddresses.size}",
     "Units: ${if (s.useMetric) "km" else "miles"} · Rate: ${if (s.useIrsRates) "IRS" else "custom"}",
     "Work hours rule: ${if (s.workHoursEnabled) "On" else "Off"} · Weekly reminder: ${if (s.weeklyReminderEnabled) "On" else "Off"}",

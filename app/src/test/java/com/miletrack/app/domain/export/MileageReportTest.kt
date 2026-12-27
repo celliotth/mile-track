@@ -102,4 +102,36 @@ class MileageReportTest {
         assertEquals("Business trips · acme", r.filterLabel)
         assertEquals("LocalMiles-Trips-December-2026-Business-acme.csv", r.fileName(ReportFormat.CSV, ReportDetail.TRIPS_ONLY))
     }
+
+    private fun withOneEdited(markEdited: Boolean) = MileageReportBuilder.build(
+        periodLabel = "December 2026",
+        fromMillis = dec1,
+        toMillisExclusive = jan1,
+        drives = listOf(
+            drive(8, 20.0, DriveCategory.BUSINESS).copy(edited = true),
+            drive(50, 5.0, DriveCategory.PERSONAL),
+        ),
+        places = listOf(home),
+        rates = MileageRateResolver.fixed(0.70),
+        zone = zone,
+        markEdited = markEdited,
+    )
+
+    @Test
+    fun editedTripsGetAStarAndANote() {
+        val lines = MileageReportCsv.write(withOneEdited(true), ReportDetail.TRIPS_ONLY).trim().lines()
+        assertEquals("Date,Start Time,End Time,From,To,Category,Miles,Edited", lines.first())
+        assertTrue(lines[1].endsWith(",20.0,*"))
+        assertTrue(lines[2].endsWith(",5.0,"))
+        assertTrue(lines.last().startsWith("\"* Edited"))
+        assertTrue(MileageReportCsv.write(withOneEdited(true), ReportDetail.FULL).contains("0.700,14.00,*"))
+    }
+
+    @Test
+    fun noStarWhenTurnedOff() {
+        ReportDetail.entries.forEach {
+            val csv = MileageReportCsv.write(withOneEdited(false), it)
+            assertTrue("*" !in csv && "Edited" !in csv)
+        }
+    }
 }

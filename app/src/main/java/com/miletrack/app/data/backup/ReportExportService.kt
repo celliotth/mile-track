@@ -32,7 +32,8 @@ class ReportExportService(
         val from = month.atDay(1).atStartOfDay(zone).toInstant().toEpochMilli()
         val to = month.plusMonths(1).atDay(1).atStartOfDay(zone).toInstant().toEpochMilli()
         val summary = repository.monthSummary(month)
-        val rows = driveDao.getBetween(from, to).map { it.toCsvRow() }
+        val mark = repository.marksEditedTrips()
+        val rows = driveDao.getBetween(from, to).map { it.toCsvRow(markEdited = mark) }
         val export = CsvExporter(zone, repository.rateResolver(), use24HourTime()).export(rows)
         return buildString {
             appendLine("Monthly summary,$month")
@@ -51,8 +52,9 @@ class ReportExportService(
         val from = year.atDay(1).atStartOfDay(zone).toInstant().toEpochMilli()
         val to = year.plusYears(1).atDay(1).atStartOfDay(zone).toInstant().toEpochMilli()
         val drives = driveDao.getBetween(from, to)
+        val mark = repository.marksEditedTrips()
         val export = CsvExporter(zone, repository.rateResolver(), use24HourTime())
-            .export(drives.map { it.toCsvRow() })
+            .export(drives.map { it.toCsvRow(markEdited = mark) })
         val odometer = OdometerYear.from(
             repository.allOdometerReadings().map { it.timestampMillis to it.reading },
             from,

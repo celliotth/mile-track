@@ -44,4 +44,12 @@ class MapDirectionsUriBuilderTest {
         )
         assertTrue(uri.contains("query=100+Sample") || uri.contains("query=100%20Sample"))
     }
+
+    @Test
+    fun drivingRouteHasBothEnds() {
+        assertEquals(
+            "https://www.google.com/maps/dir/?api=1&origin=35.000000%2C-95.000000&destination=35.100000%2C-95.500000&travelmode=driving",
+            MapDirectionsUriBuilder.drivingRouteUri(35.0, -95.0, 35.1, -95.5),
+        )
+    }
 }

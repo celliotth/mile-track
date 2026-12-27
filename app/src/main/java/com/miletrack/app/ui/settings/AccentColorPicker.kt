@@ -3,11 +3,8 @@ package com.miletrack.app.ui.settings
 import androidx.compose.foundation.border
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
@@ -33,17 +30,13 @@ import com.miletrack.app.ui.theme.LocalIsDarkTheme
 @Composable
 fun AccentColorPicker(selected: AccentColor, onSelect: (AccentColor) -> Unit) {
     val dark = LocalIsDarkTheme.current
-    Column(Modifier.padding(top = 16.dp)) {
-        Text("App color", style = MaterialTheme.typography.bodyMedium)
+    Column {
         Text(
             "Buttons, the selected tab, the glow behind titles, and map pins. Category colors are set separately.",
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
-        Row(
-            horizontalArrangement = Arrangement.SpaceBetween,
-            modifier = Modifier.fillMaxWidth().padding(top = 12.dp),
-        ) {
+        com.miletrack.app.ui.components.ChipRow(modifier = Modifier.padding(top = 12.dp), spacing = 12.dp) {
             AccentColor.entries.forEach { accent ->
                 val color = if (dark) accent.dark else accent.light
                 val isOn = accent == selected

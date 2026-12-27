@@ -1,6 +1,5 @@
 package com.miletrack.app.ui.settings
 
-import android.widget.Toast
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.padding
@@ -22,7 +21,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import com.miletrack.app.data.backup.SafetyCopies
 import com.miletrack.app.ui.LocalAppContainer
-import com.miletrack.app.ui.components.CollapsibleSettingsSection
+import com.miletrack.app.ui.components.ExpandingSettingRow
 import com.miletrack.app.ui.time.AndroidMileTrackTimeFormat
 import kotlinx.coroutines.launch
 
@@ -38,8 +37,8 @@ fun SafetyCopiesSection() {
     var confirm by remember { mutableStateOf<SafetyCopies.Copy?>(null) }
     LaunchedEffect(refresh) { copies = safety.list() }
 
-    CollapsibleSettingsSection(
-        "Safety copies",
+    ExpandingSettingRow(
+        "Safety copies on this phone",
         summary = copies.firstOrNull()?.let {
             "Last copy ${AndroidMileTrackTimeFormat.formatTripTimestamp(context, it.takenAtMillis)} · ${it.tripCount} trips"
         } ?: "No copies yet",
@@ -74,19 +73,7 @@ fun SafetyCopiesSection() {
             confirmButton = {
                 TextButton(onClick = {
                     confirm = null
-                    scope.launch {
-                        val added = runCatching { safety.restoreMissing(copy) }.getOrElse { -1 }
-                        Toast.makeText(
-                            context,
-                            when {
-                                added < 0 -> "Couldn't read that copy"
-                                added == 0 -> "No missing trips in that copy"
-                                else -> "Brought back $added trip${if (added == 1) "" else "s"}"
-                            },
-                            Toast.LENGTH_LONG,
-                        ).show()
-                        refresh++
-                    }
+                    container.restoreRunner?.start { onProgress -> safety.restoreMissing(copy, onProgress) }
                 }) { Text("Restore") }
             },
             dismissButton = { TextButton(onClick = { confirm = null }) { Text("Cancel") } },

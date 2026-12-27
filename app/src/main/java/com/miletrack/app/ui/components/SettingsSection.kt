@@ -1,130 +1,160 @@
 package com.miletrack.app.ui.components
 
+import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.relocation.BringIntoViewRequester
+import androidx.compose.foundation.relocation.bringIntoViewRequester
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.ExpandMore
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.ui.Modifier
-import androidx.compose.ui.unit.dp
-import androidx.compose.animation.animateContentSize
-import androidx.compose.foundation.clickable
-import androidx.compose.material.icons.filled.ExpandMore
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.withFrameNanos
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.rotate
+import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
 
 /*
- * A settings section is a header followed by a card. The header draws the top of a rounded box
- * and the card draws the rest with no gap, so each section reads as one box with its title
- * inside, without changing every call site.
+ * The Settings page is one card of drop-down groups ([SettingsGroup]). Inside an open group,
+ * settings that need more room than a switch fold into an [ExpandingSettingRow].
  */
 
+/** How much of a group, from its title down, to bring on screen when it opens. */
+private val OPEN_PEEK = 420.dp
+
+/** One drop-down on the Settings page. The page keeps at most one open, so it holds the state. */
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
-fun SettingsSectionHeader(title: String, subtitle: String? = null) {
-    Surface(
-        modifier = Modifier
-            .fillMaxWidth()
-            .padding(top = 16.dp),
-        shape = RoundedCornerShape(topStart = 22.dp, topEnd = 22.dp),
-        color = MaterialTheme.colorScheme.surface,
-    ) {
-        Column(modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 16.dp, bottom = 2.dp)) {
-            Text(
-                title,
-                style = MaterialTheme.typography.titleMedium,
-                color = MaterialTheme.colorScheme.onSurface,
-            )
-            if (subtitle != null) {
-                Text(
-                    subtitle,
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.padding(top = 4.dp),
-                )
-            }
+fun SettingsGroup(
+    key: String,
+    icon: ImageVector,
+    title: String,
+    summary: String,
+    openKey: String?,
+    onOpenChange: (String?) -> Unit,
+    first: Boolean = false,
+    content: @Composable ColumnScope.() -> Unit,
+) {
+    val open = openKey == key
+    val header = remember { BringIntoViewRequester() }
+    val openPeek = with(LocalDensity.current) { OPEN_PEEK.toPx() }
+    // Opening a group closes the one above it, which can move this title off the screen. Also
+    // scroll far enough that a group near the bottom shows its settings, not just its title.
+    LaunchedEffect(open) {
+        if (open) {
+            withFrameNanos { }
+            header.bringIntoView(Rect(0f, 0f, 1f, openPeek))
         }
     }
-}
-
-@Composable
-fun SettingsSectionCard(content: @Composable ColumnScope.() -> Unit) {
-    Surface(
+    if (!first) HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+    Row(
+        verticalAlignment = Alignment.CenterVertically,
         modifier = Modifier
             .fillMaxWidth()
-            .padding(bottom = 4.dp),
-        shape = RoundedCornerShape(bottomStart = 22.dp, bottomEnd = 22.dp),
-        color = MaterialTheme.colorScheme.surface,
+            .bringIntoViewRequester(header)
+            .testTag("settings_group_$key")
+            .clickable(onClickLabel = if (open) "Close" else "Open") { onOpenChange(if (open) null else key) }
+            .semantics { stateDescription = if (open) "Open" else "Closed" }
+            .heightIn(min = 68.dp)
+            .padding(horizontal = 16.dp, vertical = 10.dp),
     ) {
-        Column(modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 16.dp), content = content)
+        Icon(icon, contentDescription = null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(22.dp))
+        Column(Modifier.weight(1f).padding(horizontal = 14.dp)) {
+            Text(title, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
+            SummaryLine(summary)
+        }
+        Chevron(open)
+    }
+    if (open) {
+        // Line the settings up under the title; small phones need the width more than the indent.
+        val indent = if (LocalConfiguration.current.screenWidthDp >= 360) 52.dp else 16.dp
+        Column(
+            modifier = Modifier.padding(start = indent, end = 16.dp, bottom = 12.dp),
+            content = content,
+        )
     }
 }
 
-/**
- * A settings box that folds to its title and a one-line [summary] of what's set, so the
- * Settings page stays short. Tap the title row to open or close it.
- */
+/** A setting inside a group that shows what's set and opens in place for the details. */
 @Composable
-fun CollapsibleSettingsSection(
+fun ExpandingSettingRow(
     title: String,
     summary: String?,
     subtitle: String? = null,
-    startExpanded: Boolean = false,
     content: @Composable ColumnScope.() -> Unit,
 ) {
-    var expanded by androidx.compose.runtime.saveable.rememberSaveable(title) {
-        androidx.compose.runtime.mutableStateOf(startExpanded)
-    }
-    val rotation by androidx.compose.animation.core.animateFloatAsState(if (expanded) 180f else 0f, label = "chevron")
-    Surface(
+    var expanded by rememberSaveable(title) { mutableStateOf(false) }
+    Row(
+        verticalAlignment = Alignment.CenterVertically,
         modifier = Modifier
             .fillMaxWidth()
-            .padding(top = 12.dp),
-        shape = RoundedCornerShape(22.dp),
-        color = MaterialTheme.colorScheme.surface,
+            .clickable(onClickLabel = if (expanded) "Collapse" else "Expand") { expanded = !expanded }
+            .semantics { stateDescription = if (expanded) "Expanded" else "Collapsed" }
+            .heightIn(min = 52.dp)
+            .padding(vertical = 6.dp),
     ) {
-        Column(Modifier.animateContentSize()) {
-            androidx.compose.foundation.layout.Row(
-                verticalAlignment = androidx.compose.ui.Alignment.CenterVertically,
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .clickable(onClickLabel = if (expanded) "Collapse" else "Expand") { expanded = !expanded }
-                    .semantics { stateDescription = if (expanded) "Expanded" else "Collapsed" }
-                    .padding(start = 16.dp, end = 12.dp, top = 14.dp, bottom = 14.dp),
-            ) {
-                Column(Modifier.weight(1f)) {
-                    Text(title, style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onSurface)
-                    val line = if (expanded) subtitle else summary
-                    if (!line.isNullOrBlank()) {
-                        Text(
-                            line,
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            maxLines = if (expanded) Int.MAX_VALUE else 2,
-                            overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
-                            modifier = Modifier.padding(top = 2.dp),
-                        )
-                    }
-                }
-                androidx.compose.material3.Icon(
-                    androidx.compose.material.icons.Icons.Default.ExpandMore,
-                    contentDescription = null,
-                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.rotate(rotation),
-                )
-            }
-            if (expanded) {
-                Column(
-                    modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 0.dp, bottom = 16.dp),
-                    content = content,
-                )
-            }
+        Column(Modifier.weight(1f).padding(end = 10.dp)) {
+            Text(title, style = MaterialTheme.typography.bodyLarge)
+            val line = if (expanded) subtitle else summary
+            if (!line.isNullOrBlank()) SummaryLine(line, maxLines = if (expanded) Int.MAX_VALUE else 2)
         }
+        Chevron(expanded)
     }
+    if (expanded) Column(Modifier.fillMaxWidth().padding(top = 4.dp, bottom = 16.dp), content = content)
+}
+
+/** A setting that only shows something, such as the app version. */
+@Composable
+fun SettingInfoRow(title: String, value: String) {
+    Column(Modifier.fillMaxWidth().heightIn(min = 52.dp).padding(vertical = 6.dp)) {
+        Text(title, style = MaterialTheme.typography.bodyLarge)
+        SummaryLine(value, maxLines = Int.MAX_VALUE)
+    }
+}
+
+@Composable
+private fun SummaryLine(text: String, maxLines: Int = 2) {
+    Text(
+        text,
+        style = MaterialTheme.typography.bodySmall,
+        color = MaterialTheme.colorScheme.onSurfaceVariant,
+        maxLines = maxLines,
+        overflow = TextOverflow.Ellipsis,
+        modifier = Modifier.padding(top = 2.dp),
+    )
+}
+
+@Composable
+private fun Chevron(open: Boolean) {
+    Icon(
+        Icons.Default.ExpandMore,
+        contentDescription = null,
+        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+        modifier = Modifier.rotate(if (open) 180f else 0f),
+    )
 }

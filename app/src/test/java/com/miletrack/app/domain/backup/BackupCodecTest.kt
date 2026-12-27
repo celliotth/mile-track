@@ -37,6 +37,8 @@ class BackupCodecTest {
                     purposeNotes = "client",
                     isManual = false,
                     appliedRuleId = 9,
+                    edited = true,
+                    recordedMiles = 10.1,
                 ),
             ),
             places = listOf(
@@ -48,6 +50,8 @@ class BackupCodecTest {
             settings = UserSettings(
                 themeMode = ThemeMode.DARK,
                 mileageRate = 0.7,
+                stopTimeoutMinutes = 3.5,
+                markEditedTrips = false,
             ),
         )
         val decoded = BackupCodec.decode(BackupCodec.encode(backup))
@@ -56,6 +60,8 @@ class BackupCodecTest {
         assertEquals(backup.rules, decoded.rules)
         assertEquals(backup.settings.themeMode, decoded.settings.themeMode)
         assertEquals(backup.settings.mileageRate, decoded.settings.mileageRate, 0.001)
+        assertEquals(3.5, decoded.settings.stopTimeoutMinutes, 0.0)
+        assertEquals(false, decoded.settings.markEditedTrips)
     }
 
     @Test
