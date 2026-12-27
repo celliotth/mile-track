@@ -1,0 +1,119 @@
+package com.miletrack.app.data.backup
+
+import androidx.test.core.app.ApplicationProvider
+import com.miletrack.app.data.local.DriveEntity
+import com.miletrack.app.data.local.DrivePointEntity
+import com.miletrack.app.data.local.PlaceEntity
+import com.miletrack.app.data.local.RuleEntity
+import com.miletrack.app.data.settings.UserSettings
+import com.miletrack.app.domain.backup.BackupCodec
+import com.miletrack.app.domain.backup.MileTrackBackupFile
+import com.miletrack.app.domain.backup.RestoreMode
+import com.miletrack.app.domain.model.DriveCategory
+import com.miletrack.app.domain.model.RuleAnchor
+import com.miletrack.app.screenshots.ScreenshotApp
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withContext
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Before
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
+
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [34], application = ScreenshotApp::class)
+class RestoreTest {
+    private val app get() = ApplicationProvider.getApplicationContext<ScreenshotApp>()
+    private val drives get() = app.database.driveDao()
+
+    @Before
+    fun empty() = runBlocking { withContext(Dispatchers.IO) { app.database.clearAllTables() } }
+
+    private fun drive(id: Long, miles: Double = id.toDouble(), ruleId: Long? = null) = DriveEntity(
+        id = id, startTimeMillis = id * 1000, endTimeMillis = id * 1000 + 500,
+        startLatitude = 1.0, startLongitude = 2.0, endLatitude = 3.0, endLongitude = 4.0,
+        startAddress = "A", endAddress = "B", distanceMiles = miles,
+        category = DriveCategory.BUSINESS, appliedRuleId = ruleId,
+    )
+
+    private fun backup(vararg trips: DriveEntity) = MileTrackBackupFile(
+        exportedAtMillis = 1, appVersion = "test", drives = trips.toList(),
+        // Ids with gaps, as on a phone where places were deleted.
+        places = listOf(PlaceEntity(id = 40, name = "Office", latitude = 1.0, longitude = 2.0)),
+        rules = listOf(RuleEntity(70, 40, RuleAnchor.END, DriveCategory.BUSINESS, 200.0)),
+        settings = UserSettings(),
+        routePoints = trips.flatMap { t -> List(3) { DrivePointEntity(driveId = t.id, timestampMillis = it.toLong(), latitude = 1.0, longitude = 2.0) } },
+    )
+
+    @Test
+    fun replaceCountsEveryTripAndKeepsLinks() = runBlocking {
+        drives.insert(drive(999))
+        val seen = mutableListOf<Pair<Int, Int>>()
+        val json = BackupCodec.encode(backup(drive(5, ruleId = 70), drive(6), drive(9)))
+        val added = app.backupManager.restore(json, RestoreMode.REPLACE) { done, total -> seen += done to total }
+
+        assertEquals(3, added)
+        assertEquals(listOf(0 to 3, 1 to 3, 2 to 3, 3 to 3), seen)
+        val now = drives.getBetween(0, Long.MAX_VALUE)
+        assertEquals(listOf(5.0, 6.0, 9.0), now.map { it.distanceMiles })
+        now.forEach { assertEquals(3, app.database.drivePointDao().getForDrive(it.id).size) }
+        val rule = app.database.ruleDao().getAll().single()
+        assertEquals(app.database.placeDao().getAll().single().id, rule.placeId)
+        assertEquals(rule.id, now.first().appliedRuleId)
+    }
+
+    @Test
+    fun mergeCountsOnlyMissingTrips() = runBlocking {
+        drives.insert(drive(5))
+        val seen = mutableListOf<Pair<Int, Int>>()
+        val json = BackupCodec.encode(backup(drive(5), drive(6)))
+        val added = app.backupManager.restore(json, RestoreMode.MERGE) { done, total -> seen += done to total }
+        assertEquals(1, added)
+        assertEquals(listOf(0 to 1, 1 to 1), seen)
+        assertEquals(2, drives.getBetween(0, Long.MAX_VALUE).size)
+    }
+
+    @Test
+    fun replaceThatStopsPartWayLeavesThePhoneAsItWas() = runBlocking {
+        drives.insert(drive(999))
+        val json = BackupCodec.encode(backup(drive(5), drive(6)))
+        val result = runCatching {
+            app.backupManager.restore(json, RestoreMode.REPLACE) { done, _ -> if (done == 1) error("stopped") }
+        }
+        assertTrue(result.isFailure)
+        assertEquals(listOf(999L), drives.getBetween(0, Long.MAX_VALUE).map { it.id })
+    }
+
+    @Test
+    fun runnerShowsProgressUntilDoneAndCannotBeClosedEarly() = runBlocking {
+        val runner = RestoreRunner(CoroutineScope(Dispatchers.Default))
+        val gate = CompletableDeferred<Unit>()
+        runner.start { onProgress ->
+            onProgress(2, 4)
+            gate.await()
+            4
+        }
+        runner.state.first { it == RestoreState.Adding(2, 4) }
+        runner.dismiss()
+        runner.start { 99 } // A second restore while one runs is ignored.
+        assertEquals(RestoreState.Adding(2, 4), runner.state.value)
+        gate.complete(Unit)
+        assertEquals(RestoreState.Finished(4), runner.state.first { it is RestoreState.Finished })
+        runner.dismiss()
+        assertNull(runner.state.value)
+    }
+
+    @Test
+    fun runnerReportsAFileItCannotRead() = runBlocking {
+        val runner = RestoreRunner(CoroutineScope(Dispatchers.Default))
+        runner.start { onProgress -> app.backupManager.restore("not a backup", RestoreMode.REPLACE, onProgress) }
+        assertEquals(RestoreState.Failed, runner.state.first { it is RestoreState.Failed })
+    }
+}
