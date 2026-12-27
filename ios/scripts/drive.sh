@@ -24,11 +24,14 @@ xcrun simctl launch "$UDID" "$BUNDLE" >/dev/null; sleep 5
 xcrun simctl terminate "$UDID" "$BUNDLE"; sleep 2
 FILES="$(data)/Library/Application Support/LocalMiles"
 mkdir -p "$FILES"
-echo '{"settings":{"onboarded":true,"stopTimeoutMinutes":3}}' > "$FILES/data.json"
+echo '{"drives":[],"places":[],"settings":{"onboarded":true,"stopTimeoutMinutes":3}}' > "$FILES/data.json"
 
 say "Parked, app opened and then put in the background"
 xcrun simctl launch "$UDID" "$BUNDLE" >/dev/null; sleep 5
-background; sleep 90
+background; sleep 10
+# Stop early if the app didn't take the settings above.
+xcrun simctl spawn "$UDID" defaults read "$BUNDLE" detectionLog
+sleep 80
 say "Driving 3 km"
 xcrun simctl location "$UDID" start --speed=20 --interval=1 "$A" "$B"; sleep 155
 say "Red light"
