@@ -298,7 +298,8 @@ final class PhoneReplayTests: XCTestCase {
                 second += 1
                 if mps > 0 { heading += random.gaussian() * 0.01 }
                 north += mps * cos(heading)
-                east += mps * sin(heading)
+                // A degree of longitude shrinks further north, which matters after a 500 mile flight.
+                east += mps * sin(heading) * cos(36 * .pi / 180) / cos((36 + north / 111_195) * .pi / 180)
                 driven += mps
                 driftNorth = driftNorth * 0.98 + random.gaussian() * error * 0.14
                 driftEast = driftEast * 0.98 + random.gaussian() * error * 0.14
