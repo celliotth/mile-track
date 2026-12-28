@@ -111,10 +111,12 @@ class PdfReportRenderer(
             blocks += sectionTitle("Miles by category")
             blocks += categoryTable()
             blocks += note(
-                "Deductions are estimates using the IRS standard mileage rate for business and the " +
+                "Deductions are estimates using " +
+                    (if (report.irsBusinessRate) "the IRS standard mileage rate" else "your own rate") +
+                    " for business and the " +
                     "charitable rate for volunteer driving. Personal miles are not deductible.",
             )
-            blocks += note(IrsSource.REPORT_NOTE)
+            blocks += note(IrsSource.reportNote(report.irsBusinessRate))
             blocks += spacer(18f)
             blocks += sectionTitle("Trip details")
         } else {

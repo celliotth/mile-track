@@ -35,11 +35,17 @@ object IrsMileageRates {
 fun interface MileageRateResolver {
     fun businessRate(startTimeMillis: Long): Double
 
+    /** True when the rate is the IRS's; false when it is one the user typed in. */
+    val fromIrs: Boolean get() = false
+
     companion object {
         fun fixed(ratePerMile: Double) = MileageRateResolver { ratePerMile }
 
-        fun irs(zone: ZoneId = ZoneId.systemDefault()) = MileageRateResolver { millis ->
-            IrsMileageRates.businessRateOn(Instant.ofEpochMilli(millis).atZone(zone).toLocalDate())
+        fun irs(zone: ZoneId = ZoneId.systemDefault()): MileageRateResolver = object : MileageRateResolver {
+            override val fromIrs = true
+
+            override fun businessRate(startTimeMillis: Long): Double =
+                IrsMileageRates.businessRateOn(Instant.ofEpochMilli(startTimeMillis).atZone(zone).toLocalDate())
         }
 
         fun from(useIrsRates: Boolean, customRate: Double, zone: ZoneId = ZoneId.systemDefault()) =

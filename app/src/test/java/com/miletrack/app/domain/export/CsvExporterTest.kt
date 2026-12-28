@@ -1,6 +1,7 @@
 package com.miletrack.app.domain.export
 
 import com.miletrack.app.domain.model.DriveCategory
+import com.miletrack.app.domain.model.MileageRateResolver
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -20,6 +21,17 @@ class CsvExporterTest {
         assertEquals(3.2, result.totalPersonalMiles, 0.001)
         assertEquals(8.75, result.businessDeductionEstimate, 0.001)
         assertTrue(result.csv.contains("Business deduction estimate"))
+    }
+
+    @Test
+    fun rateSourceMatchesTheRateSetting() {
+        val rows = listOf(
+            CsvDriveRow(1_700_000_000_000, 1_700_000_360_000, "Home", "Client", 12.5, DriveCategory.BUSINESS, ""),
+        )
+        fun note(useIrsRates: Boolean) =
+            CsvExporter(rates = MileageRateResolver.from(useIrsRates, 0.50)).export(rows).csv.trim().lines().last()
+        assertTrue(note(useIrsRates = true).contains("Source of standard mileage rates: https://www.irs.gov/"))
+        assertTrue(note(useIrsRates = false).contains("not an IRS rate"))
     }
 
     @Test

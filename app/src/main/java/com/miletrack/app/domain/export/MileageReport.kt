@@ -98,6 +98,8 @@ data class MileageReport(
     val totalMiles: Double,
     val businessDeduction: Double,
     val charitableDeduction: Double,
+    /** False when the business rate is the user's own, so the report doesn't credit it to the IRS. */
+    val irsBusinessRate: Boolean,
 ) {
     val tripCount: Int get() = trips.size
     val hasEditedTrips: Boolean get() = trips.any { it.edited }
@@ -210,6 +212,7 @@ object MileageReportBuilder {
             totalMiles = trips.sumOf { it.miles },
             businessDeduction = trips.filter { it.category == DriveCategory.BUSINESS }.sumOf { it.deduction },
             charitableDeduction = trips.filter { it.category == DriveCategory.VOLUNTEER }.sumOf { it.deduction },
+            irsBusinessRate = rates.fromIrs,
         )
     }
 }
@@ -261,7 +264,7 @@ object MileageReportCsv {
             }
         }
         if (report.hasEditedTrips) appendLine(row(TripEdits.REPORT_NOTE))
-        if (detail == ReportDetail.FULL) appendLine(row(IrsSource.REPORT_NOTE))
+        if (detail == ReportDetail.FULL) appendLine(row(IrsSource.reportNote(report.irsBusinessRate)))
     }
 
     private fun miles(v: Double) = "%.1f".format(v)

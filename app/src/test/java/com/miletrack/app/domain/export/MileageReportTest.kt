@@ -5,6 +5,7 @@ import com.miletrack.app.domain.model.DriveCategory
 import com.miletrack.app.domain.model.MileageRateResolver
 import com.miletrack.app.domain.places.PlaceLabelCandidate
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import java.time.Instant
@@ -30,7 +31,7 @@ class MileageReportTest {
         purposeNotes = notes,
     )
 
-    private fun report() = MileageReportBuilder.build(
+    private fun report(rates: MileageRateResolver = MileageRateResolver.fixed(0.70)) = MileageReportBuilder.build(
         periodLabel = "December 2026",
         fromMillis = dec1,
         toMillisExclusive = jan1,
@@ -40,7 +41,7 @@ class MileageReportTest {
             drive(50, 5.0, DriveCategory.PERSONAL),
         ),
         places = listOf(home),
-        rates = MileageRateResolver.fixed(0.70),
+        rates = rates,
         zone = zone,
         now = Instant.ofEpochMilli(jan1),
     )
@@ -138,8 +139,17 @@ class MileageReportTest {
     /** Google Play rejected 1.9.97 for IRS rates without a .gov source and a "not a government app" note. */
     @Test
     fun reportsWithRatesNameTheirIrsSource() {
+        val note = MileageReportCsv.write(report(MileageRateResolver.irs(zone)), ReportDetail.FULL).trim().lines().last()
+        assertTrue(note.contains("Source of standard mileage rates: https://www.irs.gov/tax-professionals/standard-mileage-rates"))
+        assertTrue(note.contains("not a government app"))
+    }
+
+    @Test
+    fun reportsWithTheUsersOwnRateDoNotCreditItToTheIrs() {
         val note = MileageReportCsv.write(report(), ReportDetail.FULL).trim().lines().last()
-        assertTrue(note.contains("https://www.irs.gov/tax-professionals/standard-mileage-rates"))
+        assertTrue(note.contains("not an IRS rate"))
+        assertFalse(note.contains("Source of standard mileage rates"))
+        assertTrue(note.contains("Source of the charitable rate: https://www.irs.gov/tax-professionals/standard-mileage-rates"))
         assertTrue(note.contains("not a government app"))
     }
 }

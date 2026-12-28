@@ -131,7 +131,7 @@ private fun noStoreMessage(): String = when {
     !BuildConfig.SIDELOAD -> "Google Play purchases aren't available right now. Check your connection and that " +
         "you're signed in to Google Play, then try again."
     ProStore.webCodesEnabled -> "Google Play isn't on this phone. You can buy Pro at crcdigital.me/localmiles " +
-        "and enter your code here."
+        "and enter your code in Settings under LocalMiles Pro."
     else -> "Google Play isn't on this phone. Buying Pro without Google Play is coming soon " +
         "at crcdigital.me/localmiles."
 }

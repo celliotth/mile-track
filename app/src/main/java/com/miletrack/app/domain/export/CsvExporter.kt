@@ -110,7 +110,7 @@ class CsvExporter(
             "Volunteer (charitable) deduction estimate (@ $${"%.2f".format(MileageRates.CHARITABLE_PER_MILE)}/mi)," +
                 "%.2f".format(volunteerDeduction),
         )
-        sb.appendLine(escape(IrsSource.REPORT_NOTE))
+        sb.appendLine(escape(IrsSource.reportNote(rates.fromIrs)))
         return CsvExportResult(
             sb.toString(),
             personal,
