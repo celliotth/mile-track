@@ -269,10 +269,7 @@ class AppScreenshotsTest {
             state.value = next
             settle()
             compose.onNodeWithText(text).assertExists()
-            val view = org.robolectric.shadows.ShadowDialog.getLatestDialog().window!!.decorView
-            val bitmap = Bitmap.createBitmap(view.width, view.height, Bitmap.Config.ARGB_8888)
-            view.draw(android.graphics.Canvas(bitmap))
-            File(outDir, "$name.png").outputStream().use { bitmap.compress(Bitmap.CompressFormat.PNG, 100, it) }
+            saveDialog(name)
         }
         shot("restore_1_reading_dark", com.miletrack.app.data.backup.RestoreState.Reading, "Reading your backup…")
         compose.onNodeWithText("Done").assertDoesNotExist()
@@ -282,6 +279,43 @@ class AppScreenshotsTest {
         shot("restore_4_failed_dark", com.miletrack.app.data.backup.RestoreState.Failed, "Close")
         mode.value = ThemeMode.LIGHT
         shot("restore_2_adding_light", com.miletrack.app.data.backup.RestoreState.Adding(41, 64), "41 of 64 trips")
+    }
+
+    /** Import on the Places tab: a real safety copy is offered, and one place is brought back. */
+    @Test
+    fun importsPlacesFromABackup() {
+        fun places() = runBlocking { app.database.placeDao().getAll() }
+        val before = places()
+        File(app.filesDir, "safety-copies").deleteRecursively()
+        runBlocking { app.safetyCopies.takeNow() }
+        val lost = before.first()
+        runBlocking { app.repository.deletePlace(lost) }
+        renderAll(ThemeMode.DARK, "import", listOf("places"))
+        compose.onNodeWithText("Import").performClick()
+        waitForText("Backups with the same places are listed once.")
+        saveDialog("import_1_backups_dark")
+        compose.onNodeWithText("${before.size} places", substring = true).performClick()
+        waitForText("Add 1 place")
+        saveDialog("import_2_places_dark")
+        compose.onNodeWithText("Add 1 place").performClick()
+        repeat(50) { if (places().size < before.size) { settle(); Thread.sleep(50) } }
+        check(places().map { it.name }.sorted() == before.map { it.name }.sorted()) { "Place not brought back" }
+    }
+
+    private fun waitForText(text: String) {
+        repeat(100) {
+            settle()
+            if (compose.onAllNodes(androidx.compose.ui.test.hasText(text)).fetchSemanticsNodes().isNotEmpty()) return
+            Thread.sleep(50)
+        }
+        compose.onNodeWithText(text).assertExists()
+    }
+
+    private fun saveDialog(name: String) {
+        val view = org.robolectric.shadows.ShadowDialog.getLatestDialog().window!!.decorView
+        val bitmap = Bitmap.createBitmap(view.width, view.height, Bitmap.Config.ARGB_8888)
+        view.draw(android.graphics.Canvas(bitmap))
+        File(outDir, "$name.png").outputStream().use { bitmap.compress(Bitmap.CompressFormat.PNG, 100, it) }
     }
 
     /** Text on screen where a line ends in the middle of a word ("Volun|teer"). */

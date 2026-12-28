@@ -237,7 +237,7 @@ fun PlacesScreen() {
                 com.miletrack.app.ui.places.PlacesListHeader(places)
                 if (places.isEmpty()) {
                     Text(
-                        "No saved places yet. Search, long-press the map, or tap + to add Home, Office, or client sites. Got a places file from a coworker? Tap Import.",
+                        "No saved places yet. Search, long-press the map, or tap + to add Home, Office, or client sites. Tap Import to bring places in from a backup or a coworker's list.",
                         style = MaterialTheme.typography.bodyMedium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
