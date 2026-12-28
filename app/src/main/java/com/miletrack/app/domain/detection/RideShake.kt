@@ -3,53 +3,72 @@ package com.miletrack.app.domain.detection
 import kotlin.math.sqrt
 
 /**
- * Tells from the accelerometer whether the phone is shaking the way it does in a moving car. Only
- * a hint for when satellite GPS is missing: it can't give speed or distance, and a phone held in a
- * parked car can look the same.
+ * Tells from the accelerometer whether the phone is riding in a moving car or being carried by
+ * someone walking. It is asked only while satellite GPS is missing. It can't give speed or
+ * distance (steady driving at any speed feels the same to it), and a phone held in a parked car can
+ * look like a ride.
  *
- * It compares how much the total force varies within short windows, so how the phone lies doesn't
+ * It looks at how the total force varies within short windows, so how the phone lies doesn't
  * matter. The limits are estimates; the detection log records the measured level to check them.
  */
 class RideShake {
+    enum class Motion { RIDING, WALKING, NEITHER }
+
+    private class Window(val endMillis: Long, val level: Double, val steps: Boolean)
+
     private var windowStart = Long.MIN_VALUE
-    private var count = 0
-    private var sum = 0.0
-    private var sumOfSquares = 0.0
+    private val forces = ArrayList<Double>()
 
-    /** Recent windows: when each ended and how much it shook (m/s²), oldest first. */
-    private val windows = ArrayDeque<Pair<Long, Double>>()
+    /** Windows of the last minute, oldest first. */
+    private val windows = ArrayDeque<Window>()
 
-    /** Middle level of the last minute, for the log; null before the first window. */
-    val level: Double? get() = windows.map { it.second }.sorted().let { it.getOrNull(it.size / 2) }
+    /** Middle level (m/s²) of the last minute, for the log; null before the first window. */
+    val level: Double? get() = windows.map { it.level }.sorted().let { it.getOrNull(it.size / 2) }
 
-    /** Adds one reading. Returns the time when the last minute looks like a ride, otherwise null. */
-    fun add(timeMillis: Long, x: Float, y: Float, z: Float): Long? {
-        var riding: Long? = null
+    /** Adds one reading. Every few seconds it returns what the last minute looks like. */
+    fun add(timeMillis: Long, x: Float, y: Float, z: Float): Motion? {
+        var motion: Motion? = null
         val elapsed = if (windowStart == Long.MIN_VALUE) 0 else timeMillis - windowStart
         if (windowStart == Long.MIN_VALUE || elapsed < 0 || elapsed >= WINDOW_MILLIS) {
             // Readings with a long hole between them (phone asleep) don't make a window.
-            if (elapsed in WINDOW_MILLIS until 2 * WINDOW_MILLIS && count >= MIN_READINGS) riding = closeWindow(timeMillis)
+            if (elapsed in WINDOW_MILLIS until 2 * WINDOW_MILLIS && forces.size >= MIN_READINGS) {
+                motion = closeWindow(timeMillis, elapsed)
+            }
             windowStart = timeMillis
-            count = 0
-            sum = 0.0
-            sumOfSquares = 0.0
+            forces.clear()
         }
-        val force = sqrt((x * x + y * y + z * z).toDouble())
-        count++
-        sum += force
-        sumOfSquares += force * force
-        return riding
+        forces.add(sqrt((x * x + y * y + z * z).toDouble()))
+        return motion
     }
 
-    private fun closeWindow(now: Long): Long? {
-        val mean = sum / count
-        windows.addLast(now to sqrt((sumOfSquares / count - mean * mean).coerceAtLeast(0.0)))
-        while (now - windows.first().first >= SPAN_MILLIS || now < windows.first().first) windows.removeFirst()
-        return now.takeIf { windows.count { it.second in MIN_RIDE..MAX_RIDE } >= MIN_RIDE_WINDOWS }
+    private fun closeWindow(now: Long, lengthMillis: Long): Motion {
+        val mean = forces.average()
+        val level = sqrt(forces.sumOf { (it - mean) * (it - mean) } / forces.size)
+        val steps = level >= MIN_WALK && rhythm(mean, forces.size * 1000.0 / lengthMillis) >= MIN_STEP_RHYTHM
+        windows.addLast(Window(now, level, steps))
+        while (now - windows.first().endMillis >= SPAN_MILLIS || now < windows.first().endMillis) windows.removeFirst()
+        return when {
+            windows.toList().takeLast(WALK_WINDOWS).count { it.steps } == WALK_WINDOWS -> Motion.WALKING
+            windows.count { !it.steps && it.level in MIN_RIDE..MAX_RIDE } >= MIN_RIDE_WINDOWS -> Motion.RIDING
+            else -> Motion.NEITHER
+        }
+    }
+
+    /** How strongly the force repeats at the pace of footsteps: near 1 for walking, near 0 for a road. */
+    private fun rhythm(mean: Double, perSecond: Double): Double {
+        val total = forces.sumOf { (it - mean) * (it - mean) }
+        if (total <= 0) return 0.0
+        val lags = (perSecond * FASTEST_STEP_SECONDS).toInt().coerceAtLeast(1)..(perSecond * SLOWEST_STEP_SECONDS).toInt()
+        return lags.maxOfOrNull { lag ->
+            var sum = 0.0
+            for (i in lag until forces.size) sum += (forces[i] - mean) * (forces[i - lag] - mean)
+            sum / total * forces.size / (forces.size - lag)
+        } ?: 0.0
     }
 
     fun reset() {
         windowStart = Long.MIN_VALUE
+        forces.clear()
         windows.clear()
     }
 
@@ -61,8 +80,15 @@ class RideShake {
         /** Half a minute of it, so a door slam or picking the phone up once doesn't count. */
         const val MIN_RIDE_WINDOWS = 6
 
-        /** Lying still is about 0.03 and an idling engine below 0.1; walking is well above 1.5. */
+        /** Lying still is about 0.03 and an idling engine below 0.1; rough roads reach 2 or more. */
         const val MIN_RIDE = 0.15
-        const val MAX_RIDE = 1.5
+        const val MAX_RIDE = 3.0
+
+        /** Fifteen seconds of steps in a row: someone got out of the car. */
+        const val WALK_WINDOWS = 3
+        const val MIN_WALK = 0.8
+        const val MIN_STEP_RHYTHM = 0.6
+        const val FASTEST_STEP_SECONDS = 0.35
+        const val SLOWEST_STEP_SECONDS = 0.75
     }
 }
