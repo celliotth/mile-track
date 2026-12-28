@@ -37,14 +37,10 @@ fun SafetyCopiesSection() {
     var copies by remember { mutableStateOf(emptyList<SafetyCopies.Copy>()) }
     var confirm by remember { mutableStateOf<SafetyCopies.Copy?>(null) }
     LaunchedEffect(refresh) {
-        copies = safety.list()
-        // Older copies don't have their place count in the name, so those files are read one by one.
-        copies.forEach { copy ->
-            if (copy.placeCount == null) {
-                val counted = safety.withPlaceCount(copy)
-                copies = copies.map { if (it.file == counted.file) counted else it }
-            }
-        }
+        val found = safety.list()
+        copies = found
+        // Older copies don't have their place count in the name, so those files have to be read.
+        copies = found.map { safety.withPlaceCount(it) }
     }
 
     ExpandingSettingRow(
@@ -77,7 +73,7 @@ fun SafetyCopiesSection() {
             text = {
                 Text(
                     "Adds back any trips, saved places and rules from this copy (${holds(copy)}) that aren't on your phone now. " +
-                        "What you have now stays as it is.",
+                        "What you have now stays as it is, including your rules.",
                 )
             },
             confirmButton = {

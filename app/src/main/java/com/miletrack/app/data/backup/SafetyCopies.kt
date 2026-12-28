@@ -22,11 +22,11 @@ class SafetyCopies(private val context: Context, private val backupManager: Back
     suspend fun takeIfDue(minAgeMillis: Long = 6 * 3_600_000L): Unit = withContext(Dispatchers.IO) {
         runCatching {
             val snapshot = backupManager.exportSnapshot()
-            val newest = list().firstOrNull()
+            val newest = list().firstOrNull()?.let { withPlaceCount(it) }
             val due = newest == null ||
                 System.currentTimeMillis() - newest.takenAtMillis > minAgeMillis ||
                 newest.tripCount != snapshot.drives.size ||
-                (newest.placeCount != null && newest.placeCount != snapshot.places.size)
+                newest.placeCount != snapshot.places.size
             if (due && snapshot.hasData()) write(snapshot)
         }
     }
@@ -41,7 +41,7 @@ class SafetyCopies(private val context: Context, private val backupManager: Back
 
     private fun MileTrackBackupFile.hasData() = drives.isNotEmpty() || places.isNotEmpty()
 
-    private fun write(snapshot: MileTrackBackupFile) {
+    private suspend fun write(snapshot: MileTrackBackupFile) {
         val name = "copy-${snapshot.exportedAtMillis}-${snapshot.drives.size}-${snapshot.places.size}.json"
         File(dir, name).writeText(BackupCodec.encode(snapshot))
         prune()
@@ -63,8 +63,8 @@ class SafetyCopies(private val context: Context, private val backupManager: Back
     }
 
     /** Keeps the 12 newest, plus the ones with the most trips and places so a bad day can't push them out. */
-    private fun prune() {
-        val all = list()
+    private suspend fun prune() {
+        val all = list().map { withPlaceCount(it) }
         val keep = (all.take(12) + listOfNotNull(all.maxByOrNull { it.tripCount }, all.maxByOrNull { it.placeCount ?: 0 })).map { it.file }.toSet()
         all.filter { it.file !in keep }.forEach { it.file.delete() }
     }

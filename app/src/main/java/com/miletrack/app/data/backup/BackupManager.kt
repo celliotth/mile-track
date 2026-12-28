@@ -128,9 +128,9 @@ class BackupManager(
         }
         val missing = backup.drives.filter { drive ->
             val sameId = byId[drive.id]
-            val editedSince = sameId != null &&
+            val sameTripMaybeEdited = sameId != null &&
                 (sameId.startTimeMillis == drive.startTimeMillis || sameId.endTimeMillis == drive.endTimeMillis)
-            !editedSince && (drive.startTimeMillis to Math.round(drive.distanceMiles * 10)) !in keys
+            !sameTripMaybeEdited && (drive.startTimeMillis to Math.round(drive.distanceMiles * 10)) !in keys
         }
         insertDrives(missing, backup, onProgress)
         RestoreCounts(missing.size, missingPlaces.size)

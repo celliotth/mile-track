@@ -124,6 +124,33 @@ class RestoreTest {
         assertEquals("Home", app.database.placeDao().getAll().single().name)
     }
 
+    /** Copies made before places were counted must not be thrown away as if they held none. */
+    @Test
+    fun theOldCopyWithTheMostPlacesIsKept() = runBlocking {
+        val dir = File(app.filesDir, "safety-copies").apply { deleteRecursively(); mkdirs() }
+        val old = File(dir, "copy-1000-0.json")
+        old.writeText(BackupCodec.encode(backup()))
+        val safety = SafetyCopies(app, app.backupManager)
+        drives.insert(drive(5))
+        repeat(14) { File(dir, "copy-${2000 + it}-1-0.json").writeText("{}") }
+        safety.takeNow()
+        assertTrue(old.exists())
+        assertEquals(13, safety.list().size)
+    }
+
+    @Test
+    fun aPlaceChangeMakesACopyDueEvenAfterAnUncountedOne() = runBlocking {
+        val dir = File(app.filesDir, "safety-copies").apply { deleteRecursively(); mkdirs() }
+        File(dir, "copy-${System.currentTimeMillis()}-0.json").writeText(BackupCodec.encode(backup()))
+        val safety = SafetyCopies(app, app.backupManager)
+        app.database.placeDao().insert(PlaceEntity(name = "Office", latitude = 1.0, longitude = 2.0))
+        safety.takeIfDue()
+        assertEquals(1, safety.list().size)
+        app.database.placeDao().insert(PlaceEntity(name = "Home", latitude = 5.0, longitude = 6.0))
+        safety.takeIfDue()
+        assertEquals(listOf(2, null), safety.list().map { it.placeCount })
+    }
+
     @Test
     fun replaceThatStopsPartWayLeavesThePhoneAsItWas() = runBlocking {
         drives.insert(drive(999))
