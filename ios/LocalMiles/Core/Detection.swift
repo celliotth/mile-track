@@ -183,6 +183,30 @@ final class DriveDetectionEngine {
     private let maxEvidenceAccuracy = 200.0
     private let minRollingMeters = 300.0
     private let rollingWindow: Int64 = 3 * 60_000
+    /// Longest the motion sensor alone keeps a drive open, in case it's fooled all day.
+    private let maxMotionHold: Int64 = 2 * 60 * 60_000
+    /// GPS that gave a fix this recently is working, so it decides.
+    private let satelliteFresh: Int64 = 60_000
+    private let minRodeOnMeters = 200.0
+    /// ~100 mph: faster may be the start of a take-off run.
+    private let fastestRoad = 45.0
+    /// ~150 mph, held for a while: only a plane (or a very fast train) does this.
+    private let flightSpeed = 67.0
+    private let minFlightMillis: Int64 = 20_000
+    /// Taxiing after landing isn't a drive.
+    private let afterFlightMillis: Int64 = 15 * 60_000
+
+    enum Motion { case riding, walking }
+
+    /// The motion sensor is what keeps the current drive open.
+    private(set) var heldByMotion = false
+    private var lastSatelliteAt: Int64?
+    private var ridingAt: Int64?
+    private var walkingAt: Int64?
+    /// Last fix, miles and route size before going faster than cars do, in case it's a take-off.
+    private var roadEnd: (sample: GpsSample, meters: Double, pathSize: Int)?
+    private var flightSince: Int64?
+    private var lastFlight: Int64?
 
     private var filter = GpsDistanceFilter()
     private var driveStart: GpsSample?
@@ -212,6 +236,11 @@ final class DriveDetectionEngine {
         lastMoving = nil
         stopStartedAt = nil
         clearStopFixes()
+        lastSatelliteAt = nil
+        ridingAt = nil
+        walkingAt = nil
+        heldByMotion = false
+        roadEnd = nil
         highSpeedStreak = 0
         lastSample = nil
         path = []
@@ -229,12 +258,37 @@ final class DriveDetectionEngine {
         if lastStationary == nil { lastStationary = sample }
     }
 
+    /// What the iPhone's motion sensor says. It only ever keeps a drive open; it never starts or ends one.
+    func onMotion(_ motion: Motion, _ timeMillis: Int64) {
+        guard phase != .idle else { return }
+        switch motion {
+        case .walking: walkingAt = timeMillis
+        case .riding:
+            // Someone who got out and walked has left the car.
+            if let walked = walkingAt, let stopped = stopStartedAt ?? weakSince ?? lastSample?.timestampMillis, walked >= stopped { return }
+            ridingAt = timeMillis
+        }
+    }
+
     func onSample(_ s: GpsSample) -> CompletedDrive? {
         updateHighSpeedStreak(s)
-        if phase != .idle { lastSample = s }
+        if updateFlight(s), phase != .idle { return endBeforeTakeOff() }
+        if phase != .idle {
+            lastSample = s
+            if s.satellite {
+                if rodeOnWithoutGps(s) {
+                    // GPS is back after a ride without it, so it judges afresh whether this is a
+                    // stop: the car may just be waiting at a light.
+                    stopStartedAt = s.timestampMillis
+                    clearStopFixes()
+                }
+                lastSatelliteAt = s.timestampMillis
+                heldByMotion = false
+            }
+        }
         switch phase {
         case .idle:
-            if shouldStart(s) || rollingAway(s) { beginDrive(s) } else { rememberIdle(s) }
+            if !flying(s), shouldStart(s) || rollingAway(s) { beginDrive(s) } else { rememberIdle(s) }
             return nil
         case .driving:
             record(s)
@@ -270,6 +324,61 @@ final class DriveDetectionEngine {
         }
     }
 
+    /// True once the phone has been too fast for any car for a while: it's on a plane.
+    private func updateFlight(_ s: GpsSample) -> Bool {
+        guard s.hasSpeed, s.accuracy <= weakAccuracy else { return false }
+        if s.speed < fastestRoad {
+            roadEnd = nil
+        } else if roadEnd == nil, phase != .idle, let last = lastSample {
+            roadEnd = (last, filter.totalMeters, path.count)
+        }
+        guard s.speed >= flightSpeed else {
+            flightSince = nil
+            return false
+        }
+        let since = flightSince ?? s.timestampMillis
+        flightSince = since
+        if s.timestampMillis - since < minFlightMillis { return false }
+        lastFlight = s.timestampMillis
+        return true
+    }
+
+    /// In the air, or taxiing after landing.
+    private func flying(_ s: GpsSample) -> Bool {
+        s.speed >= flightSpeed || lastFlight.map { (0...afterFlightMillis).contains(s.timestampMillis - $0) } == true
+    }
+
+    /// Keeps the part of the drive before the take-off run, so no real driving is thrown away.
+    private func endBeforeTakeOff() -> CompletedDrive? {
+        guard let end = roadEnd else {
+            reset()
+            return nil
+        }
+        filter.restore(totalMeters: end.meters, lastAccepted: end.sample)
+        if path.count > end.pathSize { path.removeLast(path.count - end.pathSize) }
+        stopStartedAt = nil
+        return endDrive(end.sample)
+    }
+
+    /// The last check before a drive ends. GPS decides while it works. Without it, a ride can look
+    /// like a stop, so while the motion sensor says the phone is still riding, the drive stays open
+    /// until GPS is back. It ends the usual stop time after the riding stops.
+    private func motionHolds(since stopped: Int64, _ now: Int64, inVehicle: Bool?) -> Bool {
+        heldByMotion = !satelliteIsFresh(now) && inVehicle != false && now - stopped < maxMotionHold && rode(since: stopped, now)
+        return heldByMotion
+    }
+
+    private func satelliteIsFresh(_ now: Int64) -> Bool { lastSatelliteAt.map { now - $0 < satelliteFresh } == true }
+
+    private func rode(since stopped: Int64, _ now: Int64) -> Bool { ridingAt.map { $0 > stopped && now - $0 < stopTimeoutMillis } == true }
+
+    /// The motion sensor said "riding" during this stop, and GPS now shows the phone did get away.
+    private func rodeOnWithoutGps(_ s: GpsSample) -> Bool {
+        guard let stopped = stopStartedAt, let from = stopAnchor ?? lastMoving else { return false }
+        return !satelliteIsFresh(s.timestampMillis) && rode(since: stopped, s.timestampMillis)
+            && s.accuracy <= maxEvidenceAccuracy && clearMove(from, s) >= minRodeOnMeters
+    }
+
     private func isWeak(_ s: GpsSample) -> Bool { s.accuracy > weakAccuracy && s.speed < stopSpeed }
 
     private func endAfter(_ last: GpsSample) -> Int64 {
@@ -290,7 +399,7 @@ final class DriveDetectionEngine {
     func checkTimeout(_ nowMillis: Int64) -> CompletedDrive? {
         guard phase != .idle, var last = lastSample ?? driveStart else { return nil }
         let stoppedSince = stopStartedAt ?? weakSince ?? last.timestampMillis
-        if nowMillis - stoppedSince < endAfter(last) { return nil }
+        if nowMillis - stoppedSince < endAfter(last) || motionHolds(since: stoppedSince, nowMillis, inVehicle: last.inVehicle) { return nil }
         if stopStartedAt == nil { stopStartedAt = stoppedSince }
         last.timestampMillis = nowMillis
         return endDrive(last)
@@ -312,6 +421,7 @@ final class DriveDetectionEngine {
         lastSample = s.lastSample
         stopStartedAt = s.stopStartedAt
         if s.phase == .stopping, let last = s.lastSample { rememberStopFix(last) }
+        if let last = s.lastSample, last.satellite { lastSatelliteAt = last.timestampMillis }
         filter.restore(totalMeters: s.totalMeters, lastAccepted: s.lastAccepted)
         path = s.path
         satellitePathSize = path.count
@@ -357,7 +467,7 @@ final class DriveDetectionEngine {
             let seconds = Double(s.timestampMillis - first.timestampMillis) / 1000
             guard seconds > 0, seconds <= Double(rollingWindow / 1000) else { return false }
             let away = clearMove(first, s)
-            guard away >= minRollingMeters, away / seconds >= startSpeed else { return false }
+            guard away >= minRollingMeters, away / seconds >= startSpeed, away / seconds < flightSpeed else { return false }
             return rollingFixes.contains { middle in
                 middle.timestampMillis > first.timestampMillis &&
                     clearMove(first, middle) >= minPaceMove && clearMove(middle, s) >= minPaceMove
@@ -455,7 +565,8 @@ final class DriveDetectionEngine {
     }
 
     private func tryComplete(_ s: GpsSample) -> CompletedDrive? {
-        guard let stopAt = stopStartedAt, s.timestampMillis - stopAt >= endAfter(s) else { return nil }
+        guard let stopAt = stopStartedAt, s.timestampMillis - stopAt >= endAfter(s),
+              !motionHolds(since: stopAt, s.timestampMillis, inVehicle: s.inVehicle) else { return nil }
         return endDrive(s)
     }
 
@@ -467,7 +578,10 @@ final class DriveDetectionEngine {
             return nil
         }
         // The drive ended when the car stopped, not when the stop timeout noticed it.
-        let endTime = max(stopStartedAt ?? end.timestampMillis, start.timestampMillis)
+        // If only the motion sensor kept it open, it ended when the riding did.
+        var endTime = stopStartedAt ?? end.timestampMillis
+        if let stopped = stopStartedAt, let rode = ridingAt, rode - stopped >= stopTimeoutMillis { endTime = rode }
+        endTime = max(endTime, start.timestampMillis)
         // A weak last fix can be a mile off, so end at the last place the route really reached.
         let place = end.accuracy > maxGoodAccuracy ? (filter.lastAccepted ?? end) : end
         let drive = CompletedDrive(

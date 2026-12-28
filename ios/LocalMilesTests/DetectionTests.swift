@@ -265,7 +265,7 @@ final class DriveDetectionEngineTests: XCTestCase {
 
 /// Whole rides through the same path as on the phone, with realistic satellite and Wi-Fi error.
 final class PhoneReplayTests: XCTestCase {
-    private enum Wifi: CaseIterable { case normal, travelsWithCar, rough }
+    private enum Wifi: CaseIterable { case normal, travelsWithCar, rough, silent }
 
     private struct Random {
         var state: UInt64
@@ -292,7 +292,7 @@ final class PhoneReplayTests: XCTestCase {
             random = Random(state: UInt64(seed) * 7919)
         }
 
-        func go(_ seconds: Int, _ mps: Double, gps on: Bool = true, wifi: Wifi = .normal, error: Double = 6) {
+        func go(_ seconds: Int, _ mps: Double, gps on: Bool = true, wifi: Wifi = .normal, error: Double = 6, motion: DriveDetectionEngine.Motion? = nil) {
             let spot = (north, east)
             for _ in 0..<seconds {
                 second += 1
@@ -307,9 +307,11 @@ final class PhoneReplayTests: XCTestCase {
                     switch wifi {
                     case .normal: deliver(north + noise(12), east + noise(12), 0, 25, false)
                     case .travelsWithCar: deliver(spot.0 + noise(5), spot.1 + noise(5), 0, 20, false)
+                    case .silent: break
                     case .rough: deliver(north + noise(400), east + noise(400), 0, 900, false)
                     }
                 }
+                if second % 5 == 0, let motion { engine.onMotion(motion, t) }
                 if second % 60 == 0, let d = engine.checkTimeout(t) { drives.append(d) }
             }
         }
@@ -380,6 +382,97 @@ final class PhoneReplayTests: XCTestCase {
             phone.go(1_800, 0, error: 20)
             XCTAssertEqual(phone.drives.count, 0, "seed \(seed)")
             XCTAssertEqual(phone.engine.phase, .idle, "seed \(seed)")
+        }
+    }
+
+    // MARK: GPS missing for longer: the motion sensor decides (Android's cases from Dec 28)
+
+    private func each(_ ride: (Phone, String) -> Void) { for seed in 1...10 { ride(Phone(seed), "seed \(seed)") } }
+
+    func testMotionSensorKeepsARideWithoutGpsTogether() {
+        for (motion, drives) in [(DriveDetectionEngine.Motion.riding, 1), (nil, 2)] as [(DriveDetectionEngine.Motion?, Int)] {
+            each { phone, name in
+                phone.go(600, 25)
+                phone.go(1_200, 25, gps: false, wifi: .travelsWithCar, motion: motion)
+                phone.go(600, 25)
+                phone.go(400, 0)
+                XCTAssertEqual(phone.drives.count, drives, name)
+            }
+        }
+    }
+
+    func testNinetyMinutesWithoutGpsIsOneDrive() {
+        each { phone, name in
+            phone.go(600, 25)
+            phone.go(5_400, 25, gps: false, wifi: .travelsWithCar, motion: .riding)
+            phone.go(600, 25)
+            phone.go(400, 0)
+            XCTAssertEqual(phone.drives.count, 1, name)
+            let miles = phone.driven / 1609.344, got = phone.drives.first?.distanceMiles ?? 0
+            // The gap is counted as a straight line, so bends in it are lost.
+            XCTAssertTrue(got <= miles * 1.02 && got >= miles * 0.6, "\(name): \(got) of \(miles)")
+        }
+    }
+
+    func testGpsComingBackAtARedLightDoesNotEndTheDrive() {
+        each { phone, name in
+            phone.go(600, 25)
+            phone.go(40, 0)
+            phone.go(1_200, 25, gps: false, wifi: .silent, motion: .riding)
+            phone.go(60, 0)
+            phone.go(600, 25)
+            phone.go(400, 0)
+            XCTAssertEqual(phone.drives.count, 1, name)
+        }
+    }
+
+    func testEndTimeWithoutGps() {
+        func check(_ end: Double, _ within: Double = 45_000, line: UInt = #line, _ ride: (Phone) -> Void) {
+            each { phone, name in
+                ride(phone)
+                XCTAssertEqual(phone.drives.count, 1, name, line: line)
+                XCTAssertEqual(Double(phone.drives.first?.endTimeMillis ?? 0), end, accuracy: within, name, line: line)
+            }
+        }
+        check(2_400_000) { $0.go(600, 25); $0.go(1_800, 25, gps: false, wifi: .travelsWithCar, motion: .riding); $0.go(700, 0, gps: false, wifi: .travelsWithCar) }
+        // Parked in a garage, walked in, then the phone feels like a ride again.
+        check(900_000) { $0.go(900, 13); $0.go(60, 0, gps: false); $0.go(60, 0, gps: false, motion: .walking); $0.go(400, 0, gps: false, motion: .riding) }
+        // Working GPS decides, whatever the motion sensor says.
+        check(900_000, 15_000) { $0.go(900, 13); $0.go(400, 0, motion: .riding) }
+    }
+
+    func testMotionSensorCannotHoldADriveOpenAllDay() {
+        each { phone, name in
+            phone.go(900, 13)
+            phone.go(3 * 3_600, 0, gps: false, motion: .riding)
+            XCTAssertEqual(phone.drives.count, 1, name)
+        }
+    }
+
+    func testFlightIsNotRecordedAndTheDriveToTheAirportStays() {
+        each { phone, name in
+            phone.go(1_200, 25)
+            phone.go(3_600, 0)
+            phone.assertOneDrive("to the airport, \(name)")
+            phone.go(600, 7)
+            for (seconds, speed) in [(10, 30.0), (10, 55), (120, 80), (3_600, 230), (300, 75), (20, 40), (600, 7), (1_800, 0)] { phone.go(seconds, speed) }
+            XCTAssertTrue(phone.drives.dropFirst().allSatisfy { $0.distanceMiles < 3 }, name)
+            XCTAssertLessThanOrEqual(phone.drives.count, 2, name)
+            let before = phone.drives.count
+            phone.go(900, 25)
+            phone.go(400, 0)
+            XCTAssertEqual(phone.drives.count, before + 1, name)
+            XCTAssertEqual(phone.drives.last?.distanceMiles ?? 0, 900 * 25 / 1609.344, accuracy: 0.5, name)
+        }
+    }
+
+    func testAVeryFastCarIsStillOneDrive() {
+        each { phone, name in
+            phone.go(600, 25)
+            phone.go(120, 50)
+            phone.go(600, 25)
+            phone.go(400, 0)
+            phone.assertOneDrive(name)
         }
     }
 

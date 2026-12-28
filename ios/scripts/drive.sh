@@ -8,6 +8,8 @@ BUNDLE=me.crcdigital.localmiles
 A=37.2000,-93.2800; B=37.2270,-93.2800; C=37.2540,-93.2800   # two legs of 3.0 km
 mkdir -p "$OUT"
 say() { echo "$(date +%H:%M:%S)  $*"; }
+# Standing still: a real GPS keeps wandering by a meter or so. $2 is in units of 10 seconds.
+stand() { for i in $(seq "$2"); do xcrun simctl location "$UDID" set "${1}$((i % 2)),-93.2800"; sleep 10; done; }
 background() { xcrun simctl launch "$UDID" com.apple.Preferences >/dev/null; }
 
 xcrun simctl boot "$UDID" 2>/dev/null || true
@@ -40,14 +42,14 @@ sleep 80
 say "Driving 3 km"
 xcrun simctl location "$UDID" start --speed=20 --interval=1 "$A" "$B"; sleep 155
 say "Red light"
-xcrun simctl location "$UDID" set "$B"; sleep 45
+stand 37.2270 4
 say "Driving 3 km more; the app is closed and reopened on the way"
 xcrun simctl location "$UDID" start --speed=20 --interval=1 "$B" "$C"; sleep 60
 xcrun simctl terminate "$UDID" "$BUNDLE"; sleep 5
 xcrun simctl launch "$UDID" "$BUNDLE" >/dev/null; sleep 5
 background; sleep 85
 say "Parked"
-xcrun simctl location "$UDID" set "$C"; sleep 260
+stand 37.2540 25
 
 xcrun simctl launch "$UDID" "$BUNDLE" >/dev/null; sleep 6
 xcrun simctl io "$UDID" screenshot "$OUT/20-after-drive.png" >/dev/null

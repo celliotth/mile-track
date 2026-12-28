@@ -27,6 +27,8 @@ final class Tracker: NSObject, ObservableObject, CLLocationManagerDelegate {
     private var ticker: Timer?
     private var probeUntil: Date?
     private var inVehicle: Bool?
+    /// The latest reading, unlike `inVehicle`, which stays true at a red light.
+    private var isRiding = false
     private var gpsOn = false
     private var gpsOffAt = Date.distantPast
     private var watching = false
@@ -68,7 +70,10 @@ final class Tracker: NSObject, ObservableObject, CLLocationManagerDelegate {
             manager.startMonitoringVisits()
             startMotion()
         }
-        if engine.phase != .idle { startGps() } else { startProbe(reason, seconds: 60) }
+        if engine.phase != .idle {
+            startGps()
+            tick() // iOS may have paused the app since the car parked
+        } else { startProbe(reason, seconds: 60) }
     }
 
     /// The stop time slider moved; no need to look for a drive.
@@ -127,7 +132,11 @@ final class Tracker: NSObject, ObservableObject, CLLocationManagerDelegate {
     private func tick() {
         let now = Date()
         if engine.phase != .idle {
+            // iOS only reports motion when it changes.
+            if isRiding { engine.onMotion(.riding, now.millis) }
+            let wasHeld = engine.heldByMotion
             if let done = engine.checkTimeout(now.millis) { complete(done) }
+            if engine.heldByMotion, !wasHeld { log.add("No GPS, but the motion sensor says still riding") }
             persist()
             publish()
         }
@@ -260,6 +269,9 @@ final class Tracker: NSObject, ObservableObject, CLLocationManagerDelegate {
     }
 
     private func moved(_ activity: CMMotionActivity) {
+        isRiding = activity.automotive && !activity.walking
+        if isRiding { engine.onMotion(.riding, Date().millis) }
+        if activity.walking, activity.confidence != .low { engine.onMotion(.walking, Date().millis) }
         if activity.automotive {
             if inVehicle != true { log.add("Motion: in a vehicle") }
             inVehicle = true
