@@ -134,7 +134,7 @@ fun PlacesListHeader(places: List<PlaceEntity>) {
             found, places,
             onAdd = { chosen ->
                 offered = null
-                scope.launch {
+                scope.launch(Dispatchers.Main) {
                     val message = runCatching { chosen.forEach { container.repository.savePlace(it) } }
                         .fold({ "Added ${countOf(chosen.size, "place")}" }, { "Couldn't add those places." })
                     Toast.makeText(context, message, Toast.LENGTH_LONG).show()
