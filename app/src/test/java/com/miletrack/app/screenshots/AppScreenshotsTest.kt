@@ -278,7 +278,7 @@ class AppScreenshotsTest {
         compose.onNodeWithText("Done").assertDoesNotExist()
         shot("restore_2_adding_dark", com.miletrack.app.data.backup.RestoreState.Adding(41, 64), "41 of 64 trips")
         compose.onNodeWithText("Done").assertDoesNotExist()
-        shot("restore_3_finished_dark", com.miletrack.app.data.backup.RestoreState.Finished(64), "Done")
+        shot("restore_3_finished_dark", com.miletrack.app.data.backup.RestoreState.Finished(64, 8), "Done")
         shot("restore_4_failed_dark", com.miletrack.app.data.backup.RestoreState.Failed, "Close")
         mode.value = ThemeMode.LIGHT
         shot("restore_2_adding_light", com.miletrack.app.data.backup.RestoreState.Adding(41, 64), "41 of 64 trips")

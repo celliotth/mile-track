@@ -535,7 +535,7 @@ fun SettingsScreen() {
                 AlertDialog(
                     onDismissRequest = { showRestoreDialog = false },
                     title = { Text("Restore backup") },
-                    text = { Text("Replace erases local data before import. Merge keeps existing rows and adds backup content.") },
+                    text = { Text("Both bring back trips, saved places and rules. Merge adds what is missing and keeps what is on this phone. Replace erases what is on this phone first.") },
                     confirmButton = {
                         TextButton(onClick = {
                             showRestoreDialog = false

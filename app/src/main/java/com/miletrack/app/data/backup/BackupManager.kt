@@ -8,6 +8,7 @@ import com.miletrack.app.data.local.DriveDao
 import com.miletrack.app.data.local.DriveEntity
 import com.miletrack.app.data.local.MileTrackDatabase
 import com.miletrack.app.data.local.PlaceDao
+import com.miletrack.app.data.local.PlaceEntity
 import com.miletrack.app.data.local.RuleDao
 import com.miletrack.app.data.settings.BackupSettingsRepository
 import com.miletrack.app.data.settings.UserSettingsRepository
@@ -25,6 +26,9 @@ import java.time.Year
 import java.time.YearMonth
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
+
+/** What a restore put on the phone. */
+data class RestoreCounts(val trips: Int, val places: Int = 0)
 
 class BackupManager(
     private val context: Context,
@@ -97,48 +101,56 @@ class BackupManager(
     }
 
     /**
-     * Adds back trips from [backup] that aren't on the phone now (matched by id, or by the same
-     * start time and distance), with their routes. Places and rules missing now come back too.
-     * Nothing already on the phone is changed. Returns how many trips were added.
+     * Adds back trips from [backup] that aren't on the phone now, with their routes. Places and
+     * rules missing now come back too. Nothing already on the phone is changed.
+     *
+     * An id alone never proves two rows are the same: after a reinstall the ids start again at 1,
+     * so a backup's "Home" can share its id with a different place saved since.
      */
     suspend fun restoreMissingTrips(
         backup: MileTrackBackupFile,
         onProgress: (Int, Int) -> Unit = { _, _ -> },
-    ): Int = database.withTransaction {
+    ): RestoreCounts = database.withTransaction {
         val current = driveDao.getBetween(0, Long.MAX_VALUE)
-        val ids = current.map { it.id }.toSet()
+        val byId = current.associateBy { it.id }
         val keys = current.map { it.startTimeMillis to Math.round(it.distanceMiles * 10) }.toSet()
         val placesNow = placeDao.getAll()
-        for (place in backup.places) {
-            if (placesNow.none { it.id == place.id || (it.name == place.name && it.latitude == place.latitude) }) {
-                placeDao.insert(place.copy(id = 0))
-            }
-        }
+        val missingPlaces = backup.places.filter { place -> placesNow.none { isSamePlace(it, place) } }
+        missingPlaces.forEach { placeDao.insert(it.copy(id = 0)) }
         val rulesNow = ruleDao.getAll()
         val placesAfter = placeDao.getAll()
         for (rule in backup.rules) {
             val oldPlace = backup.places.firstOrNull { it.id == rule.placeId } ?: continue
-            val place = placesAfter.firstOrNull { it.name == oldPlace.name && it.latitude == oldPlace.latitude } ?: continue
+            val place = placesAfter.firstOrNull { isSamePlace(it, oldPlace) } ?: continue
             if (rulesNow.none { it.placeId == place.id && it.anchor == rule.anchor }) {
                 ruleDao.insert(rule.copy(id = 0, placeId = place.id))
             }
         }
         val missing = backup.drives.filter { drive ->
-            drive.id !in ids && (drive.startTimeMillis to Math.round(drive.distanceMiles * 10)) !in keys
+            val sameId = byId[drive.id]
+            val editedSince = sameId != null &&
+                (sameId.startTimeMillis == drive.startTimeMillis || sameId.endTimeMillis == drive.endTimeMillis)
+            !editedSince && (drive.startTimeMillis to Math.round(drive.distanceMiles * 10)) !in keys
         }
         insertDrives(missing, backup, onProgress)
-        missing.size
+        RestoreCounts(missing.size, missingPlaces.size)
+    }
+
+    /** The same spot, or the same row renamed or moved since the backup. */
+    private fun isSamePlace(now: PlaceEntity, saved: PlaceEntity): Boolean {
+        val sameSpot = now.latitude == saved.latitude && now.longitude == saved.longitude
+        return if (now.id == saved.id) sameSpot || now.name == saved.name else sameSpot && now.name == saved.name
     }
 
     /**
      * Restores a backup file. All or nothing: if anything goes wrong, or the app is closed part
-     * way, the phone keeps what it had. Returns how many trips were added.
+     * way, the phone keeps what it had.
      */
     suspend fun restore(
         json: String,
         mode: RestoreMode,
         onProgress: (Int, Int) -> Unit = { _, _ -> },
-    ): Int {
+    ): RestoreCounts {
         val backup = BackupCodec.decode(json)
         return database.withTransaction {
             when (mode) {
@@ -151,7 +163,7 @@ class BackupManager(
                 }
                 RestoreMode.REPLACE -> {
                     replaceEverything(backup, onProgress)
-                    backup.drives.size
+                    RestoreCounts(backup.drives.size, backup.places.size)
                 }
             }
         }

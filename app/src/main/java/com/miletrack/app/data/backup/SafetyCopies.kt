@@ -13,19 +13,21 @@ import java.io.File
  */
 class SafetyCopies(private val context: Context, private val backupManager: BackupManager) {
 
-    data class Copy(val file: File, val takenAtMillis: Long, val tripCount: Int)
+    /** [placeCount] is null for copies made before it was kept in the file name; see [withPlaceCount]. */
+    data class Copy(val file: File, val takenAtMillis: Long, val tripCount: Int, val placeCount: Int? = null)
 
     private val dir: File get() = File(context.filesDir, "safety-copies").apply { mkdirs() }
 
-    /** Takes a copy if the newest one is older than [minAgeMillis] or holds a different trip count. */
+    /** Takes a copy if the newest one is older than [minAgeMillis] or holds a different number of trips or places. */
     suspend fun takeIfDue(minAgeMillis: Long = 6 * 3_600_000L): Unit = withContext(Dispatchers.IO) {
         runCatching {
             val snapshot = backupManager.exportSnapshot()
             val newest = list().firstOrNull()
             val due = newest == null ||
                 System.currentTimeMillis() - newest.takenAtMillis > minAgeMillis ||
-                newest.tripCount != snapshot.drives.size
-            if (due && snapshot.drives.isNotEmpty()) write(snapshot)
+                newest.tripCount != snapshot.drives.size ||
+                (newest.placeCount != null && newest.placeCount != snapshot.places.size)
+            if (due && snapshot.hasData()) write(snapshot)
         }
     }
 
@@ -33,12 +35,14 @@ class SafetyCopies(private val context: Context, private val backupManager: Back
     suspend fun takeNow(): Unit = withContext(Dispatchers.IO) {
         runCatching {
             val snapshot = backupManager.exportSnapshot()
-            if (snapshot.drives.isNotEmpty()) write(snapshot)
+            if (snapshot.hasData()) write(snapshot)
         }
     }
 
+    private fun MileTrackBackupFile.hasData() = drives.isNotEmpty() || places.isNotEmpty()
+
     private fun write(snapshot: MileTrackBackupFile) {
-        val name = "copy-${snapshot.exportedAtMillis}-${snapshot.drives.size}.json"
+        val name = "copy-${snapshot.exportedAtMillis}-${snapshot.drives.size}-${snapshot.places.size}.json"
         File(dir, name).writeText(BackupCodec.encode(snapshot))
         prune()
     }
@@ -46,21 +50,27 @@ class SafetyCopies(private val context: Context, private val backupManager: Back
     /** Newest first. */
     fun list(): List<Copy> = dir.listFiles().orEmpty().mapNotNull { f ->
         val parts = f.nameWithoutExtension.split('-')
-        if (parts.size != 3 || parts[0] != "copy") return@mapNotNull null
+        if (parts.size !in 3..4 || parts[0] != "copy") return@mapNotNull null
         val at = parts[1].toLongOrNull() ?: return@mapNotNull null
         val n = parts[2].toIntOrNull() ?: return@mapNotNull null
-        Copy(f, at, n)
+        Copy(f, at, n, parts.getOrNull(3)?.toIntOrNull())
     }.sortedByDescending { it.takenAtMillis }
 
-    /** Keeps the 12 newest, plus the one with the most trips so a bad day can't push it out. */
+    /** Reads the file to count places when its name doesn't say. Stays null if it can't be read. */
+    suspend fun withPlaceCount(copy: Copy): Copy = withContext(Dispatchers.IO) {
+        if (copy.placeCount != null) return@withContext copy
+        copy.copy(placeCount = runCatching { BackupCodec.decode(copy.file.readText()).places.size }.getOrNull())
+    }
+
+    /** Keeps the 12 newest, plus the ones with the most trips and places so a bad day can't push them out. */
     private fun prune() {
         val all = list()
-        val keep = (all.take(12) + listOfNotNull(all.maxByOrNull { it.tripCount })).map { it.file }.toSet()
+        val keep = (all.take(12) + listOfNotNull(all.maxByOrNull { it.tripCount }, all.maxByOrNull { it.placeCount ?: 0 })).map { it.file }.toSet()
         all.filter { it.file !in keep }.forEach { it.file.delete() }
     }
 
-    /** Puts back trips (and their routes, places and rules) that are missing now. Returns trips added. */
-    suspend fun restoreMissing(copy: Copy, onProgress: (Int, Int) -> Unit): Int = withContext(Dispatchers.IO) {
+    /** Puts back trips (and their routes, places and rules) that are missing now. */
+    suspend fun restoreMissing(copy: Copy, onProgress: (Int, Int) -> Unit): RestoreCounts = withContext(Dispatchers.IO) {
         backupManager.restoreMissingTrips(BackupCodec.decode(copy.file.readText()), onProgress)
     }
 }

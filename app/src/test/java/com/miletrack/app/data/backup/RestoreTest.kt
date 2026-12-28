@@ -26,6 +26,7 @@ import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
+import java.io.File
 
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [34], application = ScreenshotApp::class)
@@ -59,7 +60,7 @@ class RestoreTest {
         val json = BackupCodec.encode(backup(drive(5, ruleId = 70), drive(6), drive(9)))
         val added = app.backupManager.restore(json, RestoreMode.REPLACE) { done, total -> seen += done to total }
 
-        assertEquals(3, added)
+        assertEquals(RestoreCounts(3, 1), added)
         assertEquals(listOf(0 to 3, 1 to 3, 2 to 3, 3 to 3), seen)
         val now = drives.getBetween(0, Long.MAX_VALUE)
         assertEquals(listOf(5.0, 6.0, 9.0), now.map { it.distanceMiles })
@@ -75,9 +76,52 @@ class RestoreTest {
         val seen = mutableListOf<Pair<Int, Int>>()
         val json = BackupCodec.encode(backup(drive(5), drive(6)))
         val added = app.backupManager.restore(json, RestoreMode.MERGE) { done, total -> seen += done to total }
-        assertEquals(1, added)
+        assertEquals(RestoreCounts(1, 1), added)
         assertEquals(listOf(0 to 1, 1 to 1), seen)
         assertEquals(2, drives.getBetween(0, Long.MAX_VALUE).size)
+    }
+
+    /** After a reinstall ids start again at 1, so a new row can share an id with one in the backup. */
+    @Test
+    fun mergeAddsPlacesAndTripsWhoseIdsBelongToSomethingElseNow() = runBlocking {
+        drives.insert(drive(5).copy(startTimeMillis = 900_000, endTimeMillis = 901_000))
+        app.database.placeDao().insert(PlaceEntity(id = 40, name = "Gym", latitude = 8.0, longitude = 9.0))
+        val added = app.backupManager.restore(BackupCodec.encode(backup(drive(5))), RestoreMode.MERGE)
+        assertEquals(RestoreCounts(1, 1), added)
+        val places = app.database.placeDao().getAll()
+        assertEquals(setOf("Gym", "Office"), places.map { it.name }.toSet())
+        assertEquals(places.single { it.name == "Office" }.id, app.database.ruleDao().getAll().single().placeId)
+    }
+
+    @Test
+    fun mergeLeavesRenamedMovedAndEditedRowsAlone() = runBlocking {
+        drives.insert(drive(5, miles = 12.5))
+        app.database.placeDao().insert(PlaceEntity(id = 40, name = "Head office", latitude = 1.0, longitude = 2.0))
+        val json = BackupCodec.encode(backup(drive(5)))
+        assertEquals(RestoreCounts(0, 0), app.backupManager.restore(json, RestoreMode.MERGE))
+        app.database.placeDao().insert(PlaceEntity(id = 40, name = "Office", latitude = 1.1, longitude = 2.1))
+        assertEquals(RestoreCounts(0, 0), app.backupManager.restore(json, RestoreMode.MERGE))
+        assertEquals(12.5, drives.getBetween(0, Long.MAX_VALUE).single().distanceMiles, 0.0)
+    }
+
+    @Test
+    fun safetyCopyBringsBackLostPlacesAndOlderCopiesAreCounted() = runBlocking {
+        File(app.filesDir, "safety-copies").deleteRecursively()
+        val safety = SafetyCopies(app, app.backupManager)
+        app.database.placeDao().insert(PlaceEntity(name = "Home", latitude = 1.0, longitude = 2.0))
+        safety.takeNow()
+        val copy = safety.list().single()
+        assertEquals(1, copy.placeCount)
+
+        // The name used before places were counted.
+        val old = File(copy.file.parentFile, "copy-${copy.takenAtMillis}-0.json")
+        assertTrue(copy.file.renameTo(old))
+        assertNull(safety.list().single().placeCount)
+        assertEquals(1, safety.withPlaceCount(safety.list().single()).placeCount)
+
+        withContext(Dispatchers.IO) { app.database.clearAllTables() }
+        assertEquals(RestoreCounts(0, 1), safety.restoreMissing(safety.list().single()) { _, _ -> })
+        assertEquals("Home", app.database.placeDao().getAll().single().name)
     }
 
     @Test
@@ -98,14 +142,14 @@ class RestoreTest {
         runner.start { onProgress ->
             onProgress(2, 4)
             gate.await()
-            4
+            RestoreCounts(4, 2)
         }
         runner.state.first { it == RestoreState.Adding(2, 4) }
         runner.dismiss()
-        runner.start { 99 } // A second restore while one runs is ignored.
+        runner.start { RestoreCounts(99) } // A second restore while one runs is ignored.
         assertEquals(RestoreState.Adding(2, 4), runner.state.value)
         gate.complete(Unit)
-        assertEquals(RestoreState.Finished(4), runner.state.first { it is RestoreState.Finished })
+        assertEquals(RestoreState.Finished(4, 2), runner.state.first { it is RestoreState.Finished })
         runner.dismiss()
         assertNull(runner.state.value)
     }

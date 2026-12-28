@@ -44,13 +44,7 @@ fun RestoreProgressDialog(state: RestoreState, onClose: () -> Unit) {
                     } else {
                         Progress("Finishing up…", fraction = null)
                     }
-                is RestoreState.Finished -> Text(
-                    when (state.tripsAdded) {
-                        0 -> "The restore is finished. There were no trips to add."
-                        1 -> "1 trip is back on your phone."
-                        else -> "${state.tripsAdded} trips are back on your phone."
-                    },
-                )
+                is RestoreState.Finished -> Text(finishedText(state.tripsAdded, state.placesAdded))
                 RestoreState.Failed -> Text(
                     "LocalMiles couldn't restore from that backup. Nothing on your phone was changed.",
                 )
@@ -61,6 +55,17 @@ fun RestoreProgressDialog(state: RestoreState, onClose: () -> Unit) {
         },
     )
 }
+
+internal fun finishedText(trips: Int, places: Int): String {
+    val parts = listOfNotNull(
+        if (trips > 0) countOf(trips, "trip") else null,
+        if (places > 0) countOf(places, "saved place") else null,
+    )
+    if (parts.isEmpty()) return "The restore is finished. There were no trips or places to add."
+    return parts.joinToString(" and ") + (if (trips + places == 1) " is" else " are") + " back on your phone."
+}
+
+internal fun countOf(n: Int, noun: String) = if (n == 1) "1 $noun" else "$n ${noun}s"
 
 /** A null [fraction] shows a moving bar, for steps that can't be counted. */
 @Composable
