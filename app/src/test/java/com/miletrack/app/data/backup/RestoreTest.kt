@@ -93,6 +93,18 @@ class RestoreTest {
         assertEquals(places.single { it.name == "Office" }.id, app.database.ruleDao().getAll().single().placeId)
     }
 
+    /** A rule in the backup can share its id with another rule here, so trips follow the rule itself. */
+    @Test
+    fun mergedTripsPointAtTheirOwnRule() = runBlocking {
+        val gym = app.database.placeDao().insert(PlaceEntity(name = "Gym", latitude = 8.0, longitude = 9.0))
+        app.database.ruleDao().insert(RuleEntity(70, gym, RuleAnchor.END, DriveCategory.PERSONAL, 200.0))
+        val json = BackupCodec.encode(backup(drive(5, ruleId = 70), drive(6, ruleId = 71)))
+        app.backupManager.restore(json, RestoreMode.MERGE)
+        val office = app.database.ruleDao().getAll().single { it.placeId != gym }
+        val now = drives.getBetween(0, Long.MAX_VALUE).associate { it.distanceMiles to it.appliedRuleId }
+        assertEquals(mapOf(5.0 to office.id, 6.0 to null), now)
+    }
+
     @Test
     fun mergeLeavesRenamedMovedAndEditedRowsAlone() = runBlocking {
         drives.insert(drive(5, miles = 12.5))

@@ -119,12 +119,13 @@ class BackupManager(
         missingPlaces.forEach { placeDao.insert(it.copy(id = 0)) }
         val rulesNow = ruleDao.getAll()
         val placesAfter = placeDao.getAll()
+        // Rules get new ids here too, so the trips that used them have to follow.
+        val ruleIds = mutableMapOf<Long, Long>()
         for (rule in backup.rules) {
             val oldPlace = backup.places.firstOrNull { it.id == rule.placeId } ?: continue
             val place = placesAfter.firstOrNull { isSamePlace(it, oldPlace) } ?: continue
-            if (rulesNow.none { it.placeId == place.id && it.anchor == rule.anchor }) {
-                ruleDao.insert(rule.copy(id = 0, placeId = place.id))
-            }
+            ruleIds[rule.id] = rulesNow.firstOrNull { it.placeId == place.id && it.anchor == rule.anchor }?.id
+                ?: ruleDao.insert(rule.copy(id = 0, placeId = place.id))
         }
         val missing = backup.drives.filter { drive ->
             val sameId = byId[drive.id]
@@ -132,7 +133,7 @@ class BackupManager(
                 (sameId.startTimeMillis == drive.startTimeMillis || sameId.endTimeMillis == drive.endTimeMillis)
             !sameTripMaybeEdited && (drive.startTimeMillis to Math.round(drive.distanceMiles * 10)) !in keys
         }
-        insertDrives(missing, backup, onProgress)
+        insertDrives(missing.map { it.copy(appliedRuleId = ruleIds[it.appliedRuleId]) }, backup, onProgress)
         RestoreCounts(missing.size, missingPlaces.size)
     }
 
