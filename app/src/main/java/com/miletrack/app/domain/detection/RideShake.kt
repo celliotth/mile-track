@@ -44,7 +44,7 @@ class RideShake {
     private fun closeWindow(now: Long, lengthMillis: Long): Motion {
         val mean = forces.average()
         val level = sqrt(forces.sumOf { (it - mean) * (it - mean) } / forces.size)
-        val steps = level >= MIN_WALK && rhythm(mean, forces.size * 1000.0 / lengthMillis) >= MIN_STEP_RHYTHM
+        val steps = level >= MIN_WALK && feelsLikeSteps(mean, forces.size * 1000.0 / lengthMillis)
         windows.addLast(Window(now, level, steps))
         while (now - windows.first().endMillis >= SPAN_MILLIS || now < windows.first().endMillis) windows.removeFirst()
         return when {
@@ -54,16 +54,31 @@ class RideShake {
         }
     }
 
-    /** How strongly the force repeats at the pace of footsteps: near 1 for walking, near 0 for a road. */
-    private fun rhythm(mean: Double, perSecond: Double): Double {
+    /**
+     * True if the force repeats strongly, and the shortest time after which it does is that of a
+     * footstep. A faster hum (tyres, engine) also repeats after two or three of its own beats, which
+     * can be as long as a step, and a car bouncing on its springs is slower than walking.
+     */
+    private fun feelsLikeSteps(mean: Double, perSecond: Double): Boolean {
+        // Too few readings turn a fast hum into a slow one. Then nothing counts as steps.
+        if (perSecond < MIN_READINGS_PER_SECOND) return false
+        val repeat = (0..(perSecond * LONGEST_BEAT_SECONDS).toInt()).map { lag -> repeatsAfter(lag, mean) }
+        val falls = repeat.indexOfFirst { it <= 0 }
+        if (falls < 0) return false
+        val strongest = repeat.drop(falls).max()
+        if (strongest < MIN_STEP_RHYTHM) return false
+        var beat = (falls until repeat.size).first { repeat[it] >= strongest * SAME_BEAT }
+        while (beat + 1 < repeat.size && repeat[beat + 1] > repeat[beat]) beat++
+        return beat / perSecond in FASTEST_STEP_SECONDS..SLOWEST_STEP_SECONDS
+    }
+
+    /** 1 when the force is the same again [lag] readings later, around 0 when it's unrelated. */
+    private fun repeatsAfter(lag: Int, mean: Double): Double {
         val total = forces.sumOf { (it - mean) * (it - mean) }
-        if (total <= 0) return 0.0
-        val lags = (perSecond * FASTEST_STEP_SECONDS).toInt().coerceAtLeast(1)..(perSecond * SLOWEST_STEP_SECONDS).toInt()
-        return lags.maxOfOrNull { lag ->
-            var sum = 0.0
-            for (i in lag until forces.size) sum += (forces[i] - mean) * (forces[i - lag] - mean)
-            sum / total * forces.size / (forces.size - lag)
-        } ?: 0.0
+        if (total <= 0 || lag >= forces.size) return 0.0
+        var sum = 0.0
+        for (i in lag until forces.size) sum += (forces[i] - mean) * (forces[i - lag] - mean)
+        return sum / total * forces.size / (forces.size - lag)
     }
 
     fun reset() {
@@ -88,7 +103,10 @@ class RideShake {
         const val WALK_WINDOWS = 3
         const val MIN_WALK = 0.8
         const val MIN_STEP_RHYTHM = 0.6
-        const val FASTEST_STEP_SECONDS = 0.35
-        const val SLOWEST_STEP_SECONDS = 0.75
+        const val FASTEST_STEP_SECONDS = 0.38
+        const val SLOWEST_STEP_SECONDS = 0.67
+        const val LONGEST_BEAT_SECONDS = 1.1
+        const val SAME_BEAT = 0.8
+        const val MIN_READINGS_PER_SECOND = 20.0
     }
 }
