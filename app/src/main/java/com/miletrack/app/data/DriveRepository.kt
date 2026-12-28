@@ -107,10 +107,24 @@ class DriveRepository(
 
         // A short stop (gas, drive-thru) shouldn't split one trip into two.
         val previous = driveDao.getLatestEndingBefore(completed.startTimeMillis + 2 * 60_000L)
+        // GPS dropped out mid-ride: join the pieces and count the straight line between them.
+        val unseenMiles = if (previous != null && !previous.isManual) {
+            TripJoinPolicy.unseenDrivingMiles(
+                previousEndMillis = previous.endTimeMillis,
+                previousEndLatitude = previous.endLatitude,
+                previousEndLongitude = previous.endLongitude,
+                nextStartMillis = completed.startTimeMillis,
+                nextStartLatitude = completed.startLatitude,
+                nextStartLongitude = completed.startLongitude,
+                maxStopMillis = settings.joinStopsMinutes * 60_000L,
+            )
+        } else {
+            0.0
+        }
         val join = previous != null &&
             !previous.isManual &&
             (
-                TripJoinPolicy.shouldJoin(
+                unseenMiles > 0 || TripJoinPolicy.shouldJoin(
                     previousEndMillis = previous.endTimeMillis,
                     previousEndLatitude = previous.endLatitude,
                     previousEndLongitude = previous.endLongitude,
@@ -150,7 +164,9 @@ class DriveRepository(
             val target = driveDao.getById(bridgeTo.id)
             if (target != null) return joinOnto(target, completed, endAddress, category, ruleId, organization)
         }
-        if (join && previous != null) return joinOnto(previous, completed, endAddress, category, ruleId, organization)
+        if (join && previous != null) {
+            return joinOnto(previous, completed, endAddress, category, ruleId, organization, unseenMiles)
+        }
         val entity = DriveEntity(
             startTimeMillis = completed.startTimeMillis,
             endTimeMillis = completed.endTimeMillis,
@@ -179,6 +195,7 @@ class DriveRepository(
         category: DriveCategory,
         ruleId: Long?,
         organization: String,
+        unseenMiles: Double = 0.0,
     ): SavedDrive {
         val keepPreviousCategory = previous.category != DriveCategory.UNCLASSIFIED
         val joined = previous.copy(
@@ -186,7 +203,7 @@ class DriveRepository(
             endLatitude = completed.endLatitude,
             endLongitude = completed.endLongitude,
             endAddress = endAddress,
-            distanceMiles = previous.distanceMiles + completed.distanceMiles,
+            distanceMiles = previous.distanceMiles + unseenMiles + completed.distanceMiles,
             category = if (keepPreviousCategory) previous.category else category,
             appliedRuleId = if (keepPreviousCategory) previous.appliedRuleId else ruleId,
             organization = previous.organization.ifBlank { organization },

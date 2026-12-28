@@ -47,7 +47,7 @@ class DetectionLogRepository(private val context: Context) {
     }
 
     companion object {
-        const val MAX_LINES = 50
+        const val MAX_LINES = 150
         private const val ENTRY_DELIMITER = "\u0001"
     }
 }
