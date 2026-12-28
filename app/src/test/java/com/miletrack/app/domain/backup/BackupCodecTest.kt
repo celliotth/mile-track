@@ -84,7 +84,7 @@ class BackupCodecTest {
             exportedAtMillis = 1,
             appVersion = "test",
             drives = listOf(drive),
-            places = listOf(PlaceEntity(2, "Scout hall", "1 Main", 40.0, -75.0, 150.0, organization = "Troop 123")),
+            places = listOf(PlaceEntity(2, "Scout hall", "1 Main", 40.0, -75.0, 150.0, organization = "Troop 123", category = DriveCategory.VOLUNTEER)),
             rules = emptyList(),
             settings = UserSettings(useIrsRates = false, joinStopsMinutes = 7, carBluetoothAddresses = setOf("AA:BB")),
             routePoints = listOf(
@@ -97,7 +97,7 @@ class BackupCodecTest {
         )
         val decoded = BackupCodec.decode(BackupCodec.encode(backup))
         assertEquals(listOf(drive), decoded.drives)
-        assertEquals("Troop 123", decoded.places.single().organization)
+        assertEquals(backup.places, decoded.places)
         assertEquals(backup.routePoints, decoded.routePoints)
         assertEquals(backup.odometerReadings, decoded.odometerReadings)
         assertEquals(false, decoded.settings.useIrsRates)

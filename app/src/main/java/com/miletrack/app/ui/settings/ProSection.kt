@@ -54,7 +54,7 @@ fun ProSection() {
                 style = MaterialTheme.typography.bodyMedium,
             )
             Text(
-                "Pro adds automatic sorting rules, the work-hours rule, rule suggestions and full reports.",
+                "Pro adds automatic sorting rules, places that pre-mark your trips, the work-hours rule, rule suggestions and full reports.",
                 style = MaterialTheme.typography.bodyMedium,
                 modifier = Modifier.padding(top = 6.dp),
             )

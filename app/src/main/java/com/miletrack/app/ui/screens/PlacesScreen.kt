@@ -510,8 +510,12 @@ private fun PlaceRow(
             Column(modifier = Modifier.weight(1f).padding(start = 12.dp)) {
                 Text(place.name, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
                 Text(place.displayAddress(), style = MaterialTheme.typography.bodyMedium)
-                if (place.organization.isNotBlank()) {
-                    Text(place.organization, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                val details = listOfNotNull(
+                    place.category.label.takeIf { place.category != com.miletrack.app.domain.model.DriveCategory.UNCLASSIFIED },
+                    place.organization.takeIf { it.isNotBlank() },
+                )
+                if (details.isNotEmpty()) {
+                    Text(details.joinToString(" · "), style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
                 Text(
                     "Radius: ${PlaceRadiusFormatter.sliderLabel(place.radiusMeters, useMetric)}",

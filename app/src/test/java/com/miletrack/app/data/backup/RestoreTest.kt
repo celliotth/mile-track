@@ -47,7 +47,7 @@ class RestoreTest {
     private fun backup(vararg trips: DriveEntity) = MileTrackBackupFile(
         exportedAtMillis = 1, appVersion = "test", drives = trips.toList(),
         // Ids with gaps, as on a phone where places were deleted.
-        places = listOf(PlaceEntity(id = 40, name = "Office", latitude = 1.0, longitude = 2.0)),
+        places = listOf(PlaceEntity(id = 40, name = "Office", latitude = 1.0, longitude = 2.0, category = DriveCategory.BUSINESS)),
         rules = listOf(RuleEntity(70, 40, RuleAnchor.END, DriveCategory.BUSINESS, 200.0)),
         settings = UserSettings(),
         routePoints = trips.flatMap { t -> List(3) { DrivePointEntity(driveId = t.id, timestampMillis = it.toLong(), latitude = 1.0, longitude = 2.0) } },
@@ -66,7 +66,9 @@ class RestoreTest {
         assertEquals(listOf(5.0, 6.0, 9.0), now.map { it.distanceMiles })
         now.forEach { assertEquals(3, app.database.drivePointDao().getForDrive(it.id).size) }
         val rule = app.database.ruleDao().getAll().single()
-        assertEquals(app.database.placeDao().getAll().single().id, rule.placeId)
+        val place = app.database.placeDao().getAll().single()
+        assertEquals(place.id, rule.placeId)
+        assertEquals(DriveCategory.BUSINESS, place.category)
         assertEquals(rule.id, now.first().appliedRuleId)
     }
 
@@ -90,6 +92,7 @@ class RestoreTest {
         assertEquals(RestoreCounts(1, 1), added)
         val places = app.database.placeDao().getAll()
         assertEquals(setOf("Gym", "Office"), places.map { it.name }.toSet())
+        assertEquals(DriveCategory.BUSINESS, places.single { it.name == "Office" }.category)
         assertEquals(places.single { it.name == "Office" }.id, app.database.ruleDao().getAll().single().placeId)
     }
 

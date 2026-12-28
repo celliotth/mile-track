@@ -5,6 +5,9 @@ enum class PremiumFeature {
     WORK_HOURS_RULE,
     ADVANCED_REPORTS,
     RULE_SUGGESTIONS,
+
+    /** Marking a place Business, Personal or Volunteer, so its trips come pre-marked. */
+    PLACE_CATEGORIES,
 }
 
 /**
@@ -20,6 +23,7 @@ class EntitlementManager(
         PremiumFeature.WORK_HOURS_RULE,
         PremiumFeature.ADVANCED_REPORTS,
         PremiumFeature.RULE_SUGGESTIONS,
+        PremiumFeature.PLACE_CATEGORIES,
         -> isPremium()
     }
 

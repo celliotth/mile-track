@@ -2,6 +2,7 @@ package com.miletrack.app.domain.places
 
 import com.miletrack.app.data.local.PlaceEntity
 import com.miletrack.app.domain.geocode.GeoDistance
+import com.miletrack.app.domain.model.DriveCategory
 import org.json.JSONArray
 import org.json.JSONObject
 
@@ -23,7 +24,8 @@ object PlaceListShare {
                     .put("latitude", p.latitude)
                     .put("longitude", p.longitude)
                     .put("radiusMeters", p.radiusMeters)
-                    .put("organization", p.organization),
+                    .put("organization", p.organization)
+                    .put("category", p.category.name),
             )
         }
         return JSONObject()
@@ -59,6 +61,7 @@ object PlaceListShare {
                 longitude = lng,
                 radiusMeters = o.optDouble("radiusMeters", 200.0).coerceIn(25.0, 5000.0),
                 organization = o.optString("organization").take(120),
+                category = DriveCategory.parse(o.optString("category")),
             )
         }.distinct()
     }

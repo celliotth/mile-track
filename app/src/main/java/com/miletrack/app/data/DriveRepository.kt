@@ -37,6 +37,8 @@ import com.miletrack.app.domain.model.DriveCategory
 import com.miletrack.app.domain.model.MileageRates
 import com.miletrack.app.domain.model.RuleAnchor
 import com.miletrack.app.domain.rules.ClassificationRule
+import com.miletrack.app.domain.places.CategorySuggestion
+import com.miletrack.app.domain.places.PlaceCategory
 import com.miletrack.app.domain.rules.NamedPlace
 import com.miletrack.app.domain.rules.RuleMatchInput
 import com.miletrack.app.domain.rules.RuleSuggestion
@@ -97,7 +99,17 @@ class DriveRepository(
                 ruleId = id
             }
         }
-        if (entitlements.has(PremiumFeature.WORK_HOURS_RULE) && settings.workHoursEnabled) {
+        val allPlaces = placeDao.getAll()
+        // A place the user marked says more than the clock: leave those trips to be confirmed.
+        val suggestion = suggestCategory(
+            completed.startLatitude,
+            completed.startLongitude,
+            completed.endLatitude,
+            completed.endLongitude,
+            allPlaces,
+        )
+        val waitsForConfirming = ruleId == null && suggestion != null
+        if (!waitsForConfirming && entitlements.has(PremiumFeature.WORK_HOURS_RULE) && settings.workHoursEnabled) {
             val workConfig = WorkHoursConfig(
                 enabled = true,
                 start = settings.workHoursStart,
@@ -107,7 +119,6 @@ class DriveRepository(
             category = rulesEngine.applyWorkHours(category, completed.startTimeMillis, workConfig)
                 ?: category
         }
-        val allPlaces = placeDao.getAll()
         val organization = organizationNear(allPlaces, completed.endLatitude, completed.endLongitude)
             ?: organizationNear(allPlaces, completed.startLatitude, completed.startLongitude)
             ?: ""
@@ -169,10 +180,10 @@ class DriveRepository(
         if (bridgeTo != null && previous != null) {
             mergeDrives(bridgeTo.id, previous.id)
             val target = driveDao.getById(bridgeTo.id)
-            if (target != null) return joinOnto(target, completed, endAddress, category, ruleId, organization)
+            if (target != null) return joinOnto(target, completed, endAddress, category, ruleId, organization, allPlaces)
         }
         if (join && previous != null) {
-            return joinOnto(previous, completed, endAddress, category, ruleId, organization, unseenMiles)
+            return joinOnto(previous, completed, endAddress, category, ruleId, organization, allPlaces, unseenMiles)
         }
         val entity = DriveEntity(
             startTimeMillis = completed.startTimeMillis,
@@ -191,7 +202,13 @@ class DriveRepository(
         val id = driveDao.insert(entity)
         savePath(id, completed)
         maybeSuggestRules()
-        return SavedDrive(id = id, distanceMiles = completed.distanceMiles, category = category, joinedPrevious = false)
+        return SavedDrive(
+            id = id,
+            distanceMiles = completed.distanceMiles,
+            category = category,
+            joinedPrevious = false,
+            suggestion = suggestion.takeIf { category == DriveCategory.UNCLASSIFIED },
+        )
     }
 
 
@@ -202,9 +219,19 @@ class DriveRepository(
         category: DriveCategory,
         ruleId: Long?,
         organization: String,
+        places: List<PlaceEntity>,
         unseenMiles: Double = 0.0,
     ): SavedDrive {
         val keepPreviousCategory = previous.category != DriveCategory.UNCLASSIFIED
+        // Either leg can touch a marked place; without a rule, the whole trip then waits for the user.
+        val suggestion = suggestCategory(
+            previous.startLatitude,
+            previous.startLongitude,
+            completed.endLatitude,
+            completed.endLongitude,
+            places,
+        )
+        val legCategory = if (ruleId == null && suggestion != null) DriveCategory.UNCLASSIFIED else category
         val joined = previous.copy(
             endTimeMillis = maxOf(previous.endTimeMillis, completed.endTimeMillis),
             endLatitude = completed.endLatitude,
@@ -212,7 +239,7 @@ class DriveRepository(
             endAddress = endAddress,
             distanceMiles = previous.distanceMiles + unseenMiles + completed.distanceMiles,
             recordedMiles = previous.recordedMiles?.let { it + unseenMiles + completed.distanceMiles },
-            category = if (keepPreviousCategory) previous.category else category,
+            category = if (keepPreviousCategory) previous.category else legCategory,
             appliedRuleId = if (keepPreviousCategory) previous.appliedRuleId else ruleId,
             organization = previous.organization.ifBlank { organization },
         )
@@ -223,8 +250,23 @@ class DriveRepository(
             distanceMiles = joined.distanceMiles,
             category = joined.category,
             joinedPrevious = true,
+            suggestion = suggestion.takeIf { joined.category == DriveCategory.UNCLASSIFIED },
         )
     }
+
+    /** What the marked places say about a trip, or null without LocalMiles Pro. */
+    private fun suggestCategory(
+        startLatitude: Double,
+        startLongitude: Double,
+        endLatitude: Double,
+        endLongitude: Double,
+        places: List<PlaceEntity>,
+    ): CategorySuggestion? =
+        if (entitlements.has(PremiumFeature.PLACE_CATEGORIES)) {
+            PlaceCategory.suggest(startLatitude, startLongitude, endLatitude, endLongitude, places)
+        } else {
+            null
+        }
 
     private suspend fun savePath(driveId: Long, completed: CompletedDrive) {
         if (completed.path.size < 2) return
@@ -756,6 +798,8 @@ data class SavedDrive(
     val category: DriveCategory,
     /** True when the trip was joined onto the previous one after a short stop. */
     val joinedPrevious: Boolean,
+    /** What a marked place says an unclassified trip probably is. */
+    val suggestion: CategorySuggestion? = null,
 )
 
 fun DriveEntity.toCsvRow(source: String = "", markEdited: Boolean = false) = CsvDriveRow(

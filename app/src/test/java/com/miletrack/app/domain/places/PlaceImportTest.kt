@@ -6,6 +6,7 @@ import com.miletrack.app.data.local.PlaceEntity
 import com.miletrack.app.data.settings.UserSettings
 import com.miletrack.app.domain.backup.BackupCodec
 import com.miletrack.app.domain.backup.MileTrackBackupFile
+import com.miletrack.app.domain.model.DriveCategory
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
@@ -19,7 +20,7 @@ import org.robolectric.annotation.Config
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [34], application = android.app.Application::class)
 class PlaceImportTest {
-    private val office = PlaceEntity(id = 5, name = "Office", formattedAddress = "1 Main", latitude = 36.15, longitude = -95.99, organization = "Acme")
+    private val office = PlaceEntity(id = 5, name = "Office", formattedAddress = "1 Main", latitude = 36.15, longitude = -95.99, organization = "Acme", category = DriveCategory.BUSINESS)
     private val warehouse = PlaceEntity(id = 9, name = "Warehouse", latitude = 36.10, longitude = -95.85, radiusMeters = 300.0)
     private val asImported = listOf(office.copy(id = 0), warehouse.copy(id = 0))
 
@@ -31,6 +32,15 @@ class PlaceImportTest {
         )
         assertEquals(asImported, PlaceListShare.decode(BackupCodec.encode(backup)))
         assertEquals(asImported, PlaceListShare.decode(PlaceListShare.encode(listOf(office, warehouse), "Mine")))
+    }
+
+    /** Lists and backups made before places could be marked, or by a newer version. */
+    @Test
+    fun placesWithoutAKnownMarkComeInUnmarked() {
+        fun list(extra: String) = """{"format":"miletrack-places","places":[{"name":"A","latitude":1,"longitude":2$extra}]}"""
+        listOf("", ""","category":"SOMETHING_NEW"""").forEach {
+            assertEquals(DriveCategory.UNCLASSIFIED, PlaceListShare.decode(list(it)).single().category)
+        }
     }
 
     @Test

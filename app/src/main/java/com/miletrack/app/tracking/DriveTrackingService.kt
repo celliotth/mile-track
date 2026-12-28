@@ -757,7 +757,14 @@ class DriveTrackingService : Service() {
         } else {
             // Same drive id → replaces the earlier prompt with the combined distance.
             // A trip a rule already sorted gets a "saved as …" note instead of the classify buttons.
-            TrackingNotificationHelper.showDriveComplete(this, saved.id, saved.distanceMiles, settings.useMetric, saved.category)
+            TrackingNotificationHelper.showDriveComplete(
+                this,
+                saved.id,
+                saved.distanceMiles,
+                settings.useMetric,
+                saved.category,
+                saved.suggestion?.category,
+            )
         }
         mainHandler.post { promoteForeground() }
     }

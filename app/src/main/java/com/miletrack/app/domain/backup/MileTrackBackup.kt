@@ -179,6 +179,7 @@ object BackupCodec {
         put("longitude", p.longitude)
         put("radiusMeters", p.radiusMeters)
         put("organization", p.organization)
+        put("category", p.category.name)
     }
 
     private fun jsonToPlace(o: JSONObject) = PlaceEntity(
@@ -189,6 +190,7 @@ object BackupCodec {
         longitude = o.getDouble("longitude"),
         radiusMeters = o.optDouble("radiusMeters", 200.0),
         organization = o.optString("organization", ""),
+        category = com.miletrack.app.domain.model.DriveCategory.parse(o.optString("category")),
     )
 
     private fun ruleToJson(r: RuleEntity) = JSONObject().apply {

@@ -57,6 +57,7 @@ import com.miletrack.app.domain.geocode.GeocodeKind
 import com.miletrack.app.domain.geocode.GeocodeResult
 import com.miletrack.app.ui.components.GeocodeSuggestionList
 import com.miletrack.app.domain.places.PlaceLocationSource
+import com.miletrack.app.domain.model.DriveCategory
 import com.miletrack.app.domain.places.PlaceRadiusFormatter
 import com.miletrack.app.domain.places.PlaceRadiusPreset
 import com.miletrack.app.domain.places.PlaceSearchSelectionReducer
@@ -88,6 +89,7 @@ fun AddPlaceSheet(
     val settings by container.settingsRepository.settings.collectAsState(
         initial = com.miletrack.app.data.settings.UserSettings(),
     )
+    val isPro = com.miletrack.app.ui.settings.rememberIsPro()
     val scope = rememberCoroutineScope()
     val context = LocalContext.current
     val focusManager = LocalFocusManager.current
@@ -95,6 +97,7 @@ fun AddPlaceSheet(
 
     var name by remember { mutableStateOf(initialName) }
     var organization by remember { mutableStateOf("") }
+    var category by remember { mutableStateOf(DriveCategory.UNCLASSIFIED) }
     var selection by remember { mutableStateOf(PlaceSearchSelectionState()) }
     var radiusPreset by remember { mutableStateOf(PlaceRadiusPreset.MEDIUM) }
     var radiusMeters by remember {
@@ -163,6 +166,7 @@ fun AddPlaceSheet(
         if (editingPlace != null) {
             name = editingPlace.name
             organization = editingPlace.organization
+            category = editingPlace.category
             selection = PlaceSearchSelectionState(
                 query = editingPlace.displayAddress(),
                 formattedAddress = editingPlace.formattedAddress,
@@ -250,6 +254,33 @@ fun AddPlaceSheet(
                 supportingText = { Text("Trips to or from here get this automatically, e.g. Troop 123") },
                 singleLine = true,
                 modifier = Modifier.fillMaxWidth(),
+            )
+            Text("Trips here are usually", style = MaterialTheme.typography.titleSmall, modifier = Modifier.padding(top = 12.dp))
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                listOf(
+                    DriveCategory.UNCLASSIFIED,
+                    DriveCategory.BUSINESS,
+                    DriveCategory.PERSONAL,
+                    DriveCategory.VOLUNTEER,
+                ).forEach { choice ->
+                    FilterChip(
+                        selected = category == choice,
+                        enabled = isPro,
+                        onClick = { category = choice },
+                        label = { Text(if (choice == DriveCategory.UNCLASSIFIED) "Not set" else choice.label) },
+                    )
+                }
+            }
+            if (!isPro) {
+                com.miletrack.app.ui.settings.ProUpsellCard(
+                    "Mark a place as Business, Personal or Volunteer, and its trips come marked for you to confirm.",
+                    Modifier.padding(vertical = 8.dp),
+                )
+            } else Text(
+                "Trips that start or end here are marked for you. You still confirm each one under Review on the Trips page.",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.padding(bottom = 8.dp),
             )
             OutlinedTextField(
                 value = selection.query,
@@ -441,6 +472,7 @@ fun AddPlaceSheet(
                             longitude = lng,
                             radiusMeters = radiusMeters,
                             organization = organization.trim(),
+                            category = category,
                         )
                         if (editingPlace != null) {
                             container.repository.updatePlace(place)

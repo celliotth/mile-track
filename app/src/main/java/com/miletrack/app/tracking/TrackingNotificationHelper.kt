@@ -104,6 +104,8 @@ object TrackingNotificationHelper {
         miles: Double,
         useMetric: Boolean,
         category: DriveCategory = DriveCategory.UNCLASSIFIED,
+        /** From a marked place: named in the text and offered as the first button. */
+        suggested: DriveCategory? = null,
     ) {
         ensureChannels(context)
         val unit = if (useMetric) "km" else "mi"
@@ -130,16 +132,25 @@ object TrackingNotificationHelper {
             mgr.notify(driveCompleteNotificationId(driveId), sorted)
             return
         }
-        val personal = actionIntent(context, driveId, DriveCategory.PERSONAL)
-        val business = actionIntent(context, driveId, DriveCategory.BUSINESS)
-        val volunteer = actionIntent(context, driveId, DriveCategory.VOLUNTEER)
+        val text = if (suggested != null) {
+            context.getString(R.string.drive_suggested_text, distance, unit, suggested.label)
+        } else {
+            context.getString(R.string.drive_complete_text, distance, unit)
+        }
+        val buttons = listOf(
+            DriveCategory.PERSONAL to R.string.action_personal,
+            DriveCategory.BUSINESS to R.string.action_business,
+            DriveCategory.VOLUNTEER to R.string.action_volunteer,
+        ).sortedByDescending { it.first == suggested }
         val notification = NotificationCompat.Builder(context, CHANNEL_DRIVE_COMPLETE)
             .setSmallIcon(R.drawable.ic_notification_car)
             .setContentTitle(context.getString(R.string.drive_complete_title))
-            .setContentText(context.getString(R.string.drive_complete_text, distance, unit))
-            .addAction(0, context.getString(R.string.action_personal), personal)
-            .addAction(0, context.getString(R.string.action_business), business)
-            .addAction(0, context.getString(R.string.action_volunteer), volunteer)
+            .setContentText(text)
+            .apply {
+                buttons.forEach { (category, label) ->
+                    addAction(0, context.getString(label), actionIntent(context, driveId, category))
+                }
+            }
             .setAutoCancel(true)
             .build()
         mgr.notify(driveCompleteNotificationId(driveId), notification)

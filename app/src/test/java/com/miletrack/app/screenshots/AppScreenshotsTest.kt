@@ -14,10 +14,12 @@ import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.captureToImage
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onRoot
+import androidx.compose.ui.test.onAllNodesWithContentDescription
 import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.click
 import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.performTouchInput
@@ -226,6 +228,41 @@ class AppScreenshotsTest {
         save("drives_review_done_dark")
         check(cards() > 1) { "Every trip should be back once none need review, got ${cards()}" }
         compose.onNodeWithTag("review_button").assertDoesNotExist()
+    }
+
+    /** Marking a place pre-marks its trips on Review; they count as sorted only once confirmed. */
+    @Test
+    fun markedPlacePreMarksTripsToReview() {
+        fun place(name: String) = runBlocking { app.database.placeDao().getAll() }.single { it.name == name }
+        fun toReview() = runBlocking { app.repository.unclassifiedCount() }
+        renderAll(ThemeMode.DARK, "marked", listOf("places"))
+        // The first place in the list; the others are below the fold.
+        compose.onAllNodesWithContentDescription("Place actions")[0].performClick()
+        settle()
+        compose.onNodeWithText("Edit").performClick()
+        settle()
+        compose.onNodeWithText("Volunteer").performScrollTo().performClick()
+        settle()
+        saveDialog("place_marked_dark")
+        compose.onNodeWithText("Save place").performScrollTo().performClick()
+        repeat(50) { if (place("Food Bank").category != DriveCategory.VOLUNTEER) { settle(); Thread.sleep(50) } }
+        check(place("Food Bank").category == DriveCategory.VOLUNTEER) { "The mark wasn't saved" }
+        runBlocking { app.repository.updatePlace(place("Main St Office").copy(category = DriveCategory.BUSINESS)) }
+        runBlocking { app.repository.updatePlace(place("Home").copy(category = DriveCategory.PERSONAL)) }
+        settle()
+        save("places_marked_dark")
+
+        compose.onNodeWithTag("nav_drives").performClick()
+        settle()
+        check(toReview() == 1) { "Marking a place must not confirm a trip" }
+        compose.onNodeWithText("Review 1").performClick()
+        settle()
+        compose.onNodeWithText("Business?").assertExists()
+        compose.onNodeWithText("Main St Office is marked Business, Home is Personal").assertExists()
+        save("drives_premarked_dark")
+        compose.onNodeWithText("Confirm Business").performClick()
+        settle()
+        check(toReview() == 0) { "Confirm should sort the trip" }
     }
 
     /** Merge takes any number of trips: three picked trips become one with all their miles. */

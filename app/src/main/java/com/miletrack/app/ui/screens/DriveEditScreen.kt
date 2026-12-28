@@ -124,6 +124,7 @@ fun DriveEditScreen(driveId: Long?, onDone: () -> Unit) {
     }
 
     val savedPlaces by container.repository.places.collectAsState(initial = emptyList())
+    val isPro = com.miletrack.app.ui.settings.rememberIsPro()
     val placeLabels = remember(savedPlaces) {
         savedPlaces.map {
             com.miletrack.app.domain.places.PlaceLabelCandidate(it.name, it.latitude, it.longitude, it.radiusMeters)
@@ -296,6 +297,15 @@ fun DriveEditScreen(driveId: Long?, onDone: () -> Unit) {
                         )
                     }
                 }
+            }
+            val placeSuggestion = com.miletrack.app.domain.places.PlaceCategory
+                .suggest(startLat, startLng, endLat, endLng, savedPlaces)
+            if (isPro && placeSuggestion != null && category == DriveCategory.UNCLASSIFIED) {
+                // Not filled in by itself: saving a note shouldn't confirm a category unseen.
+                SuggestionChip(
+                    onClick = { category = placeSuggestion.category },
+                    label = { Text("Use ${placeSuggestion.category.label} (${placeSuggestion.placeName})") },
+                )
             }
             // Save and Split trip sit side by side; on a narrow screen or with large text they wrap to two rows.
             com.miletrack.app.ui.components.EvenButtonRow(modifier = Modifier.fillMaxWidth().padding(top = 16.dp)) {

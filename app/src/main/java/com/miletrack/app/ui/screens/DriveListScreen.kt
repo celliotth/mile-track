@@ -62,7 +62,9 @@ import com.miletrack.app.tracking.ActiveDriveMonitor
 import com.miletrack.app.tracking.TrackingNotificationHelper
 import com.miletrack.app.ui.health.RefreshPermissionHealthOnResume
 import com.miletrack.app.ui.navigation.DriveListFilterState
+import androidx.compose.material.icons.filled.Check
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.ui.graphics.luminance
 import java.util.concurrent.TimeUnit
 import kotlinx.coroutines.launch
 
@@ -82,6 +84,7 @@ fun DriveListScreen(
     val healthActions = LocalHealthActions.current
     val drives by container.repository.drives.collectAsState(initial = emptyList())
     val savedPlaces by container.repository.places.collectAsState(initial = emptyList())
+    val isPro = com.miletrack.app.ui.settings.rememberIsPro()
     val placeLabels = remember(savedPlaces) {
         savedPlaces.map {
             com.miletrack.app.domain.places.PlaceLabelCandidate(it.name, it.latitude, it.longitude, it.radiusMeters)
@@ -327,6 +330,17 @@ fun DriveListScreen(
                             .nameAt(drive.endLatitude, drive.endLongitude, placeLabels) ?: drive.endAddress,
                         mergeSelectMode = mergeSelectMode,
                         organizations = organizations,
+                        suggestion = if (isPro && drive.category == DriveCategory.UNCLASSIFIED) {
+                            com.miletrack.app.domain.places.PlaceCategory.suggest(
+                                drive.startLatitude,
+                                drive.startLongitude,
+                                drive.endLatitude,
+                                drive.endLongitude,
+                                savedPlaces,
+                            )
+                        } else {
+                            null
+                        },
                         useMetric = settings.useMetric,
                         selectedForMerge = selected,
                         onToggleSelect = {
@@ -548,6 +562,8 @@ private fun DriveRow(
     endLabel: String,
     mergeSelectMode: Boolean,
     organizations: List<String>,
+    /** What a marked place says this trip probably is, until the user confirms. */
+    suggestion: com.miletrack.app.domain.places.CategorySuggestion?,
     useMetric: Boolean,
     selectedForMerge: Boolean,
     onToggleSelect: () -> Unit,
@@ -559,6 +575,7 @@ private fun DriveRow(
     onOpen: () -> Unit,
 ) {
     val context = LocalContext.current
+    val shownCategory = suggestion?.category ?: drive.category
     val cardModifier = Modifier
         .fillMaxWidth()
         .padding(horizontal = 16.dp, vertical = 6.dp)
@@ -584,8 +601,12 @@ private fun DriveRow(
                     )
                 }
                 com.miletrack.app.ui.components.StatusPill(
-                    if (drive.category == DriveCategory.UNCLASSIFIED) "To review" else drive.category.label,
-                    drive.category.color(),
+                    when {
+                        suggestion != null -> "${suggestion.category.label}?"
+                        drive.category == DriveCategory.UNCLASSIFIED -> "To review"
+                        else -> drive.category.label
+                    },
+                    shownCategory.color(),
                 )
             }
             TripRoute(
@@ -593,7 +614,7 @@ private fun DriveRow(
                 endLabel = endLabel,
                 startTime = AndroidMileTrackTimeFormat.formatTripTimestamp(context, drive.startTimeMillis),
                 endTime = android.text.format.DateFormat.getTimeFormat(context).format(java.util.Date(drive.endTimeMillis)),
-                accent = drive.category.color(),
+                accent = shownCategory.color(),
             )
             val reviewing = !mergeSelectMode && drive.category == DriveCategory.UNCLASSIFIED
             var org by androidx.compose.runtime.saveable.rememberSaveable(drive.id, drive.organization) {
@@ -611,10 +632,28 @@ private fun DriveRow(
             // they were easy to bump by accident. Change it from the trip detail instead.
             if (reviewing) {
                 OrganizationField(org, { org = it }, organizations, Modifier.padding(top = 12.dp))
+                val picks = listOf(
+                    DriveCategory.PERSONAL to onPersonal,
+                    DriveCategory.BUSINESS to onBusiness,
+                    DriveCategory.VOLUNTEER to onVolunteer,
+                )
+                if (suggestion != null) {
+                    Text(
+                        suggestion.reason,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.padding(top = 10.dp),
+                    )
+                    ConfirmCategoryButton(
+                        suggestion.category,
+                        onClick = { picks.first { it.first == suggestion.category }.second(org) },
+                        modifier = Modifier.fillMaxWidth().padding(top = 6.dp),
+                    )
+                }
                 com.miletrack.app.ui.components.EvenButtonRow(Modifier.fillMaxWidth().padding(top = 10.dp)) {
-                    QuickCategoryButton(DriveCategory.PERSONAL, { onPersonal(org) })
-                    QuickCategoryButton(DriveCategory.BUSINESS, { onBusiness(org) })
-                    QuickCategoryButton(DriveCategory.VOLUNTEER, { onVolunteer(org) })
+                    picks.filter { it.first != suggestion?.category }.forEach { (category, onPick) ->
+                        QuickCategoryButton(category, { onPick(org) })
+                    }
                 }
                 TextButton(
                     onClick = onPassenger,
@@ -724,6 +763,29 @@ private fun QuickCategoryButton(category: DriveCategory, onClick: () -> Unit, mo
         border = androidx.compose.foundation.BorderStroke(1.dp, category.color().copy(alpha = 0.6f)),
         colors = androidx.compose.material3.ButtonDefaults.outlinedButtonColors(contentColor = category.color()),
     ) { Text(category.label, maxLines = 1, softWrap = false) }
+}
+
+/** The marked place's answer, one tap away; the other categories stay below it. */
+@Composable
+private fun ConfirmCategoryButton(category: DriveCategory, onClick: () -> Unit, modifier: Modifier = Modifier) {
+    val color = category.color()
+    androidx.compose.material3.Button(
+        onClick = onClick,
+        modifier = modifier,
+        colors = androidx.compose.material3.ButtonDefaults.buttonColors(
+            containerColor = color,
+            // The user picks these colors, so use whichever text reads better on it.
+            contentColor = if (color.luminance() > 0.18f) {
+                androidx.compose.ui.graphics.Color.Black
+            } else {
+                androidx.compose.ui.graphics.Color.White
+            },
+        ),
+    ) {
+        Icon(Icons.Default.Check, contentDescription = null, modifier = Modifier.size(18.dp))
+        Spacer(Modifier.width(6.dp))
+        Text("Confirm ${category.label}", maxLines = 1, softWrap = false)
+    }
 }
 
 /** Start and end of a trip on either side of a route line, like a boarding pass. */

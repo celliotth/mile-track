@@ -50,6 +50,7 @@ class MigrationTest {
                     "`timestampMillis` INTEGER NOT NULL, `reading` REAL NOT NULL, `note` TEXT NOT NULL)",
             )
             db.execSQL("INSERT INTO drives VALUES (7, 1, 2, 35.0, -95.0, 35.1, -95.0, 'A', 'B', 12.5, 'BUSINESS', 'n', 0, NULL, 'Acme')")
+            db.execSQL("INSERT INTO places VALUES (3, 'Hall', '1 Main', 35.1, -95.0, 150.0, 'Acme')")
             db.version = 4
         }
 
@@ -61,6 +62,45 @@ class MigrationTest {
             assertEquals("Acme", trip.organization)
             assertEquals(false, trip.edited)
             assertNull(trip.recordedMiles)
+            val place = runBlocking { database.placeDao().getAll() }.single()
+            assertEquals(PlaceEntity(3, "Hall", "1 Main", 35.1, -95.0, 150.0, "Acme", DriveCategory.UNCLASSIFIED), place)
+        } finally {
+            database.close()
+        }
+    }
+
+    /** Version 5 is what 1.9.141 to 1.9.156 use. */
+    @Test
+    fun placesAndTripsFromVersion5AreKept() {
+        val context = ApplicationProvider.getApplicationContext<Application>()
+        val name = "migration-5-test.db"
+        // Made by the current code, then taken back to version 5: only the place mark is newer.
+        MileTrackDatabase.open(context, name).apply {
+            runBlocking {
+                placeDao().insert(PlaceEntity(3, "Hall", "1 Main", 35.1, -95.0, 150.0, "Acme"))
+                driveDao().insert(
+                    DriveEntity(7, 1, 2, 35.0, -95.0, 35.1, -95.0, "A", "B", 12.5, DriveCategory.BUSINESS, edited = true),
+                )
+            }
+            close()
+        }
+        SQLiteDatabase.openDatabase(context.getDatabasePath(name).path, null, SQLiteDatabase.OPEN_READWRITE).use { db ->
+            db.execSQL("ALTER TABLE places RENAME TO newer")
+            db.execSQL(
+                "CREATE TABLE `places` (`id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, `name` TEXT NOT NULL, " +
+                    "`formattedAddress` TEXT NOT NULL, `latitude` REAL NOT NULL, `longitude` REAL NOT NULL, " +
+                    "`radiusMeters` REAL NOT NULL, `organization` TEXT NOT NULL)",
+            )
+            db.execSQL("INSERT INTO places SELECT id, name, formattedAddress, latitude, longitude, radiusMeters, organization FROM newer")
+            db.execSQL("DROP TABLE newer")
+            db.version = 5
+        }
+        val database = MileTrackDatabase.open(context, name)
+        try {
+            runBlocking {
+                assertEquals(listOf(PlaceEntity(3, "Hall", "1 Main", 35.1, -95.0, 150.0, "Acme")), database.placeDao().getAll())
+                assertEquals(true, database.driveDao().getById(7)!!.edited)
+            }
         } finally {
             database.close()
         }
