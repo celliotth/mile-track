@@ -84,11 +84,23 @@ class DriveDetectionEngine(
     /** True once decent fixes, not just a weak one, show the car really stopped. */
     private var stopConfirmed = false
 
-    /** Satellite GPS itself saw the current stop, so shaking can't argue with it. */
-    private var stoppedOnSatellite = false
+    private var lastSatelliteAtMillis: Long? = null
 
-    /** When the phone last shook like in a moving car (see [RideShake]). */
-    private var rideShakeAtMillis: Long? = null
+    /** The phone has an accelerometer, so a drive without GPS waits for its answer before ending. */
+    var hasMotionSensor = false
+
+    /** The motion sensor is what keeps the current drive open. */
+    var heldByMotion = false
+        private set
+
+    /** Motion sensor (see [RideShake]): on since, last reading, last time riding, last time walking. */
+    private var motionOnSinceMillis: Long? = null
+    private var motionReadAtMillis: Long? = null
+    private var ridingAtMillis: Long? = null
+    private var walkingAtMillis: Long? = null
+
+    /** When the drive was first due to end without a usable answer from the motion sensor. */
+    private var askedMotionAtMillis: Long? = null
 
     /** Last fix, miles and route size before going faster than cars do, in case it's a take-off. */
     private class RoadEnd(val sample: GpsSample, val meters: Double, val pathSize: Int)
@@ -120,7 +132,13 @@ class DriveDetectionEngine(
         lastMovingSample = null
         stopStartedAtMillis = null
         clearStopFixes()
-        rideShakeAtMillis = null
+        lastSatelliteAtMillis = null
+        motionOnSinceMillis = null
+        motionReadAtMillis = null
+        ridingAtMillis = null
+        walkingAtMillis = null
+        askedMotionAtMillis = null
+        heldByMotion = false
         roadEnd = null
         highSpeedStreak = 0
         lastSample = null
@@ -137,15 +155,51 @@ class DriveDetectionEngine(
     /** Snapshot of the path recorded so far for the active drive. */
     fun activePath(): List<RoutePoint> = path.toList()
 
-    /** The accelerometer says the phone is riding along. Only ever keeps a drive open, for a while. */
-    fun onRideShake(timeMillis: Long) {
-        if (phase != DetectionPhase.IDLE) rideShakeAtMillis = timeMillis
+    /** What the motion sensor felt. It only ever keeps a drive open; it never starts or ends one. */
+    fun onMotion(motion: RideShake.Motion, timeMillis: Long) {
+        if (phase == DetectionPhase.IDLE) return
+        motionReadAtMillis = timeMillis
+        when (motion) {
+            RideShake.Motion.WALKING -> walkingAtMillis = timeMillis
+            RideShake.Motion.RIDING -> {
+                // Someone who got out and walked has left the car; a phone in the hand isn't a ride.
+                val stoppedSince = stopStartedAtMillis ?: weakSinceMillis ?: lastSample?.timestampMillis
+                val walked = walkingAtMillis
+                if (walked == null || stoppedSince == null || walked < stoppedSince) ridingAtMillis = timeMillis
+            }
+            RideShake.Motion.NEITHER -> Unit
+        }
+    }
+
+    /** The motion sensor was switched off, so nothing more is expected from it. */
+    fun onMotionStopped() {
+        motionOnSinceMillis = null
+        motionReadAtMillis = null
+    }
+
+    /** Switched on at [timeMillis]: its first answer is on the way. */
+    fun onMotionStarted(timeMillis: Long) {
+        motionOnSinceMillis = timeMillis
+        motionReadAtMillis = null
     }
 
     fun onSample(sample: GpsSample): CompletedDrive? {
         updateHighSpeedStreak(sample)
         if (updateFlight(sample) && phase != DetectionPhase.IDLE) return endBeforeTakeOff()
-        if (phase != DetectionPhase.IDLE) lastSample = sample
+        if (phase != DetectionPhase.IDLE) {
+            lastSample = sample
+            if (sample.satellite) {
+                if (rodeOnWithoutGps(sample)) {
+                    // GPS is back after a ride without it, so it judges afresh whether this is a
+                    // stop: the car may just be waiting at a light.
+                    stopStartedAtMillis = sample.timestampMillis
+                    clearStopFixes()
+                }
+                lastSatelliteAtMillis = sample.timestampMillis
+                askedMotionAtMillis = null
+                heldByMotion = false
+            }
+        }
         return when (phase) {
             DetectionPhase.IDLE -> {
                 if (!flying(sample) && (shouldStartTrip(sample) || rollingAway(sample))) {
@@ -174,7 +228,6 @@ class DriveDetectionEngine(
                     stopStartedAtMillis = sample.timestampMillis
                     clearStopFixes()
                     stopConfirmed = sample.hasSpeed && sample.accuracyMeters <= maxGoodAccuracyMeters
-                    stoppedOnSatellite = sample.satellite
                     rememberStopFix(sample)
                     tryComplete(sample)
                 }
@@ -188,7 +241,6 @@ class DriveDetectionEngine(
                     lastMovingSample = sample
                     null
                 } else {
-                    if (sample.satellite) stoppedOnSatellite = true
                     rememberStopFix(sample)
                     val stopAt = stopStartedAtMillis
                     if (!isWeak(sample) && stopAt != null &&
@@ -254,15 +306,43 @@ class DriveDetectionEngine(
     }
 
     /**
-     * Without satellite GPS, a ride can look like a stop (Wi-Fi fixes that stand still or carry no
-     * speed). Shaking since then keeps the drive open, but not for long on its own: a phone in the
-     * hand in a parked car shakes too.
+     * The last check before a drive ends. GPS decides while it works. Without it, a ride can look
+     * like a stop (Wi-Fi fixes that stand still or carry no speed), so if the motion sensor says
+     * the phone is still riding, the drive stays open until GPS is back. It ends the usual stop
+     * time after the riding stops.
      */
-    private fun shakingHoldsDrive(last: GpsSample, stoppedSince: Long, nowMillis: Long): Boolean {
-        val shookAt = rideShakeAtMillis ?: return false
-        if (stoppedOnSatellite || last.inVehicle == false) return false
-        return shookAt > stoppedSince && nowMillis - shookAt < stopTimeoutMillis &&
-            nowMillis - stoppedSince < MAX_SHAKE_HOLD_MILLIS
+    private fun motionHoldsDrive(stoppedSince: Long, nowMillis: Long, inVehicle: Boolean?): Boolean {
+        heldByMotion = false
+        if (satelliteIsFresh(nowMillis)) return false
+        if (inVehicle == false || nowMillis - stoppedSince >= MAX_MOTION_HOLD_MILLIS) return false
+        if (rodeSince(stoppedSince, nowMillis)) {
+            askedMotionAtMillis = null
+            heldByMotion = true
+            return true
+        }
+        if (!hasMotionSensor) return false
+        // It needs half a minute to answer, and may have slept along with the phone.
+        val onSince = motionOnSinceMillis
+        val readAt = motionReadAtMillis
+        val answered = onSince != null && readAt != null &&
+            nowMillis - readAt <= MOTION_FRESH_MILLIS && readAt - onSince >= MOTION_ANSWER_MILLIS
+        if (answered) return false
+        val askedAt = askedMotionAtMillis ?: nowMillis.also { askedMotionAtMillis = it }
+        return nowMillis - askedAt < MOTION_WAIT_MILLIS
+    }
+
+    private fun satelliteIsFresh(nowMillis: Long): Boolean =
+        lastSatelliteAtMillis?.let { nowMillis - it < SATELLITE_FRESH_MILLIS } == true
+
+    private fun rodeSince(stoppedSince: Long, nowMillis: Long): Boolean =
+        ridingAtMillis?.let { it > stoppedSince && nowMillis - it < stopTimeoutMillis } == true
+
+    /** The motion sensor said "riding" during this stop, and GPS now shows the phone did get away. */
+    private fun rodeOnWithoutGps(sample: GpsSample): Boolean {
+        val stoppedSince = stopStartedAtMillis ?: return false
+        val from = stopAnchor ?: lastMovingSample ?: return false
+        return !satelliteIsFresh(sample.timestampMillis) && rodeSince(stoppedSince, sample.timestampMillis) &&
+            sample.accuracyMeters <= MAX_EVIDENCE_ACCURACY_METERS && clearMoveMeters(from, sample) >= MIN_RODE_ON_METERS
     }
 
     fun forceCompleteNow(sample: GpsSample): CompletedDrive? {
@@ -294,7 +374,7 @@ class DriveDetectionEngine(
         val last = lastSample ?: driveStartSample ?: return null
         val stoppedSince = stopStartedAtMillis ?: weakSinceMillis ?: last.timestampMillis
         if (nowMillis - stoppedSince < endAfterMillis(last)) return null
-        if (shakingHoldsDrive(last, stoppedSince, nowMillis)) return null
+        if (motionHoldsDrive(stoppedSince, nowMillis, last.inVehicle)) return null
         if (stopStartedAtMillis == null) stopStartedAtMillis = stoppedSince
         return endDrive(last.copy(timestampMillis = nowMillis))
     }
@@ -321,10 +401,8 @@ class DriveDetectionEngine(
         lastMovingSample = snapshot.lastMoving
         lastSample = snapshot.lastSample
         stopStartedAtMillis = snapshot.stopStartedAtMillis
-        if (snapshot.phase == DetectionPhase.STOPPING) {
-            snapshot.lastSample?.let(::rememberStopFix)
-            stoppedOnSatellite = snapshot.lastSample?.satellite == true
-        }
+        if (snapshot.phase == DetectionPhase.STOPPING) snapshot.lastSample?.let(::rememberStopFix)
+        lastSatelliteAtMillis = snapshot.lastSample?.takeIf { it.satellite }?.timestampMillis
         filter.restore(snapshot.totalMeters, snapshot.lastAccepted)
         path.addAll(snapshot.path)
         satellitePathSize = path.size
@@ -426,7 +504,6 @@ class DriveDetectionEngine(
         stopAnchor = null
         recentStopFixes.clear()
         stopConfirmed = false
-        stoppedOnSatellite = false
         weakSinceMillis = null
         creeping = false
     }
@@ -539,7 +616,7 @@ class DriveDetectionEngine(
     private fun tryComplete(sample: GpsSample): CompletedDrive? {
         val stopAt = stopStartedAtMillis ?: return null
         if (sample.timestampMillis - stopAt < endAfterMillis(sample)) return null
-        if (shakingHoldsDrive(sample, stopAt, sample.timestampMillis)) return null
+        if (motionHoldsDrive(stopAt, sample.timestampMillis, sample.inVehicle)) return null
         return endDrive(sample)
     }
 
@@ -551,7 +628,10 @@ class DriveDetectionEngine(
             return null
         }
         // The drive ended when the car stopped, not when the stop timeout noticed it.
-        val endTime = (stopStartedAtMillis ?: endSample.timestampMillis)
+        // If only the motion sensor kept it open, it ended when the riding did.
+        val stopAt = stopStartedAtMillis
+        val rodeUntil = ridingAtMillis?.takeIf { stopAt != null && it - stopAt >= stopTimeoutMillis }
+        val endTime = (rodeUntil ?: stopAt ?: endSample.timestampMillis)
             .coerceAtLeast(start.timestampMillis)
         // A weak last fix can be a mile off, so end at the last place the route really reached.
         val endPlace = if (endSample.accuracyMeters > maxGoodAccuracyMeters) {
@@ -596,8 +676,17 @@ class DriveDetectionEngine(
         /** Nothing but weak fixes for this long ends the drive, back when they started. */
         const val MAX_WEAK_GPS_MILLIS = 15 * 60_000L
 
-        /** Longest that shaking alone keeps a drive open after it seemed to stop. */
-        const val MAX_SHAKE_HOLD_MILLIS = 30 * 60_000L
+        /** Longest the motion sensor alone keeps a drive open, in case it's fooled all day. */
+        const val MAX_MOTION_HOLD_MILLIS = 2 * 60 * 60_000L
+
+        /** GPS that gave a fix this recently is working, so it decides. */
+        const val SATELLITE_FRESH_MILLIS = 60_000L
+        const val MOTION_FRESH_MILLIS = 60_000L
+        const val MOTION_WAIT_MILLIS = 2 * 60_000L
+
+        /** [RideShake] needs six windows of 5 s before it can say "riding". */
+        const val MOTION_ANSWER_MILLIS = 35_000L
+        const val MIN_RODE_ON_METERS = 200.0
 
         /** ~100 mph: faster may be the start of a take-off run. */
         const val FASTEST_ROAD_MPS = 45f

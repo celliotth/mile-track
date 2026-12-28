@@ -115,6 +115,7 @@ class DriveTrackingService : Service() {
                     onPhaseChanged()
                     savePersisted(completed)
                 } else {
+                    logMotionHold()
                     persistActiveState(force = true)
                     // Updates can stop for good, e.g. when Google Play services updates itself.
                     if (System.currentTimeMillis() - lastFixMillis > FEED_SILENT_MILLIS) {
@@ -148,15 +149,16 @@ class DriveTrackingService : Service() {
     // Shaking like in a moving car, felt only during a drive while satellite GPS is missing.
     private val rideShake = RideShake()
     private var feelingShake = false
+    private var motionHoldLogged = false
     private var lastSatelliteFixMillis = 0L // elapsedRealtime
     private val shakeListener = object : SensorEventListener {
         override fun onSensorChanged(event: SensorEvent) {
             if (!feelingShake) return
             val atMillis = event.timestamp / 1_000_000
-            val ridingAt = rideShake.add(atMillis, event.values[0], event.values[1], event.values[2]) ?: return
+            val motion = rideShake.add(atMillis, event.values[0], event.values[1], event.values[2]) ?: return
             // Readings arrive in batches, so use when they were taken.
-            val age = (SystemClock.elapsedRealtime() - ridingAt).coerceAtLeast(0L)
-            detectionEngine.onRideShake(System.currentTimeMillis() - age)
+            val age = (SystemClock.elapsedRealtime() - atMillis).coerceAtLeast(0L)
+            detectionEngine.onMotion(motion, System.currentTimeMillis() - age)
         }
 
         override fun onAccuracyChanged(sensor: Sensor?, accuracy: Int) = Unit
@@ -178,11 +180,23 @@ class DriveTrackingService : Service() {
         feelingShake = sensorManager?.registerListener(
             shakeListener, sensor, SHAKE_SAMPLE_MICROS, SHAKE_BATCH_MICROS, mainHandler,
         ) == true
+        if (feelingShake) detectionEngine.onMotionStarted(System.currentTimeMillis())
+    }
+
+    /** Once per hold: shows in the log that the motion sensor, not GPS, keeps this trip going. */
+    private fun logMotionHold() {
+        val held = detectionEngine.heldByMotion
+        if (held && !motionHoldLogged) {
+            val level = rideShake.level?.let { " (shaking %.2f)".format(it) }.orEmpty()
+            scope.launch { detectionLog.append("No GPS, but the motion sensor says still riding: trip kept open$level") }
+        }
+        motionHoldLogged = held
     }
 
     private fun stopFeelingShake() {
         if (!feelingShake) return
         feelingShake = false
+        detectionEngine.onMotionStopped()
         sensorManager?.unregisterListener(shakeListener)
     }
 
@@ -449,6 +463,7 @@ class DriveTrackingService : Service() {
         registerActivityTransitions()
         sensorManager = getSystemService(SensorManager::class.java)
         significantMotionSensor = sensorManager?.getDefaultSensor(Sensor.TYPE_SIGNIFICANT_MOTION)
+        detectionEngine.hasMotionSensor = sensorManager?.getDefaultSensor(Sensor.TYPE_ACCELEROMETER) != null
         moveWatch.hasMotionSensor = significantMotionSensor != null
         if (significantMotionSensor == null) {
             scope.launch { detectionLog.append("No significant-motion sensor: using position changes to notice drives") }
