@@ -77,12 +77,12 @@ class RideShakeTest {
     /** Tyre hum, engine shake, evenly spaced bumps: regular, but not at the pace of footsteps. */
     @Test
     fun steadyVibrationIsNotFootsteps() {
-        for (tenths in (8..14) + (29..120)) {
-            val hertz = tenths / 10.0
+        for (perSecond in listOf(20, 21, 23, 25, 26, 50)) for (step in (16..28) + (57..240)) {
+            val hertz = step / 20.0
             for (noise in listOf(0.0, 0.3)) {
-                val hum = { t: Double -> 1.5 * 1.42 * sin(2 * PI * hertz * t) + random.nextGaussian() * noise }
-                assertNull("$hertz Hz, noise $noise", RideShake().feed(0, 60, RideShake.Motion.WALKING, shake = hum))
-                assertNotNull("$hertz Hz, noise $noise", RideShake().feed(0, 60, shake = hum))
+                val hum = { t: Double -> 1.5 * 1.42 * sin(2 * PI * hertz * t + 0.7) + random.nextGaussian() * noise }
+                assertNull("$hertz Hz, $perSecond readings/s, noise $noise", RideShake().feed(0, 60, RideShake.Motion.WALKING, perSecond, hum))
+                assertNotNull("$hertz Hz, $perSecond readings/s, noise $noise", RideShake().feed(0, 60, perSecond = perSecond, shake = hum))
             }
         }
     }
@@ -96,11 +96,32 @@ class RideShakeTest {
         }
     }
 
-    /** With too few readings a hum can't be told from steps, so the drive gets the benefit of the doubt. */
+    /** Every pace from 1.5 to 2.5 steps a second, and nothing just outside it, at any sensor speed. */
     @Test
-    fun aSlowSensorNeverReportsFootsteps() {
-        for (hertz in listOf(1.9, 8.0, 12.0)) {
-            assertNull("$hertz Hz", RideShake().feed(0, 60, RideShake.Motion.WALKING, perSecond = 10) { 2.0 * sin(2 * PI * hertz * it) })
+    fun theLimitsOfWalkingPaceAreSharp() {
+        for (perSecond in listOf(20, 21, 25, 26, 50, 100)) for (hundredths in 130..310 step 5) {
+            if (hundredths in 141..149 || hundredths in 251..279) continue // either answer is fine
+            val hertz = hundredths / 100.0
+            val walks = hundredths in 150..250
+            for (noise in listOf(0.0, 0.3, 0.6)) for (start in 0 until 4) {
+                val sway = { t: Double -> 2.5 * sin(2 * PI * hertz * t + start * PI / 2) + random.nextGaussian() * noise }
+                val case = "$hertz Hz, $perSecond readings/s, noise $noise, start $start"
+                val walking = RideShake().feed(0, 60, RideShake.Motion.WALKING, perSecond, sway)
+                val riding = RideShake().feed(0, 60, RideShake.Motion.RIDING, perSecond, sway)
+                assertEquals("walking at $case", walks, walking != null)
+                assertEquals("riding at $case", !walks, riding != null)
+            }
+        }
+    }
+
+    /** With too few readings a fast hum can't be told from steps, so neither is claimed. */
+    @Test
+    fun aSlowSensorTakesWalkingForNothing() {
+        for (perSecond in 10..19) {
+            for (hertz in listOf(1.5, 1.9, 2.5, 8.0, 12.0)) for (wanted in listOf(RideShake.Motion.WALKING, RideShake.Motion.RIDING)) {
+                assertNull("$hertz Hz, $perSecond readings/s, $wanted", RideShake().feed(0, 60, wanted, perSecond) { 2.5 * sin(2 * PI * hertz * it + 1) })
+            }
+            assertNotNull("smooth road, $perSecond readings/s", RideShake().feed(0, 60, perSecond = perSecond) { random.nextGaussian() * 0.35 })
         }
     }
 }

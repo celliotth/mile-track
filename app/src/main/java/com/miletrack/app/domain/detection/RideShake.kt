@@ -14,7 +14,7 @@ import kotlin.math.sqrt
 class RideShake {
     enum class Motion { RIDING, WALKING, NEITHER }
 
-    private class Window(val endMillis: Long, val level: Double, val steps: Boolean)
+    private class Window(val endMillis: Long, val level: Double, val steps: Boolean, val ride: Boolean)
 
     private var windowStart = Long.MIN_VALUE
     private val forces = ArrayList<Double>()
@@ -44,12 +44,17 @@ class RideShake {
     private fun closeWindow(now: Long, lengthMillis: Long): Motion {
         val mean = forces.average()
         val level = sqrt(forces.sumOf { (it - mean) * (it - mean) } / forces.size)
-        val steps = level >= MIN_WALK && feelsLikeSteps(mean, forces.size * 1000.0 / lengthMillis)
-        windows.addLast(Window(now, level, steps))
+        val perSecond = forces.size * 1000.0 / lengthMillis
+        // Too few readings turn a fast hum into a slow one, so steps can't be told apart from it.
+        val canTellSteps = perSecond >= MIN_READINGS_PER_SECOND
+        val steps = canTellSteps && level >= MIN_WALK && feelsLikeSteps(mean, perSecond)
+        // Then only shaking too weak for walking counts as a ride.
+        val ride = !steps && level >= MIN_RIDE && level <= if (canTellSteps) MAX_RIDE else MIN_WALK
+        windows.addLast(Window(now, level, steps, ride))
         while (now - windows.first().endMillis >= SPAN_MILLIS || now < windows.first().endMillis) windows.removeFirst()
         return when {
             windows.toList().takeLast(WALK_WINDOWS).count { it.steps } == WALK_WINDOWS -> Motion.WALKING
-            windows.count { !it.steps && it.level in MIN_RIDE..MAX_RIDE } >= MIN_RIDE_WINDOWS -> Motion.RIDING
+            windows.count { it.ride } >= MIN_RIDE_WINDOWS -> Motion.RIDING
             else -> Motion.NEITHER
         }
     }
@@ -60,8 +65,6 @@ class RideShake {
      * can be as long as a step, and a car bouncing on its springs is slower than walking.
      */
     private fun feelsLikeSteps(mean: Double, perSecond: Double): Boolean {
-        // Too few readings turn a fast hum into a slow one. Then nothing counts as steps.
-        if (perSecond < MIN_READINGS_PER_SECOND) return false
         val repeat = (0..(perSecond * LONGEST_BEAT_SECONDS).toInt()).map { lag -> repeatsAfter(lag, mean) }
         val falls = repeat.indexOfFirst { it <= 0 }
         if (falls < 0) return false
@@ -69,7 +72,12 @@ class RideShake {
         if (strongest < MIN_STEP_RHYTHM) return false
         var beat = (falls until repeat.size).first { repeat[it] >= strongest * SAME_BEAT }
         while (beat + 1 < repeat.size && repeat[beat + 1] > repeat[beat]) beat++
-        return beat / perSecond in FASTEST_STEP_SECONDS..SLOWEST_STEP_SECONDS
+        // Steps rarely last a whole number of readings: the top of the curve lies in between.
+        val before = repeat[beat - 1]
+        val after = repeat.getOrElse(beat + 1) { return false }
+        val curve = before - 2 * repeat[beat] + after
+        val between = if (curve < 0) ((before - after) / (2 * curve)).coerceIn(-0.5, 0.5) else 0.0
+        return (beat + between) / perSecond in FASTEST_STEP_SECONDS..SLOWEST_STEP_SECONDS
     }
 
     /** 1 when the force is the same again [lag] readings later, around 0 when it's unrelated. */
@@ -103,10 +111,14 @@ class RideShake {
         const val WALK_WINDOWS = 3
         const val MIN_WALK = 0.8
         const val MIN_STEP_RHYTHM = 0.6
-        const val FASTEST_STEP_SECONDS = 0.38
-        const val SLOWEST_STEP_SECONDS = 0.67
+
+        /** Halfway between 2.5 steps a second and a 2.9 Hz hum, and between 1.5 steps and a 1.4 Hz bounce. */
+        const val FASTEST_STEP_SECONDS = 0.372
+        const val SLOWEST_STEP_SECONDS = 0.69
         const val LONGEST_BEAT_SECONDS = 1.1
-        const val SAME_BEAT = 0.8
+
+        /** A hum's first repeat can fall between two readings and look this much weaker than a later one. */
+        const val SAME_BEAT = 0.6
         const val MIN_READINGS_PER_SECOND = 20.0
     }
 }
