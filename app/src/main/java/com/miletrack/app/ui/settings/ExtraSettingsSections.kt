@@ -44,9 +44,11 @@ import androidx.core.content.FileProvider
 import com.miletrack.app.data.settings.UserSettings
 import com.miletrack.app.domain.backup.BackupCodec
 import com.miletrack.app.domain.model.IrsMileageRates
+import com.miletrack.app.domain.model.IrsSource
 import com.miletrack.app.ui.LocalAppContainer
 import com.miletrack.app.ui.components.SettingSwitchRow
 import com.miletrack.app.ui.components.ExpandingSettingRow
+import com.miletrack.app.ui.openWebPage
 import com.miletrack.app.ui.time.AndroidMileTrackTimeFormat
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -68,6 +70,20 @@ fun IrsRateRow(settings: UserSettings, persist: ((UserSettings) -> UserSettings)
         checked = settings.useIrsRates,
         onCheckedChange = { on -> persist { it.copy(useIrsRates = on) } },
     )
+    IrsSourceRow()
+}
+
+/** Where the rates come from, with a link to the IRS page, and that this isn't a government app. */
+@Composable
+fun IrsSourceRow() {
+    val context = LocalContext.current
+    ExpandingSettingRow(
+        "Where the rates come from",
+        summary = "IRS.gov. LocalMiles is not a government app",
+        subtitle = "${IrsSource.DISCLAIMER} ${IrsSource.NOT_ADVICE}",
+    ) {
+        TextButton(onClick = { openWebPage(context, IrsSource.RATES_URL) }) { Text("See the rates on IRS.gov") }
+    }
 }
 
 private data class PairedDevice(val name: String, val address: String)

@@ -2,6 +2,7 @@ package com.miletrack.app.domain.export
 
 import com.miletrack.app.domain.miles.TripEdits
 import com.miletrack.app.domain.model.DriveCategory
+import com.miletrack.app.domain.model.IrsSource
 import com.miletrack.app.domain.model.MileageRateResolver
 import com.miletrack.app.domain.model.MileageRates
 import java.time.Instant
@@ -109,6 +110,7 @@ class CsvExporter(
             "Volunteer (charitable) deduction estimate (@ $${"%.2f".format(MileageRates.CHARITABLE_PER_MILE)}/mi)," +
                 "%.2f".format(volunteerDeduction),
         )
+        sb.appendLine(escape(IrsSource.REPORT_NOTE))
         return CsvExportResult(
             sb.toString(),
             personal,

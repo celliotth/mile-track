@@ -3,6 +3,7 @@ package com.miletrack.app.domain.export
 import com.miletrack.app.data.local.DriveEntity
 import com.miletrack.app.domain.miles.TripEdits
 import com.miletrack.app.domain.model.DriveCategory
+import com.miletrack.app.domain.model.IrsSource
 import com.miletrack.app.domain.model.MileageRateResolver
 import com.miletrack.app.domain.model.MileageRates
 import com.miletrack.app.domain.places.PlaceLabelCandidate
@@ -260,6 +261,7 @@ object MileageReportCsv {
             }
         }
         if (report.hasEditedTrips) appendLine(row(TripEdits.REPORT_NOTE))
+        if (detail == ReportDetail.FULL) appendLine(row(IrsSource.REPORT_NOTE))
     }
 
     private fun miles(v: Double) = "%.1f".format(v)

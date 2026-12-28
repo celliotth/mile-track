@@ -134,4 +134,12 @@ class MileageReportTest {
             assertTrue("*" !in csv && "Edited" !in csv)
         }
     }
+
+    /** Google Play rejected 1.9.97 for IRS rates without a .gov source and a "not a government app" note. */
+    @Test
+    fun reportsWithRatesNameTheirIrsSource() {
+        val note = MileageReportCsv.write(report(), ReportDetail.FULL).trim().lines().last()
+        assertTrue(note.contains("https://www.irs.gov/tax-professionals/standard-mileage-rates"))
+        assertTrue(note.contains("not a government app"))
+    }
 }

@@ -12,6 +12,7 @@ import com.miletrack.app.domain.export.ReportDetail
 import com.miletrack.app.domain.export.ReportTrip
 import com.miletrack.app.domain.miles.TripEdits
 import com.miletrack.app.domain.model.DriveCategory
+import com.miletrack.app.domain.model.IrsSource
 import java.io.OutputStream
 import java.time.format.DateTimeFormatter
 import java.util.Locale
@@ -113,6 +114,7 @@ class PdfReportRenderer(
                 "Deductions are estimates using the IRS standard mileage rate for business and the " +
                     "charitable rate for volunteer driving. Personal miles are not deductible.",
             )
+            blocks += note(IrsSource.REPORT_NOTE)
             blocks += spacer(18f)
             blocks += sectionTitle("Trip details")
         } else {

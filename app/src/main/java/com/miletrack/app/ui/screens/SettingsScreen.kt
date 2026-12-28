@@ -492,6 +492,7 @@ fun SettingsScreen() {
                     ) {
                         com.miletrack.app.ui.settings.ProSection()
                         com.miletrack.app.ui.settings.SupportSection()
+                        com.miletrack.app.ui.settings.PrivacyPolicyRow()
                         ExpandingSettingRow("Trip detection log", summary = "For when a drive isn't recorded") {
                             Text(
                                 "Time zone: $timeZoneLabel",
