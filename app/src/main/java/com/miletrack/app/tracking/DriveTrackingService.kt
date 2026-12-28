@@ -789,7 +789,7 @@ class DriveTrackingService : Service() {
         private const val FEED_SILENT_MILLIS = 3 * 60_000L
         private const val SATELLITE_STATUS_FRESH_MILLIS = 30_000L
         private const val NO_SATELLITE_MILLIS = 30_000L
-        private const val SHAKE_SAMPLE_MICROS = 100_000 // 10 a second
+        private const val SHAKE_SAMPLE_MICROS = 40_000 // 25 a second, so a fast hum can't pass for footsteps
         private const val SHAKE_BATCH_MICROS = 10_000_000
         private const val UNKNOWN_ACCURACY_METERS = 150f
         private const val CLOCK_JUMP_MILLIS = 60_000L
