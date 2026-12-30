@@ -164,6 +164,8 @@ fun DriveListScreen(
         if (categoryFilter == null) drives else drives.filter { it.category == categoryFilter }
     }
 
+    val drivesByDay = remember(visibleDrives) { visibleDrives.groupBy { dayOf(it.startTimeMillis) } }
+
     fun exitMergeMode() {
         mergeSelectMode = false
         selectedForMerge = emptySet()
@@ -329,7 +331,7 @@ fun DriveListScreen(
                         )
                     }
                 }
-                visibleDrives.groupBy { dayOf(it.startTimeMillis) }.forEach { (day, dayDrives) ->
+                drivesByDay.forEach { (day, dayDrives) ->
                 stickyHeader(key = "day-$day") {
                     DayHeader(day, dayDrives.sumOf { it.distanceMiles }, settings.useMetric)
                 }
@@ -813,7 +815,7 @@ private fun OrganizationField(
                 singleLine = true,
                 placeholder = { Text("Optional") },
                 shape = RoundedCornerShape(14.dp),
-                modifier = Modifier.fillMaxWidth(),
+                modifier = it.fillMaxWidth(),
             )
         }
         val matches = suggestions

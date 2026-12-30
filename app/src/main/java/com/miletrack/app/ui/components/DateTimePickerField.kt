@@ -19,6 +19,8 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.platform.LocalContext
 import android.text.format.DateFormat
 import com.miletrack.app.domain.time.SystemTimeZone
@@ -58,7 +60,8 @@ fun DateTimePickerField(
         Box(
             modifier = Modifier
                 .matchParentSize()
-                .clickable { showDatePicker = true },
+                .clickable(onClickLabel = "Change") { showDatePicker = true }
+                .semantics { contentDescription = "$label, $display" },
         )
     } }
 

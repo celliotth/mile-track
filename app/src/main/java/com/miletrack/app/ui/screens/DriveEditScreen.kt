@@ -256,7 +256,7 @@ fun DriveEditScreen(driveId: Long?, onDone: () -> Unit) {
                 } else {
                     null
                 },
-                modifier = Modifier.fillMaxWidth(),
+                modifier = it.fillMaxWidth(),
             ) }
             DateTimePickerField(
                 label = "Started",
@@ -342,7 +342,7 @@ fun DriveEditScreen(driveId: Long?, onDone: () -> Unit) {
                     placeholder = { Text("Optional") },
                     singleLine = true,
                     shape = FIELD_SHAPE,
-                    modifier = Modifier.fillMaxWidth(),
+                    modifier = it.fillMaxWidth(),
                 )
             }
             val orgSuggestions = knownOrganizations
@@ -359,7 +359,7 @@ fun DriveEditScreen(driveId: Long?, onDone: () -> Unit) {
                 }
             }
             LabeledField("Notes") {
-                OutlinedTextField(notes, { notes = it }, placeholder = { Text("What the trip was for") }, shape = FIELD_SHAPE, modifier = Modifier.fillMaxWidth())
+                OutlinedTextField(notes, { notes = it }, placeholder = { Text("What the trip was for") }, shape = FIELD_SHAPE, modifier = it.fillMaxWidth())
             }
         }
     }

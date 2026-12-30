@@ -38,6 +38,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
@@ -48,9 +49,12 @@ import com.miletrack.app.ui.theme.color
 /** Corner shape of every text field that sits on a page. */
 val FIELD_SHAPE = androidx.compose.foundation.shape.RoundedCornerShape(14.dp)
 
-/** A form field with its label above it, so the label stays readable while the field is empty. */
+/**
+ * A form field with its label above it, so the label stays readable while the field is empty.
+ * [field] gets a modifier that tells screen readers the label; put it on the text field.
+ */
 @Composable
-fun LabeledField(label: String, modifier: Modifier = Modifier, field: @Composable () -> Unit) {
+fun LabeledField(label: String, modifier: Modifier = Modifier, field: @Composable (Modifier) -> Unit) {
     Column(modifier) {
         Text(
             label,
@@ -58,7 +62,7 @@ fun LabeledField(label: String, modifier: Modifier = Modifier, field: @Composabl
             color = MaterialTheme.colorScheme.onSurfaceVariant,
             modifier = Modifier.padding(bottom = 6.dp),
         )
-        field()
+        field(Modifier.semantics { contentDescription = label })
     }
 }
 

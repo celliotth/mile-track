@@ -248,7 +248,7 @@ fun AddPlaceSheet(
                     placeholder = { Text("Home, Office, …") },
                     singleLine = true,
                     shape = FIELD_SHAPE,
-                    modifier = Modifier.fillMaxWidth(),
+                    modifier = it.fillMaxWidth(),
                 )
             }
             LabeledField("Address", Modifier.padding(top = 20.dp)) { OutlinedTextField(
@@ -259,7 +259,7 @@ fun AddPlaceSheet(
                 },
                 placeholder = { Text("Search an address or business") },
                 shape = FIELD_SHAPE,
-                modifier = Modifier.fillMaxWidth(),
+                modifier = it.fillMaxWidth(),
                 singleLine = false,
                 maxLines = 3,
                 trailingIcon = {
@@ -380,7 +380,7 @@ fun AddPlaceSheet(
                     supportingText = { Text("Added to every trip to or from here") },
                     singleLine = true,
                     shape = FIELD_SHAPE,
-                    modifier = Modifier.fillMaxWidth(),
+                    modifier = it.fillMaxWidth(),
                 )
             }
             Text("Trips here are usually", style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(top = 20.dp))
