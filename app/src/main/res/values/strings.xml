@@ -5,7 +5,7 @@
     <string name="drive_in_progress_title">Drive in progress</string>
     <string name="drive_in_progress_text">%1$.1f %2$s · %3$d min · started %4$s</string>
     <!-- Three buttons share one notification row, so keep these short enough not to be cut off. -->
-    <string name="action_need_help">Emergency</string>
+    <string name="action_need_help">🆘 Emergency</string>
     <string name="action_end_drive">End drive</string>
     <string name="action_passenger">Passenger</string>
     <string name="action_driver">Driver</string>
