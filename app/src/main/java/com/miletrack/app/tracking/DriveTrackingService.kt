@@ -42,6 +42,7 @@ import com.miletrack.app.domain.detection.MoveWatch
 import com.miletrack.app.domain.detection.RideShake
 import com.miletrack.app.domain.detection.SatelliteWatch
 import com.miletrack.app.domain.model.DriveCategory
+import com.miletrack.app.domain.model.LiveCategory
 import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicInteger
 import kotlinx.coroutines.CoroutineScope
@@ -747,7 +748,8 @@ class DriveTrackingService : Service() {
             mainHandler.post { promoteForeground() }
             return
         }
-        val saved = app.repository.saveCompletedDrive(completed)
+        val picked = LiveCategory.forDrive(app.settingsRepository.liveCategory.first(), completed.startTimeMillis)
+        val saved = app.repository.saveCompletedDrive(completed, picked)
         if (saved.joinedPrevious) {
             detectionLog.append("Joined onto previous trip after a short stop (now ${"%.2f".format(saved.distanceMiles)} mi)")
         }
@@ -764,6 +766,7 @@ class DriveTrackingService : Service() {
                 settings.useMetric,
                 saved.category,
                 saved.suggestion?.category,
+                pickedByUser = picked != null,
             )
         }
         mainHandler.post { promoteForeground() }

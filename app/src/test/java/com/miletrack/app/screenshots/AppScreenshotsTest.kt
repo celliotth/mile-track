@@ -11,6 +11,7 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.asAndroidBitmap
 import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.captureToImage
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onRoot
@@ -39,6 +40,7 @@ import com.miletrack.app.ui.LocalHealthActions
 import com.miletrack.app.ui.navigation.MileTrackNavHost
 import com.miletrack.app.ui.theme.MileTrackTheme
 import com.miletrack.app.ui.theme.ThemeMode
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import org.junit.Assume.assumeTrue
 import org.junit.Before
@@ -263,6 +265,29 @@ class AppScreenshotsTest {
         compose.onNodeWithText("Confirm Business").performClick()
         settle()
         check(toReview() == 0) { "Confirm should sort the trip" }
+    }
+
+    /** The drive in progress can be sorted from its card; tapping the picked category again clears it. */
+    @Test
+    fun categorizesTheDriveInProgress() {
+        val start = System.currentTimeMillis() - 9 * 60_000L
+        fun picked() = com.miletrack.app.domain.model.LiveCategory.forDrive(
+            runBlocking { app.settingsRepository.liveCategory.first() }, start,
+        )
+        com.miletrack.app.tracking.ActiveDriveMonitor.updateDistance(1.1, start)
+        try {
+            renderAll(ThemeMode.DARK, "live", listOf("drives"))
+            compose.onNodeWithTag("live_volunteer").performClick()
+            settle()
+            save("drives_live_picked_dark")
+            compose.onNodeWithTag("live_volunteer").assertIsSelected()
+            check(picked() == DriveCategory.VOLUNTEER) { "Not remembered: ${picked()}" }
+            compose.onNodeWithTag("live_volunteer").performClick()
+            settle()
+            check(picked() == null) { "Not cleared: ${picked()}" }
+        } finally {
+            com.miletrack.app.tracking.ActiveDriveMonitor.clear()
+        }
     }
 
     /** Merge takes any number of trips: three picked trips become one with all their miles. */

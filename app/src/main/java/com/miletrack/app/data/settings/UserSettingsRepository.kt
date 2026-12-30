@@ -13,6 +13,8 @@ import androidx.datastore.preferences.preferencesDataStore
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
+import com.miletrack.app.domain.model.DriveCategory
+import com.miletrack.app.domain.model.LiveCategory
 import com.miletrack.app.domain.model.StopTimeout
 import com.miletrack.app.ui.theme.ThemeMode
 import java.time.LocalTime
@@ -87,6 +89,25 @@ class UserSettingsRepository(private val context: Context) {
         )
     }
 
+    /** Category picked for the drive in progress; null when none. Not a setting, so not in [UserSettings] or backups. */
+    val liveCategory: Flow<LiveCategory?> = context.dataStore.data.map { prefs ->
+        val start = prefs[Keys.LIVE_CATEGORY_START] ?: return@map null
+        LiveCategory(start, DriveCategory.parse(prefs[Keys.LIVE_CATEGORY]))
+    }
+
+    /** Remembers [category] for the drive that began at [driveStartMillis]; null forgets it. */
+    suspend fun setLiveCategory(driveStartMillis: Long, category: DriveCategory?) {
+        context.dataStore.edit { prefs ->
+            if (category == null) {
+                prefs.remove(Keys.LIVE_CATEGORY_START)
+                prefs.remove(Keys.LIVE_CATEGORY)
+            } else {
+                prefs[Keys.LIVE_CATEGORY_START] = driveStartMillis
+                prefs[Keys.LIVE_CATEGORY] = category.name
+            }
+        }
+    }
+
     suspend fun update(block: (UserSettings) -> UserSettings) {
         val current = settingsReplay()
         val next = block(current)
@@ -147,6 +168,8 @@ class UserSettingsRepository(private val context: Context) {
         val PASSENGER_FROM = androidx.datastore.preferences.core.longPreferencesKey("passenger_from")
         val PASSENGER_UNTIL = androidx.datastore.preferences.core.longPreferencesKey("passenger_until")
         val PASSENGER_ONE_RIDE = androidx.datastore.preferences.core.booleanPreferencesKey("passenger_one_ride")
+        val LIVE_CATEGORY_START = androidx.datastore.preferences.core.longPreferencesKey("live_category_start")
+        val LIVE_CATEGORY = stringPreferencesKey("live_category")
         val ACCENT_COLOR = stringPreferencesKey("accent_color")
         val USE_IRS_RATES = booleanPreferencesKey("use_irs_rates")
         val CAR_BT_ADDRESSES = stringSetPreferencesKey("car_bt_addresses")
