@@ -47,12 +47,12 @@ fun DateTimePickerField(
     }
     // The text field consumes taps itself (even read-only), so a clickable on the parent never
     // fires. A transparent overlay on top of the field catches the tap instead.
-    Box(modifier = modifier.fillMaxWidth()) {
+    LabeledField(label, modifier) { Box(modifier = Modifier.fillMaxWidth()) {
         OutlinedTextField(
             value = display,
             onValueChange = {},
             readOnly = true,
-            label = { Text(label) },
+            shape = FIELD_SHAPE,
             modifier = Modifier.fillMaxWidth(),
         )
         Box(
@@ -60,7 +60,7 @@ fun DateTimePickerField(
                 .matchParentSize()
                 .clickable { showDatePicker = true },
         )
-    }
+    } }
 
     if (showDatePicker) {
         val initialMillis = dateTime.atZone(zoneId).toInstant().toEpochMilli()

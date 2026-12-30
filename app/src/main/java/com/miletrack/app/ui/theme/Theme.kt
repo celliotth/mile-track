@@ -57,18 +57,18 @@ private val DarkColors = darkColorScheme(
     secondaryContainer = Color(0xFF26304F),
     onSecondaryContainer = Color(0xFFDDE2FF),
     tertiary = Color(0xFF5FD49A),
-    background = Color(0xFF0E0F12),
+    background = Color(0xFF0C0F14),
     onBackground = Color(0xFFF1F1F4),
-    surface = Color(0xFF17181C),
+    surface = Color(0xFF151920),
     onSurface = Color(0xFFF1F1F4),
-    surfaceVariant = Color(0xFF22242A),
-    onSurfaceVariant = Color(0xFFA5A9B4),
-    surfaceContainer = Color(0xFF1B1C21),
-    surfaceContainerHigh = Color(0xFF23252B),
-    surfaceContainerHighest = Color(0xFF2B2D34),
-    surfaceContainerLow = Color(0xFF17181C),
-    outline = Color(0xFF3A3D45),
-    outlineVariant = Color(0xFF2C2F36),
+    surfaceVariant = Color(0xFF20252E),
+    onSurfaceVariant = Color(0xFFA3ACBB),
+    surfaceContainer = Color(0xFF191E26),
+    surfaceContainerHigh = Color(0xFF212731),
+    surfaceContainerHighest = Color(0xFF29303B),
+    surfaceContainerLow = Color(0xFF151920),
+    outline = Color(0xFF39414E),
+    outlineVariant = Color(0xFF28303B),
     error = Color(0xFFFF6B5E),
     errorContainer = Color(0xFF4A1612),
     onErrorContainer = Color(0xFFFFDAD6),
@@ -88,18 +88,23 @@ private val MileShapes = Shapes(
     extraLarge = RoundedCornerShape(32.dp),
 )
 
+// Headlines sit tight (about 1.1 line height); body text keeps its looser lines and normal weight.
 private val MileTypography = Typography().let { t ->
     t.copy(
-        headlineLarge = t.headlineLarge.copy(fontWeight = FontWeight.Bold, letterSpacing = (-0.5).sp),
-        headlineMedium = t.headlineMedium.copy(fontWeight = FontWeight.Bold, letterSpacing = (-0.5).sp),
-        headlineSmall = t.headlineSmall.copy(fontWeight = FontWeight.Bold),
-        titleLarge = t.titleLarge.copy(fontWeight = FontWeight.Bold),
-        titleMedium = t.titleMedium.copy(fontWeight = FontWeight.SemiBold),
-        titleSmall = t.titleSmall.copy(fontWeight = FontWeight.SemiBold),
+        displaySmall = t.displaySmall.copy(lineHeight = 40.sp, letterSpacing = (-0.5).sp),
+        headlineLarge = t.headlineLarge.copy(fontWeight = FontWeight.Bold, lineHeight = 35.sp, letterSpacing = (-0.5).sp),
+        headlineMedium = t.headlineMedium.copy(fontWeight = FontWeight.Bold, lineHeight = 31.sp, letterSpacing = (-0.5).sp),
+        headlineSmall = t.headlineSmall.copy(fontWeight = FontWeight.Bold, lineHeight = 27.sp),
+        titleLarge = t.titleLarge.copy(fontWeight = FontWeight.Bold, lineHeight = 25.sp),
+        titleMedium = t.titleMedium.copy(fontWeight = FontWeight.SemiBold, letterSpacing = 0.sp),
+        titleSmall = t.titleSmall.copy(fontWeight = FontWeight.Medium, letterSpacing = 0.sp),
+        bodyLarge = t.bodyLarge.copy(letterSpacing = 0.1.sp),
+        bodyMedium = t.bodyMedium.copy(letterSpacing = 0.1.sp),
+        bodySmall = t.bodySmall.copy(letterSpacing = 0.1.sp),
         labelLarge = t.labelLarge.copy(fontWeight = FontWeight.SemiBold),
+        labelMedium = t.labelMedium.copy(letterSpacing = 0.2.sp),
     )
 }
-
 
 @Composable
 fun MileTrackTheme(
@@ -119,12 +124,17 @@ fun MileTrackTheme(
             onPrimary = accent.onDark,
             primaryContainer = accent.darkContainer,
             onPrimaryContainer = accent.onDarkContainer,
+            // Selected chips follow the app color too.
+            secondaryContainer = accent.darkContainer,
+            onSecondaryContainer = accent.onDarkContainer,
         )
     } else {
         LightColors.copy(
             primary = accent.light,
             primaryContainer = accent.lightContainer,
             onPrimaryContainer = accent.onLightContainer,
+            secondaryContainer = accent.lightContainer,
+            onSecondaryContainer = accent.onLightContainer,
         )
     }
 

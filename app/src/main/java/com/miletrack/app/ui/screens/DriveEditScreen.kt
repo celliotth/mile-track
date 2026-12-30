@@ -41,7 +41,11 @@ import com.miletrack.app.map.OsmdroidMapView
 import com.miletrack.app.map.RouteOverlay
 import com.miletrack.app.tracking.TrackingNotificationHelper
 import com.miletrack.app.ui.LocalAppContainer
+import com.miletrack.app.ui.components.BackCrumb
 import com.miletrack.app.ui.components.DateTimePickerField
+import com.miletrack.app.ui.components.FIELD_SHAPE
+import com.miletrack.app.ui.components.LabeledField
+import androidx.compose.foundation.layout.navigationBarsPadding
 import com.miletrack.app.ui.components.MileTrackScaffold
 import com.miletrack.app.ui.components.MilesSuggestionCard
 import com.miletrack.app.ui.components.TripAddressField
@@ -68,7 +72,6 @@ fun DriveEditScreen(driveId: Long?, onDone: () -> Unit) {
     var startAddress by remember { mutableStateOf("") }
     var endAddress by remember { mutableStateOf("") }
     var category by remember { mutableStateOf(DriveCategory.UNCLASSIFIED) }
-    var expanded by remember { mutableStateOf(false) }
     val zone = SystemTimeZone.currentZoneId()
     var startDateTime by remember { mutableStateOf(LocalDateTime.now().minusHours(1)) }
     var endDateTime by remember { mutableStateOf(LocalDateTime.now()) }
@@ -149,51 +152,122 @@ fun DriveEditScreen(driveId: Long?, onDone: () -> Unit) {
         }
     }
 
-    MileTrackScaffold(title = if (driveId == null) "Add drive" else "Trip detail") { padding ->
+    MileTrackScaffold(
+        title = if (driveId == null) "Add a trip" else "Trip detail",
+        leading = { BackCrumb("Trips", onDone) },
+        bottomBar = {
+            // Stays in reach while the form scrolls. The buttons wrap to two rows with large text.
+            androidx.compose.material3.Surface(color = MaterialTheme.colorScheme.surface, shadowElevation = 8.dp) {
+                com.miletrack.app.ui.components.EvenButtonRow(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .navigationBarsPadding()
+                        .padding(horizontal = 16.dp, vertical = 12.dp),
+                    spacing = 12.dp,
+                ) {
+                    if (driveId != null && com.miletrack.app.domain.split.TripSplit.canSplit(routePoints)) {
+                        OutlinedButton(
+                            onClick = { showSplit = true },
+                            modifier = Modifier.height(56.dp),
+                            colors = androidx.compose.material3.ButtonDefaults.outlinedButtonColors(contentColor = MaterialTheme.colorScheme.onSurface),
+                        ) { Text("Split trip", style = MaterialTheme.typography.titleMedium) }
+                    }
+                    Button(
+                        modifier = Modifier.height(56.dp),
+                        onClick = {
+                            // On the main thread after saving too: going back to the list requires it.
+                            scope.launch(Dispatchers.Main.immediate) {
+                                val start = millisOf(startDateTime, zone, original?.startTimeMillis)
+                                val end = millisOf(endDateTime, zone, original?.endTimeMillis)
+                                val entity = DriveEntity(
+                                    id = driveId ?: 0,
+                                    startTimeMillis = start,
+                                    endTimeMillis = end,
+                                    startLatitude = startLat,
+                                    startLongitude = startLng,
+                                    endLatitude = endLat,
+                                    endLongitude = endLng,
+                                    startAddress = startAddress,
+                                    endAddress = endAddress,
+                                    distanceMiles = originalMiles
+                                        ?.takeIf { miles == formatMiles(it) }
+                                        ?: miles.toDoubleOrNull()
+                                        ?: 0.0,
+                                    category = category,
+                                    purposeNotes = notes,
+                                    organization = organization.trim(),
+                                    isManual = driveId == null,
+                                )
+                                container.repository.upsertManual(entity)
+                                if (driveId != null && category != DriveCategory.UNCLASSIFIED) {
+                                    TrackingNotificationHelper.dismissDriveComplete(appContext, driveId)
+                                }
+                                onDone()
+                            }
+                        },
+                    ) { Text(if (driveId == null) "Add trip" else "Save trip", style = MaterialTheme.typography.titleMedium) }
+                }
+            }
+        },
+    ) { padding ->
         Column(
             modifier = Modifier
                 .padding(padding)
                 .verticalScroll(rememberScrollState())
                 .padding(16.dp),
+            verticalArrangement = Arrangement.spacedBy(16.dp),
         ) {
             if (hasRoute) {
                 OsmdroidMapView(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .height(200.dp)
-                        .padding(bottom = 12.dp),
+                        .height(200.dp),
                     route = RouteOverlay(startLat, startLng, endLat, endLng, routePath),
                 )
             }
             val recorded = original?.milesRecorded?.let { formatMiles(it) }
-            OutlinedTextField(
+            LabeledField("Category") {
+                com.miletrack.app.ui.components.EvenButtonRow(Modifier.fillMaxWidth()) {
+                    listOf(DriveCategory.PERSONAL, DriveCategory.BUSINESS, DriveCategory.VOLUNTEER).forEach { c ->
+                        com.miletrack.app.ui.components.CategoryButton(
+                            c,
+                            // Tapping the picked one again puts the trip back under Review.
+                            onClick = { category = if (category == c) DriveCategory.UNCLASSIFIED else c },
+                            selected = category == c,
+                        )
+                    }
+                }
+            }
+            val placeSuggestion = com.miletrack.app.domain.places.PlaceCategory
+                .suggest(startLat, startLng, endLat, endLng, savedPlaces)
+            if (isPro && placeSuggestion != null && category == DriveCategory.UNCLASSIFIED) {
+                // Not filled in by itself: saving a note shouldn't confirm a category unseen.
+                SuggestionChip(
+                    onClick = { category = placeSuggestion.category },
+                    label = { Text("Use ${placeSuggestion.category.label} (${placeSuggestion.placeName})") },
+                )
+            }
+            LabeledField("Miles") { OutlinedTextField(
                 miles,
                 { miles = it },
-                label = { Text("Miles") },
+                shape = FIELD_SHAPE,
                 supportingText = if (recorded != null && recorded != miles) {
                     { Text("Recorded: $recorded") }
                 } else {
                     null
                 },
                 modifier = Modifier.fillMaxWidth(),
-            )
+            ) }
             DateTimePickerField(
-                label = "Start",
+                label = "Started",
                 dateTime = startDateTime,
                 onDateTimePicked = { startDateTime = it },
                 modifier = Modifier.fillMaxWidth(),
                 zoneId = zone,
             )
-            DateTimePickerField(
-                label = "End",
-                dateTime = endDateTime,
-                onDateTimePicked = { endDateTime = it },
-                modifier = Modifier.fillMaxWidth(),
-                zoneId = zone,
-            )
             TripAddressField(
                 value = startAddress,
-                label = startPlaceName?.let { "Start · $it" } ?: "Start address",
+                label = startPlaceName?.let { "From · $it" } ?: "From",
                 places = savedPlaces,
                 near = nearPoint(startLat, startLng) ?: nearPoint(endLat, endLng),
                 useMetric = settings.useMetric,
@@ -207,13 +281,20 @@ fun DriveEditScreen(driveId: Long?, onDone: () -> Unit) {
                 modifier = Modifier.fillMaxWidth(),
             )
             if (hasRoute && startPlaceName == null) {
-                OutlinedButton(onClick = { showSaveStartPlace = true }, modifier = Modifier.padding(vertical = 4.dp)) {
+                OutlinedButton(onClick = { showSaveStartPlace = true }, modifier = Modifier) {
                     Text("Save start as place")
                 }
             }
+            DateTimePickerField(
+                label = "Ended",
+                dateTime = endDateTime,
+                onDateTimePicked = { endDateTime = it },
+                modifier = Modifier.fillMaxWidth(),
+                zoneId = zone,
+            )
             TripAddressField(
                 value = endAddress,
-                label = endPlaceName?.let { "End · $it" } ?: "End address",
+                label = endPlaceName?.let { "To · $it" } ?: "To",
                 places = savedPlaces,
                 near = nearPoint(endLat, endLng) ?: nearPoint(startLat, startLng),
                 useMetric = settings.useMetric,
@@ -254,14 +335,16 @@ fun DriveEditScreen(driveId: Long?, onDone: () -> Unit) {
                     )
                 }
             }
-            OutlinedTextField(notes, { notes = it }, label = { Text("Purpose / notes") }, modifier = Modifier.fillMaxWidth())
-            OutlinedTextField(
-                organization,
-                { organization = it },
-                label = { Text("Organization / client") },
-                singleLine = true,
-                modifier = Modifier.fillMaxWidth(),
-            )
+            LabeledField("Organization or client") {
+                OutlinedTextField(
+                    organization,
+                    { organization = it },
+                    placeholder = { Text("Optional") },
+                    singleLine = true,
+                    shape = FIELD_SHAPE,
+                    modifier = Modifier.fillMaxWidth(),
+                )
+            }
             val orgSuggestions = knownOrganizations
                 .filter { it != organization && it.contains(organization.trim(), ignoreCase = true) }
                 .take(4)
@@ -275,78 +358,8 @@ fun DriveEditScreen(driveId: Long?, onDone: () -> Unit) {
                     }
                 }
             }
-            ExposedDropdownMenuBox(expanded = expanded, onExpandedChange = { expanded = !expanded }) {
-                OutlinedTextField(
-                    value = category.label,
-                    onValueChange = {},
-                    readOnly = true,
-                    label = { Text("Category") },
-                    trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(expanded) },
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .menuAnchor(),
-                )
-                ExposedDropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }) {
-                    DriveCategory.entries.forEach {
-                        DropdownMenuItem(
-                            text = { Text(it.label) },
-                            onClick = {
-                                category = it
-                                expanded = false
-                            },
-                        )
-                    }
-                }
-            }
-            val placeSuggestion = com.miletrack.app.domain.places.PlaceCategory
-                .suggest(startLat, startLng, endLat, endLng, savedPlaces)
-            if (isPro && placeSuggestion != null && category == DriveCategory.UNCLASSIFIED) {
-                // Not filled in by itself: saving a note shouldn't confirm a category unseen.
-                SuggestionChip(
-                    onClick = { category = placeSuggestion.category },
-                    label = { Text("Use ${placeSuggestion.category.label} (${placeSuggestion.placeName})") },
-                )
-            }
-            // Save and Split trip sit side by side; on a narrow screen or with large text they wrap to two rows.
-            com.miletrack.app.ui.components.EvenButtonRow(modifier = Modifier.fillMaxWidth().padding(top = 16.dp)) {
-                Button(
-                    onClick = {
-                        // On the main thread after saving too: going back to the list requires it.
-                        scope.launch(Dispatchers.Main.immediate) {
-                            val start = millisOf(startDateTime, zone, original?.startTimeMillis)
-                            val end = millisOf(endDateTime, zone, original?.endTimeMillis)
-                            val entity = DriveEntity(
-                                id = driveId ?: 0,
-                                startTimeMillis = start,
-                                endTimeMillis = end,
-                                startLatitude = startLat,
-                                startLongitude = startLng,
-                                endLatitude = endLat,
-                                endLongitude = endLng,
-                                startAddress = startAddress,
-                                endAddress = endAddress,
-                                distanceMiles = originalMiles
-                                    ?.takeIf { miles == formatMiles(it) }
-                                    ?: miles.toDoubleOrNull()
-                                    ?: 0.0,
-                                category = category,
-                                purposeNotes = notes,
-                                organization = organization.trim(),
-                                isManual = driveId == null,
-                            )
-                            container.repository.upsertManual(entity)
-                            if (driveId != null && category != DriveCategory.UNCLASSIFIED) {
-                                TrackingNotificationHelper.dismissDriveComplete(appContext, driveId)
-                            }
-                            onDone()
-                        }
-                    },
-                ) { Text("Save") }
-                if (driveId != null && com.miletrack.app.domain.split.TripSplit.canSplit(routePoints)) {
-                    OutlinedButton(onClick = { showSplit = true }) {
-                        Text("Split trip")
-                    }
-                }
+            LabeledField("Notes") {
+                OutlinedTextField(notes, { notes = it }, placeholder = { Text("What the trip was for") }, shape = FIELD_SHAPE, modifier = Modifier.fillMaxWidth())
             }
         }
     }
