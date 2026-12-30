@@ -76,7 +76,11 @@ class DriveRepository(
         return MileageRateResolver.from(settings.useIrsRates, settings.mileageRate)
     }
 
-    suspend fun saveCompletedDrive(completed: CompletedDrive): SavedDrive {
+    /**
+     * Saves a finished drive. [picked] is the category the user chose while driving: it beats rules,
+     * work hours and marked places, and keeps the drive apart from a trip already sorted differently.
+     */
+    suspend fun saveCompletedDrive(completed: CompletedDrive, picked: DriveCategory? = null): SavedDrive {
         val startAddress = geocoder.resolve(completed.startLatitude, completed.startLongitude)
         val endAddress = geocoder.resolve(completed.endLatitude, completed.endLongitude)
         val settings = settingsRepository.settings.first()
@@ -119,6 +123,10 @@ class DriveRepository(
             category = rulesEngine.applyWorkHours(category, completed.startTimeMillis, workConfig)
                 ?: category
         }
+        if (picked != null) {
+            category = picked
+            ruleId = null
+        }
         val organization = organizationNear(allPlaces, completed.endLatitude, completed.endLongitude)
             ?: organizationNear(allPlaces, completed.startLatitude, completed.startLongitude)
             ?: ""
@@ -141,6 +149,7 @@ class DriveRepository(
         }
         val join = previous != null &&
             !previous.isManual &&
+            !sortedDifferently(previous, picked) &&
             (
                 unseenMiles > 0 || TripJoinPolicy.shouldJoin(
                     previousEndMillis = previous.endTimeMillis,
@@ -163,9 +172,11 @@ class DriveRepository(
                 )
         // A quick hop around town between two road trip legs (gas, then food next door) joins too:
         // fold the hop into the leg before it, then join this leg onto that.
-        val bridgeTo = if (!join && previous != null && !previous.isManual && settings.joinRoadTrips) {
+        val bridgeTo = if (!join && previous != null && !previous.isManual && settings.joinRoadTrips &&
+            !sortedDifferently(previous, picked)
+        ) {
             driveDao.getLatestEndingBefore(previous.startTimeMillis + 2 * 60_000L)
-                ?.takeIf { it.id != previous.id && !it.isManual }
+                ?.takeIf { it.id != previous.id && !it.isManual && !sortedDifferently(it, picked) }
                 ?.takeIf { before ->
                     RoadTripPolicy.shouldAutoBridge(
                         before = before.toTripLeg(),
@@ -180,10 +191,10 @@ class DriveRepository(
         if (bridgeTo != null && previous != null) {
             mergeDrives(bridgeTo.id, previous.id)
             val target = driveDao.getById(bridgeTo.id)
-            if (target != null) return joinOnto(target, completed, endAddress, category, ruleId, organization, allPlaces)
+            if (target != null) return joinOnto(target, completed, endAddress, category, ruleId, organization, allPlaces, picked = picked)
         }
         if (join && previous != null) {
-            return joinOnto(previous, completed, endAddress, category, ruleId, organization, allPlaces, unseenMiles)
+            return joinOnto(previous, completed, endAddress, category, ruleId, organization, allPlaces, unseenMiles, picked)
         }
         val entity = DriveEntity(
             startTimeMillis = completed.startTimeMillis,
@@ -212,6 +223,10 @@ class DriveRepository(
     }
 
 
+    /** The user just picked a category that isn't the one [trip] already has. */
+    private fun sortedDifferently(trip: DriveEntity, picked: DriveCategory?): Boolean =
+        picked != null && trip.category != DriveCategory.UNCLASSIFIED && trip.category != picked
+
     private suspend fun joinOnto(
         previous: DriveEntity,
         completed: CompletedDrive,
@@ -221,6 +236,7 @@ class DriveRepository(
         organization: String,
         places: List<PlaceEntity>,
         unseenMiles: Double = 0.0,
+        picked: DriveCategory? = null,
     ): SavedDrive {
         val keepPreviousCategory = previous.category != DriveCategory.UNCLASSIFIED
         // Either leg can touch a marked place; without a rule, the whole trip then waits for the user.
@@ -231,7 +247,7 @@ class DriveRepository(
             completed.endLongitude,
             places,
         )
-        val legCategory = if (ruleId == null && suggestion != null) DriveCategory.UNCLASSIFIED else category
+        val legCategory = if (picked == null && ruleId == null && suggestion != null) DriveCategory.UNCLASSIFIED else category
         val joined = previous.copy(
             endTimeMillis = maxOf(previous.endTimeMillis, completed.endTimeMillis),
             endLatitude = completed.endLatitude,

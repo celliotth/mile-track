@@ -18,7 +18,7 @@ On-device Android mileage tracker (MileIQ-style) for sideloading on two phones. 
 ## I need help (emergency contacts)
 
 During a drive, a big red **I need help** button sits on the drive card in the app, and an
-**🆘 I need help** button is first in the "Drive in progress" notification.
+**Emergency** button is first in the "Drive in progress" notification.
 
 1. Pressing it opens a full-screen alert with a loud alarm and one huge **FALSE ALARM – I'm OK**
    button showing the countdown (5–60 s, default 10 s).

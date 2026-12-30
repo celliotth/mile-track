@@ -42,6 +42,8 @@ import androidx.compose.material.icons.filled.DirectionsCar
 import androidx.compose.foundation.layout.size
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.selected
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.draw.clip
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.width
@@ -101,6 +103,7 @@ fun DriveListScreen(
             .map { it.key }
     }
     val activeDrive by ActiveDriveMonitor.active.collectAsState()
+    val liveCategory by container.settingsRepository.liveCategory.collectAsState(initial = null)
     val scope = rememberCoroutineScope()
     val appContext = LocalContext.current.applicationContext
     var mergeSelectMode by remember { mutableStateOf(false) }
@@ -294,6 +297,10 @@ fun DriveListScreen(
                             live,
                             settings.useMetric,
                             passenger = passengerOn,
+                            picked = com.miletrack.app.domain.model.LiveCategory.forDrive(liveCategory, live.startTimeMillis),
+                            onPick = { category ->
+                                scope.launch { container.settingsRepository.setLiveCategory(live.startTimeMillis, category) }
+                            },
                             onPassenger = { askPassenger = true },
                             onTrackAnyway = { setPassenger(com.miletrack.app.domain.passenger.PassengerState.OFF) },
                         )
@@ -466,6 +473,9 @@ private fun ActiveDriveBanner(
     snapshot: com.miletrack.app.tracking.ActiveDriveSnapshot,
     useMetric: Boolean,
     passenger: Boolean,
+    /** Category chosen for this drive so far; null leaves it to rules, places or a later review. */
+    picked: DriveCategory?,
+    onPick: (DriveCategory?) -> Unit,
     onPassenger: () -> Unit,
     onTrackAnyway: () -> Unit,
 ) {
@@ -514,6 +524,16 @@ private fun ActiveDriveBanner(
                             if (passenger) "Driver" else "Passenger",
                             style = MaterialTheme.typography.labelMedium,
                         )
+                    }
+                }
+            }
+            // Sort the trip now instead of reviewing it later. Tapping the picked one again clears it.
+            if (!passenger) {
+                com.miletrack.app.ui.components.EvenButtonRow(Modifier.fillMaxWidth().padding(top = 12.dp)) {
+                    listOf(DriveCategory.PERSONAL, DriveCategory.BUSINESS, DriveCategory.VOLUNTEER).forEach { category ->
+                        LiveCategoryButton(category, selected = category == picked) {
+                            onPick(category.takeIf { it != picked })
+                        }
                     }
                 }
             }
@@ -765,6 +785,28 @@ private fun QuickCategoryButton(category: DriveCategory, onClick: () -> Unit, mo
     ) { Text(category.label, maxLines = 1, softWrap = false) }
 }
 
+/** Like [QuickCategoryButton], but filled in while it is the drive's category. */
+@Composable
+private fun LiveCategoryButton(category: DriveCategory, selected: Boolean, onClick: () -> Unit) {
+    val color = category.color()
+    androidx.compose.material3.OutlinedButton(
+        onClick = onClick,
+        modifier = Modifier
+            .testTag("live_${category.name.lowercase()}")
+            .semantics { this.selected = selected },
+        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp),
+        border = androidx.compose.foundation.BorderStroke(1.dp, color.copy(alpha = 0.6f)),
+        colors = androidx.compose.material3.ButtonDefaults.outlinedButtonColors(
+            containerColor = if (selected) color else androidx.compose.ui.graphics.Color.Transparent,
+            contentColor = if (selected) textOn(color) else color,
+        ),
+    ) { Text(category.label, maxLines = 1, softWrap = false) }
+}
+
+/** The user picks the category colors, so use whichever text reads better on [color]. */
+private fun textOn(color: androidx.compose.ui.graphics.Color) =
+    if (color.luminance() > 0.18f) androidx.compose.ui.graphics.Color.Black else androidx.compose.ui.graphics.Color.White
+
 /** The marked place's answer, one tap away; the other categories stay below it. */
 @Composable
 private fun ConfirmCategoryButton(category: DriveCategory, onClick: () -> Unit, modifier: Modifier = Modifier) {
@@ -774,12 +816,7 @@ private fun ConfirmCategoryButton(category: DriveCategory, onClick: () -> Unit, 
         modifier = modifier,
         colors = androidx.compose.material3.ButtonDefaults.buttonColors(
             containerColor = color,
-            // The user picks these colors, so use whichever text reads better on it.
-            contentColor = if (color.luminance() > 0.18f) {
-                androidx.compose.ui.graphics.Color.Black
-            } else {
-                androidx.compose.ui.graphics.Color.White
-            },
+            contentColor = textOn(color),
         ),
     ) {
         Icon(Icons.Default.Check, contentDescription = null, modifier = Modifier.size(18.dp))

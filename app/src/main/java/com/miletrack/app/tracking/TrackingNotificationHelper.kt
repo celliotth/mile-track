@@ -94,7 +94,7 @@ object TrackingNotificationHelper {
             // First, so it's the left-most button when the notification is pulled down.
             .addAction(0, context.getString(R.string.action_need_help), help)
             .addAction(0, context.getString(R.string.action_end_drive), end)
-            .addAction(0, if (passenger) "Save it after all" else "I'm a passenger", passengerAction)
+            .addAction(0, context.getString(if (passenger) R.string.action_driver else R.string.action_passenger), passengerAction)
             .build()
     }
 
@@ -106,13 +106,15 @@ object TrackingNotificationHelper {
         category: DriveCategory = DriveCategory.UNCLASSIFIED,
         /** From a marked place: named in the text and offered as the first button. */
         suggested: DriveCategory? = null,
+        /** The user picked [category] during the drive, rather than a rule. */
+        pickedByUser: Boolean = false,
     ) {
         ensureChannels(context)
         val unit = if (useMetric) "km" else "mi"
         val distance = if (useMetric) miles * 1.60934 else miles
         val mgr = context.getSystemService(NotificationManager::class.java)
         if (category != DriveCategory.UNCLASSIFIED) {
-            // A rule already sorted this trip, so don't ask. Just say what it was saved as.
+            // A rule, or the user during the drive, already sorted this trip, so don't ask. Just say what it was saved as.
             val open = PendingIntent.getActivity(
                 context,
                 0,
@@ -123,7 +125,12 @@ object TrackingNotificationHelper {
                 .setSmallIcon(R.drawable.ic_notification_car)
                 .setContentTitle(context.getString(R.string.drive_complete_title))
                 .setContentText(
-                    context.getString(R.string.drive_sorted_text, distance, unit, category.label),
+                    context.getString(
+                        if (pickedByUser) R.string.drive_picked_text else R.string.drive_sorted_text,
+                        distance,
+                        unit,
+                        category.label,
+                    ),
                 )
                 .setContentIntent(open)
                 .setSilent(true)
