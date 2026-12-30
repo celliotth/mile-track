@@ -538,37 +538,40 @@ private fun ActiveDriveBanner(
                 }
             }
             val context = LocalContext.current
-            androidx.compose.material3.Button(
-                onClick = {
-                    context.startActivity(com.miletrack.app.emergency.EmergencyAlertActivity.intent(context))
-                },
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(top = 12.dp)
-                    .height(64.dp),
-                colors = androidx.compose.material3.ButtonDefaults.buttonColors(
-                    containerColor = androidx.compose.ui.graphics.Color(0xFFB3261E),
-                    contentColor = androidx.compose.ui.graphics.Color.White,
-                ),
-            ) {
-                Text(
-                    "I need help",
-                    style = MaterialTheme.typography.titleLarge,
-                    fontWeight = androidx.compose.ui.text.font.FontWeight.Bold,
-                )
-            }
-            // Ends and saves the trip now, without waiting out the stop time.
-            androidx.compose.material3.OutlinedButton(
-                onClick = { com.miletrack.app.tracking.DriveTrackingService.requestEndActiveDrive(context) },
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(top = 12.dp)
-                    .height(48.dp),
-            ) {
-                Text(
-                    if (passenger) "End ride" else "End drive",
-                    style = MaterialTheme.typography.titleMedium,
-                )
+            // Side by side; with very large text they stack rather than cut a label.
+            com.miletrack.app.ui.components.EvenButtonRow(Modifier.fillMaxWidth().padding(top = 12.dp), spacing = 12.dp) {
+                androidx.compose.material3.Button(
+                    onClick = {
+                        context.startActivity(com.miletrack.app.emergency.EmergencyAlertActivity.intent(context))
+                    },
+                    modifier = Modifier.height(64.dp).testTag("live_help"),
+                    contentPadding = PaddingValues(horizontal = 12.dp),
+                    colors = androidx.compose.material3.ButtonDefaults.buttonColors(
+                        containerColor = androidx.compose.ui.graphics.Color(0xFFB3261E),
+                        contentColor = androidx.compose.ui.graphics.Color.White,
+                    ),
+                ) {
+                    Text(
+                        "I need help",
+                        style = MaterialTheme.typography.titleLarge,
+                        fontWeight = androidx.compose.ui.text.font.FontWeight.Bold,
+                        maxLines = 1,
+                        softWrap = false,
+                    )
+                }
+                // Ends and saves the trip now, without waiting out the stop time.
+                androidx.compose.material3.OutlinedButton(
+                    onClick = { com.miletrack.app.tracking.DriveTrackingService.requestEndActiveDrive(context) },
+                    modifier = Modifier.height(64.dp).testTag("live_end"),
+                    contentPadding = PaddingValues(horizontal = 12.dp),
+                ) {
+                    Text(
+                        if (passenger) "End ride" else "End drive",
+                        style = MaterialTheme.typography.titleMedium,
+                        maxLines = 1,
+                        softWrap = false,
+                    )
+                }
             }
         }
     }

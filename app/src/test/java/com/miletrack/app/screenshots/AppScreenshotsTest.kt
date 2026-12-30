@@ -280,11 +280,26 @@ class AppScreenshotsTest {
             compose.onNodeWithTag("live_volunteer").performClick()
             settle()
             save("drives_live_picked_dark")
+            fun box(tag: String) = compose.onNodeWithTag(tag).fetchSemanticsNode().boundsInRoot
+            check(box("live_help").top == box("live_end").top) { "Help and End drive should share a line" }
             compose.onNodeWithTag("live_volunteer").assertIsSelected()
             check(picked() == DriveCategory.VOLUNTEER) { "Not remembered: ${picked()}" }
             compose.onNodeWithTag("live_volunteer").performClick()
             settle()
             check(picked() == null) { "Not cleared: ${picked()}" }
+        } finally {
+            com.miletrack.app.tracking.ActiveDriveMonitor.clear()
+        }
+    }
+
+    /** Small phone, large text: the drive card's buttons may stack but must stay whole. */
+    @Test
+    @Config(qualifiers = "w320dp-h1100dp-xhdpi")
+    fun driveInProgressNarrowPhoneLargeText() {
+        org.robolectric.RuntimeEnvironment.setFontScale(1.3f)
+        com.miletrack.app.tracking.ActiveDriveMonitor.updateDistance(1.1, System.currentTimeMillis() - 9 * 60_000L)
+        try {
+            renderAll(ThemeMode.DARK, "live_narrow_bigtext", listOf("drives"))
         } finally {
             com.miletrack.app.tracking.ActiveDriveMonitor.clear()
         }
