@@ -10,6 +10,7 @@ import com.miletrack.app.domain.backup.BackupCodec
 import com.miletrack.app.domain.backup.MileTrackBackupFile
 import com.miletrack.app.domain.backup.RestoreMode
 import com.miletrack.app.domain.model.DriveCategory
+import com.miletrack.app.domain.model.MileageRates
 import com.miletrack.app.domain.model.RuleAnchor
 import com.miletrack.app.screenshots.ScreenshotApp
 import kotlinx.coroutines.CompletableDeferred
@@ -70,6 +71,31 @@ class RestoreTest {
         assertEquals(place.id, rule.placeId)
         assertEquals(DriveCategory.BUSINESS, place.category)
         assertEquals(rule.id, now.first().appliedRuleId)
+    }
+
+    /** The backup's own settings, minus what this phone set that the backup never had. */
+    @Test
+    fun replaceKeepsRatesTheBackupDoesNotHave() = runBlocking {
+        val here = MileageRates.of(DriveCategory.BUSINESS to 0.5)
+        app.settingsRepository.update { it.copy(mileageRates = here) }
+        app.backupManager.restore(BackupCodec.encode(backup(drive(5))), RestoreMode.REPLACE)
+        assertEquals(here, app.settingsRepository.settings.first().mileageRates)
+        val theirs = MileageRates.of(DriveCategory.VOLUNTEER to 0.2)
+        val withRates = backup(drive(5)).copy(settings = UserSettings(mileageRates = theirs))
+        app.backupManager.restore(BackupCodec.encode(withRates), RestoreMode.REPLACE)
+        assertEquals(theirs, app.settingsRepository.settings.first().mileageRates)
+    }
+
+    /** "Total miles only" also covers the reports that are saved by themselves every month and year. */
+    @Test
+    fun milesOnlyLeavesAmountsOutOfSavedReports() = runBlocking {
+        drives.insert(drive(5))
+        app.settingsRepository.update { it.copy(mileageRates = MileageRates.of(DriveCategory.BUSINESS to 0.5), amountsOnReports = true) }
+        assertTrue(app.repository.exportCsv(0, Long.MAX_VALUE).contains("Business amount"))
+        app.settingsRepository.update { it.copy(amountsOnReports = false) }
+        val csv = app.repository.exportCsv(0, Long.MAX_VALUE)
+        assertTrue(csv.contains("Business miles,5.00"))
+        assertTrue("amount" !in csv.lowercase())
     }
 
     @Test

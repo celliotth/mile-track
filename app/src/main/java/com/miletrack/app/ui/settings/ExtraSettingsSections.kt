@@ -43,48 +43,14 @@ import androidx.core.content.ContextCompat
 import androidx.core.content.FileProvider
 import com.miletrack.app.data.settings.UserSettings
 import com.miletrack.app.domain.backup.BackupCodec
-import com.miletrack.app.domain.model.IrsMileageRates
-import com.miletrack.app.domain.model.IrsSource
 import com.miletrack.app.ui.LocalAppContainer
-import com.miletrack.app.ui.components.SettingSwitchRow
 import com.miletrack.app.ui.components.ExpandingSettingRow
-import com.miletrack.app.ui.openWebPage
 import com.miletrack.app.ui.time.AndroidMileTrackTimeFormat
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.io.File
-import java.time.LocalDate
 import java.time.Year
-import java.time.format.DateTimeFormatter
-
-/** "Use the IRS rate" switch plus the current IRS rate. The custom rate field stays in SettingsScreen. */
-@Composable
-fun IrsRateRow(settings: UserSettings, persist: ((UserSettings) -> UserSettings) -> Unit) {
-    val today = LocalDate.now()
-    val rate = IrsMileageRates.businessRateOn(today)
-    val since = IrsMileageRates.effectiveFrom(today).format(DateTimeFormatter.ofPattern("MMM d, yyyy"))
-    SettingSwitchRow(
-        title = "Use the IRS rate",
-        subtitle = "Each business trip uses the IRS rate in effect that day. Now: $%.3f/mi since %s".format(rate, since),
-        checked = settings.useIrsRates,
-        onCheckedChange = { on -> persist { it.copy(useIrsRates = on) } },
-    )
-    IrsSourceRow()
-}
-
-/** Where the rates come from, with a link to the IRS page, and that this isn't a government app. */
-@Composable
-fun IrsSourceRow() {
-    val context = LocalContext.current
-    ExpandingSettingRow(
-        "Where the rates come from",
-        summary = "IRS.gov. LocalMiles is not a government app",
-        subtitle = "${IrsSource.DISCLAIMER} ${IrsSource.NOT_ADVICE}",
-    ) {
-        TextButton(onClick = { openWebPage(context, IrsSource.RATES_URL) }) { Text("See the rates on IRS.gov") }
-    }
-}
 
 private data class PairedDevice(val name: String, val address: String)
 
@@ -180,7 +146,7 @@ fun OdometerSection() {
         summary = readings.firstOrNull()?.let { "Last reading %,.0f".format(it.reading) } ?: "No readings logged",
     ) {
         Text(
-            "Log your odometer at the start and end of each year — tax preparers often ask. " +
+            "Log your odometer at the start and end of each year. " +
                 "The yearly report includes them.",
             style = MaterialTheme.typography.bodySmall,
         )

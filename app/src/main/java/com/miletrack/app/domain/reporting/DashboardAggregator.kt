@@ -2,7 +2,7 @@ package com.miletrack.app.domain.reporting
 
 import com.miletrack.app.data.local.DriveEntity
 import com.miletrack.app.domain.model.DriveCategory
-import com.miletrack.app.domain.model.MileageRateResolver
+import com.miletrack.app.domain.model.AmountTally
 import com.miletrack.app.domain.model.MileageRates
 import com.miletrack.app.domain.places.PlaceLabelCandidate
 import com.miletrack.app.domain.places.SavedPlaceLabel
@@ -17,11 +17,9 @@ data class MileageTotals(
     val personalMiles: Double,
     val unclassifiedMiles: Double,
     val driveCount: Int,
-    /** Business miles × the user's business rate. */
-    val deductionEstimate: Double,
     val volunteerMiles: Double = 0.0,
-    /** Volunteer miles × the IRS charitable rate. */
-    val volunteerDeductionEstimate: Double = 0.0,
+    /** Miles × the user's rate, only for categories with a rate. */
+    val amounts: Map<DriveCategory, Double> = emptyMap(),
 )
 
 data class PeriodComparison(
@@ -58,6 +56,8 @@ data class DashboardData(
     val bars: List<SubPeriodBar>,
     val categorySlices: List<CategorySlice>,
     val insights: DashboardInsights,
+    /** False until the user adds a mileage rate. */
+    val hasRates: Boolean = false,
 )
 
 object DashboardAggregator {
@@ -65,20 +65,12 @@ object DashboardAggregator {
         period: ReportingPeriod,
         drives: List<DriveEntity>,
         previousDrives: List<DriveEntity>,
-        mileageRate: Double,
-        locale: Locale = Locale.getDefault(),
-    ): DashboardData = aggregate(period, drives, previousDrives, MileageRateResolver.fixed(mileageRate), locale)
-
-    fun aggregate(
-        period: ReportingPeriod,
-        drives: List<DriveEntity>,
-        previousDrives: List<DriveEntity>,
-        rates: MileageRateResolver,
+        rates: MileageRates,
         locale: Locale = Locale.getDefault(),
         placeLabels: List<PlaceLabelCandidate> = emptyList(),
     ): DashboardData {
-        val totals = totalsFor(drives, rates)
-        val previousTotals = totalsFor(previousDrives, rates)
+        val totals = totalsFor(drives, rates, period.zone)
+        val previousTotals = totalsFor(previousDrives, rates, period.zone)
         val comparison = PeriodComparison(
             current = totals,
             previous = previousTotals,
@@ -90,22 +82,21 @@ object DashboardAggregator {
             bars = subPeriodBars(period, drives, locale),
             categorySlices = categorySlices(totals),
             insights = insights(period, drives, locale, placeLabels),
+            hasRates = !rates.isEmpty,
         )
     }
 
-    private fun totalsFor(drives: List<DriveEntity>, rates: MileageRateResolver): MileageTotals {
-        var businessDeduction = 0.0
+    private fun totalsFor(drives: List<DriveEntity>, rates: MileageRates, zone: ZoneId): MileageTotals {
+        val amounts = AmountTally()
         var personal = 0.0
         var business = 0.0
         var unclassified = 0.0
         var volunteer = 0.0
         for (d in drives) {
+            amounts.add(d.category, d.distanceMiles, rates.perMile(d.category, d.startTimeMillis, zone))
             when (d.category) {
                 DriveCategory.PERSONAL -> personal += d.distanceMiles
-                DriveCategory.BUSINESS -> {
-                    business += d.distanceMiles
-                    businessDeduction += d.distanceMiles * rates.businessRate(d.startTimeMillis)
-                }
+                DriveCategory.BUSINESS -> business += d.distanceMiles
                 DriveCategory.VOLUNTEER -> volunteer += d.distanceMiles
                 DriveCategory.UNCLASSIFIED -> unclassified += d.distanceMiles
             }
@@ -117,9 +108,8 @@ object DashboardAggregator {
             personalMiles = personal,
             unclassifiedMiles = unclassified,
             driveCount = drives.size,
-            deductionEstimate = businessDeduction,
             volunteerMiles = volunteer,
-            volunteerDeductionEstimate = volunteer * MileageRates.CHARITABLE_PER_MILE,
+            amounts = amounts.toMap(),
         )
     }
 

@@ -28,7 +28,7 @@ class ReportExporter(private val repository: DriveRepository) {
         toMillisExclusive = toMillisExclusive,
         drives = repository.drivesBetween(fromMillis, toMillisExclusive),
         places = repository.placeLabels(),
-        rates = repository.rateResolver(),
+        rates = repository.reportRates(),
         zone = zone,
         use24HourTime = use24HourTime,
         markEdited = repository.marksEditedTrips(),

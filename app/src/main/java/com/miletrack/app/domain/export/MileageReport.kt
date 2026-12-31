@@ -2,9 +2,8 @@ package com.miletrack.app.domain.export
 
 import com.miletrack.app.data.local.DriveEntity
 import com.miletrack.app.domain.miles.TripEdits
+import com.miletrack.app.domain.model.AmountTally
 import com.miletrack.app.domain.model.DriveCategory
-import com.miletrack.app.domain.model.IrsSource
-import com.miletrack.app.domain.model.MileageRateResolver
 import com.miletrack.app.domain.model.MileageRates
 import com.miletrack.app.domain.places.PlaceLabelCandidate
 import com.miletrack.app.domain.places.SavedPlaceLabel
@@ -22,7 +21,7 @@ enum class ReportFormat(val label: String, val extension: String, val mimeType: 
 enum class ReportDetail(val label: String, val description: String) {
     FULL(
         "Full report",
-        "Totals by category, deduction amounts, and every trip with times, addresses and notes. Good for an expense report or taxes.",
+        "Totals by category, and every trip with times, addresses and notes. Good for an expense report.",
     ),
     TRIPS_ONLY(
         "Trip list only",
@@ -43,9 +42,9 @@ data class ReportTrip(
     val category: DriveCategory,
     val organization: String,
     val notes: String,
-    /** Rate used for this trip (business or charitable), null when not deductible. */
+    /** The user's rate for this trip, null when they have none that covers it. */
     val ratePerMile: Double?,
-    val deduction: Double,
+    val amount: Double,
     /** Changed by hand, and the user wants that marked. */
     val edited: Boolean = false,
 )
@@ -55,7 +54,7 @@ data class ReportCategoryLine(
     val trips: Int,
     val miles: Double,
     val rateLabel: String,
-    val deduction: Double?,
+    val amount: Double?,
 )
 
 /** Which trips go into a report: some categories, and optionally one organization or client. */
@@ -89,21 +88,21 @@ data class ReportFilter(
 data class MileageReport(
     /** What the report was limited to, shown under the dates; null when it has every trip. */
     val filterLabel: String? = null,
-    val includes: Set<DriveCategory> = DriveCategory.entries.toSet(),
     val periodLabel: String,
     val rangeLabel: String,
     val generatedLabel: String,
     val trips: List<ReportTrip>,
     val categories: List<ReportCategoryLine>,
     val totalMiles: Double,
-    val businessDeduction: Double,
-    val charitableDeduction: Double,
-    /** False when the business rate is the user's own, so the report doesn't credit it to the IRS. */
-    val irsBusinessRate: Boolean,
+    /** Dollars per category, only for categories with a rate. */
+    val amounts: Map<DriveCategory, Double>,
+    /** False when there are no rates or the user wants total miles only; then rates and amounts are left out. */
+    val showsAmounts: Boolean,
 ) {
     val tripCount: Int get() = trips.size
     val hasEditedTrips: Boolean get() = trips.any { it.edited }
-    val totalDeduction: Double get() = businessDeduction + charitableDeduction
+    /** Null when no trip has a rate, so reports don't show a $0.00 nobody earned. */
+    val totalAmount: Double? get() = if (amounts.isNotEmpty()) amounts.values.sum() else null
 
     fun fileName(format: ReportFormat, detail: ReportDetail): String {
         val slug = periodLabel.replace(Regex("[^A-Za-z0-9]+"), "-").trim('-')
@@ -127,7 +126,7 @@ object MileageReportBuilder {
         toMillisExclusive: Long,
         drives: List<DriveEntity>,
         places: List<PlaceLabelCandidate>,
-        rates: MileageRateResolver,
+        rates: MileageRates,
         zone: ZoneId = ZoneId.systemDefault(),
         use24HourTime: Boolean = false,
         now: Instant = Instant.now(),
@@ -145,11 +144,7 @@ object MileageReportBuilder {
             val end = Instant.ofEpochMilli(d.endTimeMillis).atZone(zone)
             val fromName = SavedPlaceLabel.nameAt(d.startLatitude, d.startLongitude, places)
             val toName = SavedPlaceLabel.nameAt(d.endLatitude, d.endLongitude, places)
-            val rate = when (d.category) {
-                DriveCategory.BUSINESS -> rates.businessRate(d.startTimeMillis)
-                DriveCategory.VOLUNTEER -> MileageRates.CHARITABLE_PER_MILE
-                else -> null
-            }
+            val rate = rates.perMile(d.category, d.startTimeMillis, zone)
             ReportTrip(
                 date = start.toLocalDate(),
                 dateLabel = dateFmt.format(start),
@@ -164,32 +159,27 @@ object MileageReportBuilder {
                 organization = d.organization,
                 notes = d.purposeNotes,
                 ratePerMile = rate,
-                deduction = (rate ?: 0.0) * d.distanceMiles,
+                amount = (rate ?: 0.0) * d.distanceMiles,
                 edited = markEdited && d.edited,
             )
         }
 
         val categories = categoryOrder.filter { it in filter.categories }.map { c ->
             val inCat = trips.filter { it.category == c }
-            val ratesUsed = inCat.mapNotNull { it.ratePerMile }.toSortedSet()
+            val rated = inCat.filter { it.ratePerMile != null }
+            val ratesUsed = rated.mapNotNull { it.ratePerMile }.toSet()
             val rateLabel = when {
-                c == DriveCategory.PERSONAL -> "Not deductible"
                 c == DriveCategory.UNCLASSIFIED -> "Needs a category"
-                c == DriveCategory.VOLUNTEER -> "$%.2f / mi".format(MileageRates.CHARITABLE_PER_MILE)
-                ratesUsed.size == 1 -> "$%.3f / mi".format(ratesUsed.first())
-                ratesUsed.isEmpty() -> "$%.3f / mi".format(rates.businessRate(fromMillis))
-                else -> "IRS rate by date"
+                ratesUsed.isEmpty() -> rates.perMile(c, fromMillis, zone)?.let { "${MileageRates.format(it)} / mi" } ?: "No rate set"
+                ratesUsed.size > 1 || rated.size < inCat.size -> "Rate by date"
+                else -> "${MileageRates.format(ratesUsed.first())} / mi"
             }
             ReportCategoryLine(
                 category = c,
                 trips = inCat.size,
                 miles = inCat.sumOf { it.miles },
                 rateLabel = rateLabel,
-                deduction = if (c == DriveCategory.BUSINESS || c == DriveCategory.VOLUNTEER) {
-                    inCat.sumOf { it.deduction }
-                } else {
-                    null
-                },
+                amount = if (rated.isEmpty()) null else rated.sumOf { it.amount },
             )
         }.sortedByDescending { it.miles } // most miles first
 
@@ -202,7 +192,6 @@ object MileageReportBuilder {
         }
         return MileageReport(
             filterLabel = filter.label(),
-            includes = filter.categories,
             periodLabel = periodLabel,
             rangeLabel = range,
             generatedLabel = "Created " + DateTimeFormatter.ofPattern("MMM d, yyyy 'at' h:mm a", locale)
@@ -210,9 +199,8 @@ object MileageReportBuilder {
             trips = trips,
             categories = categories,
             totalMiles = trips.sumOf { it.miles },
-            businessDeduction = trips.filter { it.category == DriveCategory.BUSINESS }.sumOf { it.deduction },
-            charitableDeduction = trips.filter { it.category == DriveCategory.VOLUNTEER }.sumOf { it.deduction },
-            irsBusinessRate = rates.fromIrs,
+            amounts = AmountTally().apply { trips.forEach { add(it.category, it.miles, it.ratePerMile) } }.toMap(),
+            showsAmounts = !rates.isEmpty,
         )
     }
 }
@@ -223,6 +211,7 @@ object MileageReportCsv {
         // A column of its own, so the miles stay plain numbers a spreadsheet can add up.
         val editedHead = if (report.hasEditedTrips) arrayOf("Edited") else emptyArray()
         fun editedCell(t: ReportTrip) = if (report.hasEditedTrips) arrayOf(if (t.edited) "*" else "") else emptyArray()
+        fun ifAmounts(vararg cells: String) = if (report.showsAmounts) cells else emptyArray()
         when (detail) {
             ReportDetail.TRIPS_ONLY -> {
                 appendLine(row("Date", "Start Time", "End Time", "From", "To", "Category", "Miles", *editedHead))
@@ -237,16 +226,16 @@ object MileageReportCsv {
                 report.filterLabel?.let { appendLine(row("Includes", it)) }
                 appendLine(row(report.generatedLabel))
                 appendLine()
-                appendLine(row("Category", "Trips", "Miles", "Rate", "Deduction"))
+                appendLine(row("Category", "Trips", "Miles", *ifAmounts("Rate", "Amount")))
                 report.categories.forEach { c ->
-                    appendLine(row(c.category.label, c.trips.toString(), miles(c.miles), c.rateLabel, c.deduction?.let { money(it) } ?: ""))
+                    appendLine(row(c.category.label, c.trips.toString(), miles(c.miles), *ifAmounts(c.rateLabel, c.amount?.let { money(it) } ?: "")))
                 }
-                appendLine(row("Total", report.tripCount.toString(), miles(report.totalMiles), "", money(report.totalDeduction)))
+                appendLine(row("Total", report.tripCount.toString(), miles(report.totalMiles), *ifAmounts("", report.totalAmount?.let { money(it) } ?: "")))
                 appendLine()
                 appendLine(
                     row(
                         "Date", "Start Time", "End Time", "From", "From Address", "To", "To Address",
-                        "Category", "Organization/Client", "Purpose/Notes", "Miles", "Rate", "Deduction",
+                        "Category", "Organization/Client", "Purpose/Notes", "Miles", *ifAmounts("Rate", "Amount"),
                         *editedHead,
                     ),
                 )
@@ -255,8 +244,10 @@ object MileageReportCsv {
                         row(
                             t.date.toString(), t.startTime, t.endTime, t.from, t.fromAddress, t.to, t.toAddress,
                             t.category.label, t.organization, t.notes, miles(t.miles),
-                            t.ratePerMile?.let { "%.3f".format(it) } ?: "",
-                            if (t.ratePerMile != null) money(t.deduction) else "",
+                            *ifAmounts(
+                                t.ratePerMile?.let { "%.3f".format(it) } ?: "",
+                                if (t.ratePerMile != null) money(t.amount) else "",
+                            ),
                             *editedCell(t),
                         ),
                     )
@@ -264,7 +255,7 @@ object MileageReportCsv {
             }
         }
         if (report.hasEditedTrips) appendLine(row(TripEdits.REPORT_NOTE))
-        if (detail == ReportDetail.FULL) appendLine(row(IrsSource.reportNote(report.irsBusinessRate)))
+        if (detail == ReportDetail.FULL && report.showsAmounts) appendLine(row(MileageRates.REPORT_NOTE))
     }
 
     private fun miles(v: Double) = "%.1f".format(v)

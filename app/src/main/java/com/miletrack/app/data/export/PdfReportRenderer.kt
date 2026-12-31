@@ -12,7 +12,7 @@ import com.miletrack.app.domain.export.ReportDetail
 import com.miletrack.app.domain.export.ReportTrip
 import com.miletrack.app.domain.miles.TripEdits
 import com.miletrack.app.domain.model.DriveCategory
-import com.miletrack.app.domain.model.IrsSource
+import com.miletrack.app.domain.model.MileageRates
 import java.io.OutputStream
 import java.time.format.DateTimeFormatter
 import java.util.Locale
@@ -110,13 +110,7 @@ class PdfReportRenderer(
             blocks += spacer(22f)
             blocks += sectionTitle("Miles by category")
             blocks += categoryTable()
-            blocks += note(
-                "Deductions are estimates using " +
-                    (if (report.irsBusinessRate) "the IRS standard mileage rate" else "your own rate") +
-                    " for business and the " +
-                    "charitable rate for volunteer driving. Personal miles are not deductible.",
-            )
-            blocks += note(IrsSource.reportNote(report.irsBusinessRate))
+            if (report.showsAmounts) blocks += note(MileageRates.REPORT_NOTE)
             blocks += spacer(18f)
             blocks += sectionTitle("Trip details")
         } else {
@@ -197,8 +191,7 @@ class PdfReportRenderer(
         val tiles = buildList {
             add("TOTAL DISTANCE" to miles(report.totalMiles))
             add("TRIPS" to report.tripCount.toString())
-            if (DriveCategory.BUSINESS in report.includes) add("BUSINESS DEDUCTION" to money(report.businessDeduction))
-            if (DriveCategory.VOLUNTEER in report.includes) add("CHARITABLE DEDUCTION" to money(report.charitableDeduction))
+            report.amounts.forEach { (category, amount) -> add("${category.label} amount".uppercase(Locale.US) to money(amount)) }
         }
         val gap = 10f
         val w = (CONTENT_W - gap * (tiles.size - 1)) / tiles.size
@@ -215,14 +208,16 @@ class PdfReportRenderer(
     }
 
     private fun categoryTable(): Block {
-        val cols = floatArrayOf(170f, 60f, 80f, 112f, 110f) // Category, Trips, Miles, Rate, Deduction
+        val amounts = report.showsAmounts
+        // Category, Trips, Miles, and with amounts also Rate, Amount
+        val cols = if (amounts) floatArrayOf(170f, 60f, 80f, 112f, 110f) else floatArrayOf(332f, 90f, 110f)
         val rowH = 22f
         val rows = report.categories
         val h = rowH * (rows.size + 2) + 4f
         return Block(h) { top ->
             var y = top
             val headPaint = text(7.5f, MUTED, bold = true, spacing = 0.06f)
-            val heads = listOf("CATEGORY", "TRIPS", "MILES", "RATE", "DEDUCTION")
+            val heads = listOf("CATEGORY", "TRIPS", "MILES", "RATE", "AMOUNT").take(cols.size)
             var x = MARGIN
             heads.forEachIndexed { i, s ->
                 val p = if (i == 0) headPaint else headPaint.rightAligned()
@@ -240,10 +235,12 @@ class PdfReportRenderer(
                 drawText(line.trips.toString(), x + cols[1] - 4f, y + 15f, body.rightAligned())
                 x += cols[1]
                 drawText(miles(line.miles), x + cols[2] - 4f, y + 15f, body.rightAligned())
-                x += cols[2]
-                drawText(line.rateLabel, x + cols[3] - 4f, y + 15f, text(9f, MUTED).rightAligned())
-                x += cols[3]
-                drawText(line.deduction?.let { money(it) } ?: "—", x + cols[4] - 4f, y + 15f, body.rightAligned())
+                if (amounts) {
+                    x += cols[2]
+                    drawText(line.rateLabel, x + cols[3] - 4f, y + 15f, text(9f, MUTED).rightAligned())
+                    x += cols[3]
+                    drawText(line.amount?.let { money(it) } ?: "—", x + cols[4] - 4f, y + 15f, body.rightAligned())
+                }
                 y += rowH
                 drawLine(MARGIN, y, PAGE_W - MARGIN, y, stroke(LINE_SOFT, 0.6f))
             }
@@ -255,28 +252,32 @@ class PdfReportRenderer(
             drawText(report.tripCount.toString(), x + cols[1] - 4f, y + 15f, bold.rightAligned())
             x += cols[1]
             drawText(miles(report.totalMiles), x + cols[2] - 4f, y + 15f, bold.rightAligned())
-            x += cols[2] + cols[3]
-            drawText(money(report.totalDeduction), x + cols[4] - 4f, y + 15f, bold.rightAligned())
+            if (amounts) drawText(totalAmountText(), PAGE_W - MARGIN - 4f, y + 15f, bold.rightAligned())
         }
     }
 
-    // Trip table columns. Full: Date | Time | Route | Category | Miles | Deduction.
+    private fun totalAmountText() = report.totalAmount?.let { money(it) } ?: "—"
+
+    /** Only full reports have amounts, and only when the user wants them. */
+    private val tripAmounts get() = detail == ReportDetail.FULL && report.showsAmounts
+
+    // Trip table columns. Full: Date | Time | Route | Category | Miles, then Amount if shown.
     // Trips only: Date | Time | From | To | Category | Miles.
     private val tripCols: FloatArray
-        get() = if (detail == ReportDetail.FULL) {
-            floatArrayOf(70f, 104f, 204f, 70f, 40f, 44f)
-        } else {
-            floatArrayOf(70f, 104f, 127f, 127f, 64f, 40f)
+        get() = when {
+            tripAmounts -> floatArrayOf(70f, 104f, 204f, 70f, 40f, 44f)
+            detail == ReportDetail.FULL -> floatArrayOf(70f, 104f, 248f, 70f, 40f)
+            else -> floatArrayOf(70f, 104f, 127f, 127f, 64f, 40f)
         }
 
     private val tripHeads: List<String>
         get() = if (detail == ReportDetail.FULL) {
-            listOf("DATE", "TIME", "FROM → TO", "CATEGORY", "MILES", "DEDUCT.")
+            listOf("DATE", "TIME", "FROM → TO", "CATEGORY", "MILES", "AMOUNT").take(tripCols.size)
         } else {
             listOf("DATE", "TIME", "FROM", "TO", "CATEGORY", "MILES")
         }
 
-    private fun rightAlignedCol(i: Int) = i >= tripCols.size - (if (detail == ReportDetail.FULL) 2 else 1)
+    private fun rightAlignedCol(i: Int) = i >= tripCols.size - (if (tripAmounts) 2 else 1)
 
     private fun tripHeader() = Block(24f, keepWithNext = true) { top ->
         val p = text(7.5f, MUTED, bold = true, spacing = 0.06f)
@@ -334,8 +335,8 @@ class PdfReportRenderer(
             // Just right of the number, so the digits still line up with the rows around it.
             if (t.edited) drawText("*", x + cols[catIndex + 1] - 3.5f, base, text(9.5f, INK, bold = true))
             x += cols[catIndex + 1]
-            if (detail == ReportDetail.FULL) {
-                val d = if (t.ratePerMile != null) money(t.deduction) else "—"
+            if (tripAmounts) {
+                val d = if (t.ratePerMile != null) money(t.amount) else "—"
                 drawText(d, x + cols[catIndex + 2] - 4f, base, body.rightAligned())
             }
         }
@@ -346,10 +347,10 @@ class PdfReportRenderer(
         val bold = text(10f, INK, bold = true)
         drawText("Total  ·  ${report.tripCount} trips", MARGIN + 4f, top + 18f, bold)
         val cols = tripCols
-        if (detail == ReportDetail.FULL) {
+        if (tripAmounts) {
             val milesRight = MARGIN + cols.take(5).sum() - 4f
             drawText(oneDecimal(report.totalMiles), milesRight, top + 18f, bold.rightAligned())
-            drawText(money(report.totalDeduction), PAGE_W - MARGIN - 4f, top + 18f, bold.rightAligned())
+            drawText(totalAmountText(), PAGE_W - MARGIN - 4f, top + 18f, bold.rightAligned())
         } else {
             drawText(oneDecimal(report.totalMiles), PAGE_W - MARGIN - 4f, top + 18f, bold.rightAligned())
         }

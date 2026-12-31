@@ -6,7 +6,7 @@ enum class DriveCategory(val label: String) {
     PERSONAL("Personal"),
     BUSINESS("Business"),
 
-    /** Driving while volunteering for a charitable organization (IRS charitable mileage). */
+    /** Driving while volunteering for a charitable organization. */
     VOLUNTEER("Volunteer"),
     ;
 

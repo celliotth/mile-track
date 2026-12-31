@@ -61,10 +61,7 @@ fun MonthlySummaryScreen() {
                 Text("Business: %.2f mi".format(s.businessMiles))
                 Text("Volunteer: %.2f mi".format(s.volunteerMiles))
                 Text("Unclassified: %.2f mi".format(s.unclassifiedMiles))
-                Text("Business deduction estimate: $%.2f".format(s.deductionEstimate))
-                if (s.volunteerMiles > 0.0) {
-                    Text("Volunteer (charitable) deduction estimate: $%.2f".format(s.volunteerDeductionEstimate))
-                }
+                s.amounts.forEach { (category, amount) -> Text("${category.label} amount: $%.2f".format(amount)) }
                 Button(
                     onClick = {
                         scope.launch {

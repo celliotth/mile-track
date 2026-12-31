@@ -79,22 +79,3 @@ fun MinutesRow(title: String, help: String, minutes: Int, onPicked: (Int) -> Uni
         )
     }
 }
-
-/** Box for a dollars-per-mile rate. Saves as you type; zero or an empty box keeps the last rate. */
-@Composable
-fun RateField(label: String, rate: Double, onPicked: (Double) -> Unit, enabled: Boolean, modifier: Modifier = Modifier) {
-    var draft by remember { mutableStateOf<String?>(null) }
-    OutlinedTextField(
-        value = draft ?: rate.toString(),
-        onValueChange = { typed ->
-            val text = rateChars(typed)
-            draft = text
-            text.toDoubleOrNull()?.takeIf { it > 0 }?.let(onPicked)
-        },
-        label = { Text(label) },
-        enabled = enabled,
-        singleLine = true,
-        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
-        modifier = modifier.onFocusChanged { if (!it.isFocused) draft = null },
-    )
-}

@@ -109,7 +109,7 @@ private fun settingsLines(s: UserSettings, b: BackupSettings, trips: Int, unclas
     "Background tracking: ${if (s.trackingEnabled) "On" else "Off"}",
     "Trip ends after stop of: ${com.miletrack.app.domain.model.StopTimeout.label(s.stopTimeoutMinutes)} · Join stops under: ${s.joinStopsMinutes} min",
     "Car Bluetooth devices picked: ${s.carBluetoothAddresses.size}",
-    "Units: ${if (s.useMetric) "km" else "miles"} · Rate: ${if (s.useIrsRates) "IRS" else "custom"}",
+    "Units: ${if (s.useMetric) "km" else "miles"} · Rates set: ${s.mileageRates.categories.joinToString { it.label }.ifEmpty { "none" }}",
     "Work hours rule: ${if (s.workHoursEnabled) "On" else "Off"} · Weekly reminder: ${if (s.weeklyReminderEnabled) "On" else "Off"}",
     "Theme: ${s.themeMode.name.lowercase()}",
     "Backup folder: ${if (b.backupFolderUri != null) "set" else "not set"} · Nightly backup: ${if (b.nightlyBackupEnabled) "On" else "Off"}",

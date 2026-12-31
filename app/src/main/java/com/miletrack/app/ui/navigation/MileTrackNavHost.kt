@@ -103,6 +103,13 @@ fun MileTrackNavHost() {
                 SummaryDashboardScreen(
                     onOpenUnclassifiedDrives = { navController.navigate(Routes.DRIVES) },
                     onAddTrip = { navController.navigate(Routes.NEW_DRIVE) },
+                    onOpenSettings = {
+                        navController.navigate(Routes.SETTINGS) {
+                            popUpTo(Routes.DRIVES) { saveState = true }
+                            launchSingleTop = true
+                            restoreState = true
+                        }
+                    },
                 )
             }
             composable(Routes.PLACES) { PlacesScreen() }

@@ -33,6 +33,7 @@ import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
@@ -109,6 +110,7 @@ import com.miletrack.app.ui.time.AndroidMileTrackTimeFormat
 fun SummaryDashboardScreen(
     onOpenUnclassifiedDrives: () -> Unit = {},
     onAddTrip: () -> Unit = {},
+    onOpenSettings: () -> Unit = {},
 ) {
     val container = LocalAppContainer.current
     val context = LocalContext.current
@@ -125,7 +127,7 @@ fun SummaryDashboardScreen(
         PeriodRangeCalculator.period(kind, anchor, zone, locale)
     }
 
-    LaunchedEffect(period, locale) {
+    LaunchedEffect(period, locale, settings.mileageRates) {
         dashboard = container.repository.dashboardForPeriod(period, locale)
     }
 
@@ -228,7 +230,7 @@ fun SummaryDashboardScreen(
                     }
                 }
             } else {
-                item { HeroCard(data, units) }
+                item { HeroCard(data, units, onOpenSettings) }
                 item { TrendCard(data, units, period) }
                 item { BreakdownCard(data, units) }
                 item {
@@ -272,6 +274,9 @@ fun SummaryDashboardScreen(
             onOrganization = { exportOrg = it },
             onFormat = { exportFormat = it },
             onDetail = { exportDetail = it },
+            amounts = settings.amountsOnReports,
+            hasRates = !settings.mileageRates.isEmpty,
+            onAmounts = { on -> scope.launch { container.settingsRepository.update { it.copy(amountsOnReports = on) } } },
             onSave = {
                 scope.launch {
                     exportBusy = true
@@ -385,7 +390,7 @@ private fun PeriodTabs(selected: SummaryPeriodKind, onSelect: (SummaryPeriodKind
 
 /** Big total with a trend pill, like a balance card. */
 @Composable
-private fun HeroCard(data: DashboardData, units: Units) {
+private fun HeroCard(data: DashboardData, units: Units, onAddRates: () -> Unit) {
     val t = data.totals
     val delta = data.comparison?.totalMilesDeltaPercent
     GlassCard {
@@ -414,8 +419,16 @@ private fun HeroCard(data: DashboardData, units: Units) {
         }
         Column(Modifier.padding(top = 12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             FigureRow("Trips", "${t.driveCount}")
-            FigureRow("Business deduction", "$%.2f".format(t.deductionEstimate))
-            if (t.volunteerDeductionEstimate > 0) FigureRow("Charitable deduction", "$%.2f".format(t.volunteerDeductionEstimate))
+            t.amounts.forEach { (category, amount) -> FigureRow("${category.label} amount", "$%.2f".format(amount)) }
+        }
+        if (!data.hasRates) {
+            Text(
+                "Add your own mileage rates to see dollar amounts.",
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.padding(top = 12.dp),
+            )
+            OutlinedButton(onClick = onAddRates, modifier = Modifier.padding(top = 8.dp)) { Text("Add rates in Settings") }
         }
     }
 }
@@ -641,10 +654,8 @@ private fun BreakdownCard(data: DashboardData, units: Units) {
             used.forEach { c ->
                 val miles = byCat[c] ?: 0.0
                 val note = when (c) {
-                    DriveCategory.BUSINESS -> "$%.2f deduction".format(data.totals.deductionEstimate)
-                    DriveCategory.VOLUNTEER -> "$%.2f charitable".format(data.totals.volunteerDeductionEstimate)
-                    DriveCategory.PERSONAL -> "Not deductible"
                     DriveCategory.UNCLASSIFIED -> "Needs a category"
+                    else -> data.totals.amounts[c]?.let { "$%.2f at your rate".format(it) } ?: "No rate set"
                 }
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     ColorDot(c.color())

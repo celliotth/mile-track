@@ -31,6 +31,7 @@ import com.miletrack.app.data.local.DrivePointEntity
 import com.miletrack.app.data.local.PlaceEntity
 import com.miletrack.app.data.local.RuleEntity
 import com.miletrack.app.domain.model.DriveCategory
+import com.miletrack.app.domain.model.MileageRates
 import com.miletrack.app.domain.model.RuleAnchor
 import com.miletrack.app.ui.AppContainer
 import com.miletrack.app.ui.BackupUiActions
@@ -75,7 +76,48 @@ class AppScreenshotsTest {
         runBlocking {
             kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { app.database.clearAllTables() }
             SampleData.insert(app)
+            app.settingsRepository.update { it.copy(mileageRates = SAMPLE_RATES, useMetric = false, amountsOnReports = true) }
         }
+    }
+
+    /** Before the user adds a rate the app shows no dollar amounts, and typing one in brings them up. */
+    @Test
+    fun addingARate() {
+        fun rates() = runBlocking { app.settingsRepository.settings.first() }.mileageRates
+        runBlocking { app.settingsRepository.update { it.copy(mileageRates = MileageRates()) } }
+        renderAll(ThemeMode.LIGHT, "no_rates", listOf("summary"))
+        check(compose.onAllNodes(androidx.compose.ui.test.hasText("$", substring = true)).fetchSemanticsNodes().isEmpty()) {
+            "Dollar amounts without a rate"
+        }
+        compose.onNodeWithText("Add rates in Settings").performClick()
+        settle()
+        compose.onNodeWithTag("settings_group_mileage")
+            .performSemanticsAction(androidx.compose.ui.semantics.SemanticsActions.OnClick)
+        settle()
+        compose.onNodeWithText("Business rate").performClick()
+        settle()
+        save("rates_empty_light")
+        compose.onNodeWithText("Add business rate").performClick()
+        settle()
+        typeRate("0.50")
+        settle()
+        saveDialog("rate_dialog_light")
+        tapInDialog("Save rate")
+        settle()
+        check(rates() == MileageRates.of(DriveCategory.BUSINESS to 0.5)) { "Not saved: ${rates()}" }
+        // Changing it starts today unless the user says otherwise, so older trips keep their amounts.
+        compose.onNodeWithText("Change business rate").performClick()
+        settle()
+        typeRate("0.60")
+        settle()
+        saveDialog("rate_change_dialog_light")
+        tapInDialog("Save rate")
+        settle()
+        check(rates().ratesFor(DriveCategory.BUSINESS).map { it.perMile } == listOf(0.5, 0.6)) { "Not dated: ${rates()}" }
+        save("rates_changed_light")
+        compose.onNodeWithTag("nav_summary").performClick()
+        settle()
+        compose.onNodeWithText("Business amount").assertExists()
     }
 
     @Test
@@ -387,6 +429,38 @@ class AppScreenshotsTest {
         compose.onNodeWithText(action).performClick()
     }
 
+    /**
+     * Robolectric doesn't always lay a tall dialog out again after it changes, and Compose waits
+     * for that before it looks anything up, so do it here.
+     */
+    private fun layOutDialog() {
+        val view = org.robolectric.shadows.ShadowDialog.getLatestDialog().window!!.decorView
+        fun forceAll(v: android.view.View) {
+            v.forceLayout()
+            (v as? android.view.ViewGroup)?.let { g -> (0 until g.childCount).forEach { forceAll(g.getChildAt(it)) } }
+        }
+        forceAll(view)
+        val exactly = android.view.View.MeasureSpec.EXACTLY
+        view.measure(
+            android.view.View.MeasureSpec.makeMeasureSpec(view.width, exactly),
+            android.view.View.MeasureSpec.makeMeasureSpec(view.height, exactly),
+        )
+        view.layout(view.left, view.top, view.right, view.bottom)
+    }
+
+    private fun tapInDialog(text: String) {
+        layOutDialog()
+        compose.onNodeWithText(text).performSemanticsAction(androidx.compose.ui.semantics.SemanticsActions.OnClick)
+    }
+
+    private fun typeRate(text: String) {
+        layOutDialog()
+        compose.onNodeWithContentDescription("Dollars per mile")
+            .performSemanticsAction(androidx.compose.ui.semantics.SemanticsActions.SetText) {
+                it(androidx.compose.ui.text.AnnotatedString(text))
+            }
+    }
+
     private fun waitForText(text: String) {
         repeat(100) {
             settle()
@@ -436,6 +510,10 @@ class AppScreenshotsTest {
         compose.onNodeWithText("Export report").performClick()
         settle()
         save("export_dialog_dark")
+        tapInDialog("Total miles only")
+        settle()
+        saveDialog("export_dialog_miles_only_dark")
+        check(!runBlocking { app.settingsRepository.settings.first() }.amountsOnReports) { "Choice not remembered" }
     }
 
     /** The PDF report pages, drawn exactly as they go into the PDF (at 2x). */
@@ -465,17 +543,22 @@ class AppScreenshotsTest {
             },
             markEdited = true,
             places = places,
-            rates = com.miletrack.app.domain.model.MileageRateResolver.irs(zone),
+            rates = SAMPLE_RATES,
             zone = zone,
         )
-        com.miletrack.app.domain.export.ReportDetail.entries.forEach { detail ->
-            val renderer = com.miletrack.app.data.export.PdfReportRenderer(report, detail)
+        val milesOnly = com.miletrack.app.domain.export.MileageReportBuilder.build(
+            periodLabel = report.periodLabel, fromMillis = from, toMillisExclusive = to, drives = drives,
+            places = places, rates = MileageRates(), zone = zone,
+        )
+        com.miletrack.app.domain.export.ReportDetail.entries.map { report to it }
+            .plus(milesOnly to com.miletrack.app.domain.export.ReportDetail.FULL).forEach { (shown, detail) ->
+            val renderer = com.miletrack.app.data.export.PdfReportRenderer(shown, detail)
             (0 until minOf(renderer.pageCount, 2)).forEach { page ->
                 val bmp = Bitmap.createBitmap(1224, 1584, Bitmap.Config.ARGB_8888)
                 val canvas = android.graphics.Canvas(bmp)
                 canvas.scale(2f, 2f)
                 renderer.drawPage(canvas, page)
-                File(outDir, "pdf_${detail.name.lowercase()}_p${page + 1}.png").outputStream().use {
+                File(outDir, "pdf_${detail.name.lowercase()}${if (shown === milesOnly) "_miles_only" else ""}_p${page + 1}.png").outputStream().use {
                     bmp.compress(Bitmap.CompressFormat.PNG, 100, it)
                 }
             }
@@ -542,6 +625,9 @@ class AppScreenshotsTest {
         if (failures.isNotEmpty()) throw AssertionError(failures.joinToString("\n"))
     }
 }
+
+/** Made-up rates, so pictures never look like advice on what to charge. */
+private val SAMPLE_RATES = MileageRates.of(DriveCategory.BUSINESS to 0.50, DriveCategory.VOLUNTEER to 0.20)
 
 /** Made-up places and trips (no real addresses), also used for the Play Store screenshots. */
 private object SampleData {

@@ -11,8 +11,8 @@ On-device Android mileage tracker (MileIQ-style) for sideloading on two phones. 
 - Room storage: coordinates, times, filtered distance, geocoded addresses (with coordinate fallback)
 - **Named places** + **classification rules** (premium-flagged; enabled in this sideload build)
 - Rule suggestions after repeated classifications; optional **work-hours** rule
-- **CSV export** (IRS-style columns + personal/business totals + deduction estimate)
-- Manual add/edit/delete drives, monthly summary, settings (units, stop timeout, mileage rate)
+- **CSV export** (trip columns + totals by category + amounts at your own rates)
+- Manual add/edit/delete drives, monthly summary, settings (units, stop timeout, your own mileage rates)
 - Boot restart of tracking when enabled
 
 ## I need help (emergency contacts)
@@ -83,7 +83,7 @@ export ANDROID_HOME=~/android-sdk   # or your SDK path
 | **Drives** | Trip list, classify, swipe to delete, tap to edit |
 | **Summary** | Current month totals + export month CSV |
 | **Places** | Save Home/Office/client coordinates for rules |
-| **Settings** | Timeouts, IRS rate, work hours, export last 30 days, permission help |
+| **Settings** | Timeouts, your own rate per category, work hours, export last 30 days, permission help |
 
 **Rules:** Drives → rule icon → accept suggestions or enable place-based rules.
 
