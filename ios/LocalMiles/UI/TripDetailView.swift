@@ -58,7 +58,7 @@ struct TripDetailView: View {
                     Menu("Use a recent one") { ForEach(known, id: \.self) { o in Button(o) { d.organization = o } } }
                 }
             } header: { Text("Details") } footer: {
-                Text("For taxes, the IRS wants the date, miles, places and purpose of each trip, and the charity's name for volunteer driving.")
+                Text("Who the trip was for and why. Both go on your reports.")
             }
             if original != nil {
                 Section {

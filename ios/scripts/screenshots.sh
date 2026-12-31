@@ -27,6 +27,8 @@ shot 05-places -tab Places
 shot 06-settings -tab Settings
 shot 07-rules -tab Trips -screen rules
 shot 08-export -tab Summary -screen export
+shot 13-rates -tab Summary -screen rates
+shot 14-add-rate -tab Summary -screen addrate
 shot 09-welcome -screen welcome
 shot 10-driving-dark -look dark
 shot 11-summary-dark -tab Summary -look dark

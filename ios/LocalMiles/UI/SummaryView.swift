@@ -8,11 +8,12 @@ struct SummaryView: View {
     var review: () -> Void
     @State private var period = ReportingPeriod(.month, containing: Date())
     @State private var showExport = Demo.argument("-screen") == "export"
+    @State private var showRates = ["rates", "addrate"].contains(Demo.argument("-screen"))
 
     private var units: Units { Units(metric: store.settings.useMetric) }
 
     var body: some View {
-        let data = Dashboard(period, drives: store.data.drives, places: store.data.places, rates: store.rates)
+        let data = Dashboard(period, drives: store.data.drives, places: store.data.places, rates: store.settings.mileageRates)
         VStack(spacing: 0) {
             PageHeader(title: "Summary", subtitle: "Your mileage at a glance")
             ScrollView {
@@ -37,6 +38,11 @@ struct SummaryView: View {
         }
         .page()
         .sheet(isPresented: $showExport) { NavigationStack { ExportView(period: period) } }
+        .sheet(isPresented: $showRates) {
+            NavigationStack {
+                RatesView().toolbar { ToolbarItem(placement: .confirmationAction) { Button("Done") { showRates = false } } }
+            }
+        }
     }
 
     private var picker: some View {
@@ -66,9 +72,18 @@ struct SummaryView: View {
                 }
             }
             let trips = data.totals.driveCount
-            Text("\(trips) \(trips == 1 ? "trip" : "trips")  ·  \(Formats.money(data.totals.businessDeduction)) business deduction"
-                + (data.totals.volunteerDeduction > 0 ? "\n\(Formats.money(data.totals.volunteerDeduction)) charitable deduction" : ""))
+            Text("\(trips) \(trips == 1 ? "trip" : "trips")").font(.subheadline)
+            ForEach(MileageRates.categories.filter { data.totals.amounts[$0] != nil }) { c in
+                HStack {
+                    Text("\(c.label) amount")
+                    Spacer()
+                    Text(Formats.money(data.totals.amounts[c] ?? 0)).monospacedDigit()
+                }
                 .font(.subheadline)
+            }
+            if store.settings.mileageRates.isEmpty {
+                Button("Add your own rates to see dollar amounts") { showRates = true }.font(.subheadline.weight(.semibold)).frame(minHeight: 44)
+            }
         }
         .foregroundStyle(accent.onContainer)
     }
@@ -123,12 +138,8 @@ struct SummaryView: View {
     }
 
     private func note(_ c: DriveCategory, _ data: Dashboard) -> String {
-        switch c {
-        case .business: return "\(Formats.money(data.totals.businessDeduction)) deduction"
-        case .volunteer: return "\(Formats.money(data.totals.volunteerDeduction)) charitable"
-        case .personal: return "Not deductible"
-        case .unclassified: return "Needs a category"
-        }
+        if c == .unclassified { return "Needs a category" }
+        return data.totals.amounts[c].map { "\(Formats.money($0)) at your rate" } ?? "No rate set"
     }
 
     private func tiles(_ data: Dashboard) -> some View {
@@ -187,6 +198,19 @@ struct ExportView: View {
                     .pickerStyle(.segmented)
                     Picker("What to include", selection: $detail) { ForEach(ReportDetail.allCases) { Text($0.rawValue).tag($0) } }
                 } header: { Text(period.label) } footer: { Text(detail.about) }
+                if detail == .full {
+                    Section {
+                        Picker("Miles or amounts", selection: store.binding(\.amountsOnReports)) {
+                            Text("Total miles only").tag(false)
+                            Text("Miles with your rate").tag(true)
+                        }
+                        .pickerStyle(.inline)
+                        .labelsHidden()
+                    } header: { Text("Miles or amounts") } footer: {
+                        Text(!store.settings.amountsOnReports ? "No rates or dollar amounts."
+                            : store.settings.mileageRates.isEmpty ? "Add your rates in Settings first, or only miles will show." : "Adds your rate and the dollar amount.")
+                    }
+                }
                 Section {
                     ForEach(DriveCategory.displayOrder) { c in
                         Toggle(c.label, isOn: Binding(get: { filter.categories.contains(c) }, set: { on in
@@ -212,7 +236,7 @@ struct ExportView: View {
     }
 
     private func export() {
-        let report = MileageReport(period, drives: store.data.drives, places: store.data.places, rates: store.rates, filter: filter)
+        let report = MileageReport(period, drives: store.data.drives, places: store.data.places, rates: store.reportRates, filter: filter)
         let bytes = pdf ? PDFReport(report, detail, accent: store.settings.accentColor.print).data() : Data(Csv.report(report, detail).utf8)
         share = ShareFile(name: report.fileName(pdf ? "pdf" : "csv", detail), bytes: bytes)
     }

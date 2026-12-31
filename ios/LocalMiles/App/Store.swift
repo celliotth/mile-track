@@ -62,7 +62,8 @@ final class Store: ObservableObject {
         Binding(get: { self.data.settings[keyPath: key] }, set: { v in self.change { $0.data.settings[keyPath: key] = v } })
     }
 
-    var rates: MileageRates { MileageRates(useIrs: settings.useIrsRates, custom: settings.mileageRate) }
+    /// Rates for a report: none when the user wants total miles only.
+    var reportRates: MileageRates { settings.amountsOnReports ? settings.mileageRates : MileageRates() }
     var drivesNewestFirst: [Drive] { data.drives.sorted { $0.startTimeMillis > $1.startTimeMillis } }
     var unclassifiedCount: Int { data.drives.filter { $0.category == .unclassified }.count }
     var organizations: [String] { ledger.organizations }

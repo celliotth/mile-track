@@ -76,20 +76,17 @@ enum Formats {
 struct MileageTotals: Equatable {
     var miles: [DriveCategory: Double] = [:]
     var driveCount = 0
-    /// Business miles at the rate in effect on each trip's date.
-    var businessDeduction = 0.0
+    /// Dollars per category, only for categories with a rate.
+    var amounts: [DriveCategory: Double]
 
-    init(_ drives: [Drive], _ rates: MileageRates) {
+    init(_ drives: [Drive], _ rates: MileageRates, _ zone: TimeZone = .current) {
         driveCount = drives.count
-        for d in drives {
-            miles[d.category, default: 0] += d.distanceMiles
-            if d.category == .business { businessDeduction += d.distanceMiles * rates.business(d.startTimeMillis) }
-        }
+        amounts = rates.amounts(drives, zone)
+        for d in drives { miles[d.category, default: 0] += d.distanceMiles }
     }
 
     subscript(_ c: DriveCategory) -> Double { miles[c] ?? 0 }
     var total: Double { miles.values.reduce(0, +) }
-    var volunteerDeduction: Double { self[.volunteer] * IrsRates.charitablePerMile }
 }
 
 struct PeriodBar: Identifiable, Equatable {
@@ -114,8 +111,8 @@ struct Dashboard {
     init(_ period: ReportingPeriod, drives all: [Drive], places: [Place], rates: MileageRates) {
         let before = period.shifted(-1)
         let drives = all.filter(period.contains)
-        totals = MileageTotals(drives, rates)
-        previous = MileageTotals(all.filter(before.contains), rates)
+        totals = MileageTotals(drives, rates, period.calendar.timeZone)
+        previous = MileageTotals(all.filter(before.contains), rates, period.calendar.timeZone)
         bars = Self.bars(period, drives)
 
         var destinations: [String: Double] = [:]
@@ -157,7 +154,7 @@ struct Dashboard {
     }
 }
 
-/// Year-start and year-end odometer values for a tax year.
+/// Year-start and year-end odometer values for a year.
 struct OdometerYear: Equatable {
     var start: Double?
     var end: Double?
@@ -181,7 +178,7 @@ enum ReportDetail: String, CaseIterable, Identifiable {
     var id: String { rawValue }
     var about: String {
         switch self {
-        case .full: return "Totals by category, deduction amounts, and every trip with times, addresses and notes. Good for an expense report or taxes."
+        case .full: return "Totals by category, and every trip with times, addresses and notes. Good for an expense report."
         case .tripsOnly: return "Just the list of trips: date, from, to, category and miles. Good for keeping a record."
         }
     }
@@ -229,9 +226,9 @@ struct ReportTrip: Equatable, Identifiable {
     var category: DriveCategory
     var organization: String
     var notes: String
-    /// Rate used for this trip (business or charitable), nil when not deductible.
+    /// The user's rate for this trip, nil when they have none that covers it.
     var rate: Double?
-    var deduction: Double { (rate ?? 0) * miles }
+    var amount: Double? { rate.map { $0 * miles } }
 }
 
 struct ReportCategoryLine: Equatable, Identifiable {
@@ -239,7 +236,7 @@ struct ReportCategoryLine: Equatable, Identifiable {
     var trips: Int
     var miles: Double
     var rateLabel: String
-    var deduction: Double?
+    var amount: Double?
     var id: String { category.rawValue }
 }
 
@@ -253,8 +250,12 @@ struct MileageReport {
     var categories: [ReportCategoryLine]
 
     var totalMiles: Double { trips.reduce(0) { $0 + $1.miles } }
-    func deduction(_ c: DriveCategory) -> Double { trips.filter { $0.category == c }.reduce(0) { $0 + $1.deduction } }
-    var totalDeduction: Double { deduction(.business) + deduction(.volunteer) }
+    /// False when there are no rates or the user wants total miles only; then rates and amounts are left out.
+    var showsAmounts: Bool
+    /// Dollars per category, only for categories with a rate.
+    var amounts: [DriveCategory: Double]
+    /// Nil when no trip has a rate, so reports don't show a $0.00 nobody earned.
+    var totalAmount: Double? { amounts.isEmpty ? nil : amounts.values.reduce(0, +) }
 
     init(_ period: ReportingPeriod, drives: [Drive], places: [Place], rates: MileageRates,
          filter: ReportFilter = ReportFilter(), now: Date = Date()) {
@@ -262,39 +263,38 @@ struct MileageReport {
         let iso = Formats.date("yyyy-MM-dd", cal), day = Formats.date("EEE, MMM d, yyyy", cal)
         let time = Formats.date("h:mm a", cal), range = Formats.date("MMM d, yyyy", cal)
 
-        let trips = drives.filter { period.contains($0) && filter.matches($0) }
+        let included = drives.filter { period.contains($0) && filter.matches($0) }
+        let trips = included
             .sorted { $0.startTimeMillis < $1.startTimeMillis }
             .map { d -> ReportTrip in
                 func name(_ lat: Double, _ lon: Double, _ address: String) -> String {
                     PlaceNames.name(at: lat, lon, places) ?? (address.isEmpty ? "Unknown location" : address)
                 }
-                let rate: Double? = d.category == .business ? rates.business(d.startTimeMillis)
-                    : d.category == .volunteer ? IrsRates.charitablePerMile : nil
                 return ReportTrip(
                     id: d.id, isoDate: iso.string(from: d.startDate), dateLabel: day.string(from: d.startDate),
                     startTime: time.string(from: d.startDate), endTime: time.string(from: d.endDate),
                     from: name(d.startLatitude, d.startLongitude, d.startAddress), fromAddress: d.startAddress,
                     to: name(d.endLatitude, d.endLongitude, d.endAddress), toAddress: d.endAddress,
-                    miles: d.distanceMiles, category: d.category, organization: d.organization, notes: d.purposeNotes, rate: rate
+                    miles: d.distanceMiles, category: d.category, organization: d.organization, notes: d.purposeNotes,
+                    rate: rates.perMile(d.category, d.startTimeMillis, cal.timeZone)
                 )
             }
         self.trips = trips
+        showsAmounts = !rates.isEmpty
+        amounts = rates.amounts(included, cal.timeZone)
 
         let order: [DriveCategory] = [.business, .volunteer, .personal, .unclassified]
         let lines = order.filter(filter.categories.contains).map { c -> ReportCategoryLine in
             let mine = trips.filter { $0.category == c }
-            let used = Set(mine.compactMap(\.rate))
+            let rated = mine.compactMap(\.rate)
+            let used = Set(rated)
             let rateLabel: String
-            switch c {
-            case .personal: rateLabel = "Not deductible"
-            case .unclassified: rateLabel = "Needs a category"
-            case .volunteer: rateLabel = String(format: "$%.2f / mi", IrsRates.charitablePerMile)
-            case .business:
-                rateLabel = used.count > 1 ? "IRS rate by date"
-                    : String(format: "$%.3f / mi", used.first ?? rates.business(period.start.millis))
-            }
+            if c == .unclassified { rateLabel = "Needs a category" }
+            else if used.count > 1 || !rated.isEmpty && rated.count < mine.count { rateLabel = "Rate by date" }
+            else if let rate = used.first ?? rates.perMile(c, period.start.millis, cal.timeZone) { rateLabel = "\(MileageRates.format(rate)) / mi" }
+            else { rateLabel = "No rate set" }
             return ReportCategoryLine(category: c, trips: mine.count, miles: mine.reduce(0) { $0 + $1.miles }, rateLabel: rateLabel,
-                                      deduction: c == .business || c == .volunteer ? mine.reduce(0) { $0 + $1.deduction } : nil)
+                                      amount: rated.isEmpty ? nil : mine.reduce(0) { $0 + ($1.amount ?? 0) })
         }
         // Most miles first; ties keep the order above.
         categories = lines.enumerated().sorted { ($0.element.miles, $1.offset) > ($1.element.miles, $0.offset) }.map(\.element)
@@ -325,6 +325,7 @@ enum Csv {
 
     static func report(_ r: MileageReport, _ detail: ReportDetail) -> String {
         var out: [[String]] = []
+        func ifAmounts(_ cells: String...) -> [String] { r.showsAmounts ? cells : [] }
         switch detail {
         case .tripsOnly:
             out.append(["Date", "Start Time", "End Time", "From", "To", "Category", "Miles"])
@@ -334,21 +335,22 @@ enum Csv {
             out.append(["LocalMiles mileage report", r.periodLabel])
             out.append(["Dates", r.rangeLabel])
             if let f = r.filterLabel { out.append(["Includes", f]) }
-            out += [[r.generatedLabel], [], ["Category", "Trips", "Miles", "Rate", "Deduction"]]
-            out += r.categories.map { [$0.category.label, "\($0.trips)", miles($0.miles), $0.rateLabel, $0.deduction.map(two) ?? ""] }
-            out += [["Total", "\(r.trips.count)", miles(r.totalMiles), "", two(r.totalDeduction)], []]
+            out += [[r.generatedLabel], [], ["Category", "Trips", "Miles"] + ifAmounts("Rate", "Amount")]
+            out += r.categories.map { [$0.category.label, "\($0.trips)", miles($0.miles)] + ifAmounts($0.rateLabel, $0.amount.map(two) ?? "") }
+            out += [["Total", "\(r.trips.count)", miles(r.totalMiles)] + ifAmounts("", r.totalAmount.map(two) ?? ""), []]
             out.append(["Date", "Start Time", "End Time", "From", "From Address", "To", "To Address", "Category",
-                        "Organization/Client", "Purpose/Notes", "Miles", "Rate", "Deduction"])
+                        "Organization/Client", "Purpose/Notes", "Miles"] + ifAmounts("Rate", "Amount"))
             out += r.trips.map { t in
                 [t.isoDate, t.startTime, t.endTime, t.from, t.fromAddress, t.to, t.toAddress, t.category.label, t.organization,
-                 t.notes, miles(t.miles), t.rate.map { String(format: "%.3f", $0) } ?? "", t.rate == nil ? "" : two(t.deduction)]
+                 t.notes, miles(t.miles)] + ifAmounts(t.rate.map { String(format: "%.3f", $0) } ?? "", t.amount.map(two) ?? "")
             }
+            if r.totalAmount != nil { out += [[], [MileageRates.reportNote]] }
         }
         return out.map(row).joined(separator: "\n") + "\n"
     }
 
     /// The plain trip list anyone can export. `phone` names each trip's phone in two-phone reports.
-    static func trips(_ rows: [(drive: Drive, phone: String)], rates: MileageRates, calendar: Calendar = .current, now: Date = Date()) -> String {
+    static func trips(_ rows: [(drive: Drive, phone: String)], rates: MileageRates, calendar: Calendar = .current) -> String {
         let date = Formats.date("yyyy-MM-dd", calendar), time = Formats.date("h:mm a", calendar)
         let withPhone = rows.contains { !$0.phone.isEmpty }
         var out = [["Date", "Start Time", "End Time", "Start Address", "End Address", "Miles", "Category", "Organization/Client", "Purpose/Notes"]
@@ -358,14 +360,17 @@ enum Csv {
             out.append([date.string(from: d.startDate), time.string(from: d.startDate), time.string(from: d.endDate), d.startAddress, d.endAddress,
                         two(d.distanceMiles), d.category.label, d.organization, d.purposeNotes] + (withPhone ? [phone] : []))
         }
-        let totals = MileageTotals(rows.map(\.drive), rates)
-        let used = Set(rows.filter { $0.drive.category == .business }.map { rates.business($0.drive.startTimeMillis) })
-        let rateLabel = used.count > 1 ? "IRS rate on each trip's date"
-            : String(format: "@ $%.3f/mi", used.first ?? rates.business(now.millis))
+        let zone = calendar.timeZone
+        let totals = MileageTotals(rows.map(\.drive), rates, zone)
         out += [[], ["Summary"], ["Personal miles", two(totals[.personal])], ["Business miles", two(totals[.business])],
-                ["Volunteer miles", two(totals[.volunteer])],
-                ["Business deduction estimate (\(rateLabel))", two(totals.businessDeduction)],
-                ["Volunteer (charitable) deduction estimate (@ $0.14/mi)", two(totals.volunteerDeduction)]]
+                ["Volunteer miles", two(totals[.volunteer])]]
+        for c in MileageRates.categories {
+            guard let amount = totals.amounts[c] else { continue }
+            let used = Set(rows.filter { $0.drive.category == c }.compactMap { rates.perMile(c, $0.drive.startTimeMillis, zone) })
+            let label = used.count == 1 ? "@ \(MileageRates.format(used.first!))/mi" : "rate on each trip's date"
+            out.append(["\(c.label) amount (\(label))", two(amount)])
+        }
+        if !totals.amounts.isEmpty { out.append([MileageRates.reportNote]) }
         return out.map(row).joined(separator: "\n") + "\n"
     }
 

@@ -13,6 +13,8 @@ enum Demo {
     static func ledger(now: Date = Date(), calendar: Calendar = .current) -> Ledger {
         let ledger = Ledger()
         ledger.data.settings.onboarded = true
+        // Round made-up numbers, only to show that amounts follow the rates someone types in.
+        ledger.data.settings.mileageRates = MileageRates([.business: 0.5, .volunteer: 0.25])
         func place(_ name: String, _ address: String, _ lat: Double, _ lon: Double, _ org: String = "") -> Place {
             var p = Place(name: name, formattedAddress: address, latitude: lat, longitude: lon, radiusMeters: 200, organization: org)
             p.id = ledger.savePlace(p)

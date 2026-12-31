@@ -13,7 +13,6 @@ struct SettingsView: View {
     @State private var restoring: BackupFile?
     @State private var share: ShareFile?
     @State private var message: String?
-    @State private var rate = ""
 
     private enum Picking { case folder, restore, otherPhone }
     private var s: UserSettings { store.settings }
@@ -116,19 +115,9 @@ struct SettingsView: View {
     }
 
     private var mileage: some View {
-        group("Mileage and work", "briefcase.fill", s.useIrsRates ? "IRS rate, \(s.useMetric ? "kilometers" : "miles")" : String(format: "$%.3f per mile", s.mileageRate)) {
-            let now = Date()
-            toggle("Use the IRS rate", String(format: "Each business trip uses the IRS rate in effect that day. Now: $%.3f a mile since %@", IrsRates.businessRate(on: now),
-                                              IrsRates.effectiveFrom(now).formatted(date: .abbreviated, time: .omitted)), store.binding(\.useIrsRates))
-            if !s.useIrsRates {
-                LabeledContent("Your rate per mile") {
-                    TextField("0.67", text: $rate).keyboardType(.decimalPad).multilineTextAlignment(.trailing).textFieldStyle(.roundedBorder).frame(width: 90)
-                        .onAppear { rate = String(format: "%.3f", s.mileageRate) }
-                        .onChange(of: rate) { _, text in
-                            if let v = Double(text.replacingOccurrences(of: ",", with: ".")), v >= 0, v < 100 { store.change { $0.data.settings.mileageRate = v } }
-                        }
-                }
-            }
+        group("Mileage and work", "briefcase.fill", "\(RatesView.summary(s.mileageRates)), \(s.useMetric ? "kilometers" : "miles")") {
+            NavigationLink { RatesView() } label: { row("Your mileage rates", "dollarsign.circle") }
+            toggle("Show amounts on reports", "Uses your rates. Off shows total miles only", store.binding(\.amountsOnReports))
             toggle("Use kilometers", "Off shows miles", store.binding(\.useMetric))
             if pro.isPro {
                 toggle("Work hours count as Business", "Weekday trips your rules haven't sorted", store.binding(\.workHoursEnabled))
@@ -247,7 +236,7 @@ struct SettingsView: View {
             let file = try BackupFolder.read(url)
             if picking == .restore { restoring = file } else {
                 let period = ReportingPeriod(.year, containing: Date())
-                let csv = Csv.combined(mine: store.data.drives, theirs: file.drives, period: period, rates: store.rates)
+                let csv = Csv.combined(mine: store.data.drives, theirs: file.drives, period: period, rates: store.reportRates)
                 share = ShareFile(name: "LocalMiles-Both-phones-\(period.label).csv", bytes: Data(csv.utf8))
             }
         } catch {
@@ -264,7 +253,7 @@ struct SettingsView: View {
     private func shareMonth() {
         let from = Calendar.current.date(byAdding: .day, value: -30, to: Date())!
         let rows = store.data.drives.filter { $0.startDate >= from }.map { (drive: $0, phone: "") }
-        share = ShareFile(name: "LocalMiles-last-30-days.csv", bytes: Data(Csv.trips(rows, rates: store.rates).utf8))
+        share = ShareFile(name: "LocalMiles-last-30-days.csv", bytes: Data(Csv.trips(rows, rates: store.reportRates).utf8))
     }
 }
 
@@ -287,7 +276,7 @@ struct OdometerView: View {
                     note = ""
                 }
                 .disabled(value == nil)
-            } footer: { Text("Write one down at the start and end of each year. The IRS asks for total miles driven, not only business miles.") }
+            } footer: { Text("Write one down at the start and end of each year to see your total miles driven.") }
             if let driven = odometer.milesDriven { Section(year.label) { LabeledContent("Miles driven", value: driven.formatted(.number.precision(.fractionLength(0)))) } }
             Section("Readings") {
                 ForEach(store.data.odometer.sorted { $0.timestampMillis > $1.timestampMillis }) { r in

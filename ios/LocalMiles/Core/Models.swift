@@ -8,7 +8,7 @@ enum DriveCategory: String, Codable, CaseIterable, Identifiable {
     case unclassified = "UNCLASSIFIED"
     case personal = "PERSONAL"
     case business = "BUSINESS"
-    /// Driving while volunteering for a charitable organization (IRS charitable mileage).
+    /// Driving while volunteering for a charitable organization.
     case volunteer = "VOLUNTEER"
 
     var id: String { rawValue }
@@ -49,7 +49,7 @@ struct Drive: Codable, Equatable, Identifiable {
     var purposeNotes: String = ""
     var isManual: Bool = false
     var appliedRuleId: Int64?
-    /// Charity, troop, or client this trip was for (IRS records want the organization named).
+    /// Charity, troop, or client this trip was for.
     var organization: String = ""
 
     var startDate: Date { Date(millis: startTimeMillis) }
@@ -164,47 +164,6 @@ enum StopTimeout {
     }
 }
 
-/// IRS standard business mileage rates by effective date. Keep in step with IrsMileageRates.kt.
-enum IrsRates {
-    /// Fixed by statute (26 U.S.C. § 170(i)), so it isn't a user setting.
-    static let charitablePerMile = 0.14
-
-    /// (year, month, day the rate took effect, $ per mile)
-    private static let business: [(Int, Int, Int, Double)] = [
-        (2022, 1, 1, 0.585),
-        (2022, 7, 1, 0.625),
-        (2023, 1, 1, 0.655),
-        (2024, 1, 1, 0.67),
-        (2025, 1, 1, 0.70),
-        (2026, 1, 1, 0.725),
-        (2026, 7, 1, 0.76),
-    ]
-
-    private static func row(on date: Date, _ calendar: Calendar) -> (Int, Int, Int, Double) {
-        let c = calendar.dateComponents([.year, .month, .day], from: date)
-        let key = c.year! * 10_000 + c.month! * 100 + c.day!
-        return business.last { $0.0 * 10_000 + $0.1 * 100 + $0.2 <= key } ?? business[0]
-    }
-
-    static func businessRate(on date: Date, calendar: Calendar = .current) -> Double { row(on: date, calendar).3 }
-
-    static func effectiveFrom(_ date: Date, calendar: Calendar = .current) -> Date {
-        let r = row(on: date, calendar)
-        return calendar.date(from: DateComponents(year: r.0, month: r.1, day: r.2))!
-    }
-}
-
-/// Business $/mile for a trip starting at a given time.
-struct MileageRates {
-    let useIrs: Bool
-    let custom: Double
-    var calendar: Calendar = .current
-
-    func business(_ startTimeMillis: Int64) -> Double {
-        useIrs ? IrsRates.businessRate(on: Date(millis: startTimeMillis), calendar: calendar) : custom
-    }
-}
-
 enum PassengerChoice: String, CaseIterable, Identifiable {
     case thisRide = "Just this ride"
     case twoHours = "For 2 hours"
@@ -289,15 +248,16 @@ struct UserSettings: Codable, Equatable {
     var useMetric = false
     /// Always a value `StopTimeout` allows.
     var stopTimeoutMinutes = StopTimeout.defaultMinutes
-    var mileageRate = 0.67
+    /// Dollars a mile per category, typed in by the user. Empty until they add one.
+    var mileageRates = MileageRates()
     var workHoursEnabled = false
     var workHoursStart = ClockTime(9, 0)
     var workHoursEnd = ClockTime(17, 0)
     var trackingEnabled = true
     var themeMode = ThemeMode.system
     var accentColor = AccentChoice.orange
-    /// Use the IRS business rate in effect on each trip's date instead of `mileageRate`.
-    var useIrsRates = true
+    /// Put the rates and dollar amounts on reports; off gives total miles only.
+    var amountsOnReports = true
     /// Join a new trip onto the previous one if the stop between them was shorter than this. 0 = off.
     var joinStopsMinutes = 10
     var joinRoadTrips = true
@@ -381,19 +341,26 @@ extension OdometerReading {
 }
 
 extension UserSettings {
+    /// Written by versions with built-in rates; only read when `mileageRates` is missing.
+    private enum OldKeys: String, CodingKey { case mileageRate, useIrsRates }
+
     init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
         self.init()
         useMetric = c.value(.useMetric, useMetric)
         stopTimeoutMinutes = StopTimeout.clean(c.value(.stopTimeoutMinutes, stopTimeoutMinutes))
-        mileageRate = c.value(.mileageRate, mileageRate)
+        if c.contains(.mileageRates) {
+            mileageRates = c.value(.mileageRates, mileageRates)
+        } else if let old = try? decoder.container(keyedBy: OldKeys.self) {
+            mileageRates = .fromOlderVersion(usedBuiltInRates: old.value(.useIrsRates, true), customBusinessRate: try? old.decode(Double.self, forKey: .mileageRate))
+        }
         workHoursEnabled = c.value(.workHoursEnabled, workHoursEnabled)
         workHoursStart = c.value(.workHoursStart, workHoursStart)
         workHoursEnd = c.value(.workHoursEnd, workHoursEnd)
         trackingEnabled = c.value(.trackingEnabled, trackingEnabled)
         themeMode = c.value(.themeMode, themeMode)
         accentColor = c.value(.accentColor, accentColor)
-        useIrsRates = c.value(.useIrsRates, useIrsRates)
+        amountsOnReports = c.value(.amountsOnReports, amountsOnReports)
         joinStopsMinutes = c.value(.joinStopsMinutes, joinStopsMinutes)
         joinRoadTrips = c.value(.joinRoadTrips, joinRoadTrips)
         weeklyReminderEnabled = c.value(.weeklyReminderEnabled, weeklyReminderEnabled)
@@ -409,6 +376,8 @@ extension UserSettings {
     /// These settings with this phone's own values kept, for restoring a backup from another phone.
     func keepingPhoneOnly(from mine: UserSettings) -> UserSettings {
         var s = self
+        // Backups from before users set their own rates have none; don't wipe the ones here.
+        if s.mileageRates.isEmpty { s.mileageRates = mine.mileageRates }
         s.passenger = mine.passenger
         s.dismissedMerges = mine.dismissedMerges
         s.onboarded = mine.onboarded

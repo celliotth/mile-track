@@ -33,7 +33,7 @@ struct WelcomeView: View {
             Text("Your miles, logged for you").font(.largeTitle.bold()).foregroundStyle(Color.ink)
             row("location.fill", "Trips record themselves", "LocalMiles uses your location to notice when you start driving, measure the miles, and note where you started and stopped. This happens even when the app is closed or not in use.")
             row("lock.fill", "Your trips stay on this iPhone", "There is no account and no LocalMiles server. To show street addresses, Apple's map service looks up where trips start and end.")
-            row("dollarsign.circle.fill", "Ready for taxes", "Sort trips as Business, Personal or Volunteer and see your deduction estimate.")
+            row("doc.text.fill", "Ready for reports", "Sort trips as Business, Personal or Volunteer. Report total miles, or add your own rates to see dollar amounts.")
         }
     }
 

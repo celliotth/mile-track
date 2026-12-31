@@ -55,10 +55,12 @@ Before review, on a real iPhone (the simulator can't prove background tracking):
 
 - **Subtitle** (30 max): `Automatic mileage log`
 - **Category**: Business; second: Finance. **Age rating**: None to everything.
-- **Keywords** (100 max): `mileage,tracker,miles,drive,log,tax,deduction,business,volunteer,irs,trip,odometer,car,gig,report`
+- **Keywords** (100 max): `mileage,tracker,miles,drive,log,business,volunteer,trip,odometer,car,gig,report,expense,driving,gps`
 - **Promotional text**: `Your drives log themselves. No account, no ads, and your trips stay on your phone.`
 - **Support URL**: https://crcdigital.me/localmiles/ **Privacy**: https://crcdigital.me/localmiles/privacy/
 - **Screenshots**: 6.9" iPhone, from the iOS workflow's demo build (made-up trips only).
+- Nothing in the listing, pictures or app may mention the IRS, a tax deduction or an official rate
+  (Google rejected the Android app twice over it). Rates are only ever what the user types in.
 - **Description**:
 
 > LocalMiles notices when you drive and logs the miles for you. Sort trips as business, personal or
@@ -72,14 +74,15 @@ Before review, on a real iPhone (the simulator can't prove background tracking):
 >
 > EASY TO FIX: Join, split, edit or add trips. Delete by mistake? Undo it.
 >
-> CLEAR TOTALS: Miles by day, week, month, quarter or year, with an estimated deduction from the IRS
-> rates or your own.
+> CLEAR TOTALS: Miles by day, week, month, quarter or year, and reports with total miles only
+> or with your own rate for each category. LocalMiles doesn't set or suggest rates: check your local
+> rules and laws for the rate that applies to you.
 >
 > LOCALMILES PRO (one-time purchase, no subscription): rules that sort trips by place, work hours,
 > and full PDF and spreadsheet reports.
 >
 > LocalMiles uses location in the background to detect and measure drives. Continued use of GPS
-> running in the background can decrease battery life. Deduction amounts are estimates, not tax advice.
+> running in the background can decrease battery life. Dollar amounts are estimates that use the rates you enter.
 
 ## 7. App Privacy
 

@@ -81,9 +81,9 @@ final class PDFReport {
     private func blocks() -> [Block] {
         var out: [Block] = []
         if detail == .full {
-            out += [tiles(), space(22), sectionTitle("Miles by category"), categoryTable(),
-                    note("Deductions are estimates using the IRS standard mileage rate for business and the charitable rate for volunteer driving. Personal miles are not deductible."),
-                    space(18), sectionTitle("Trip details")]
+            out += [tiles(), space(22), sectionTitle("Miles by category"), categoryTable()]
+            if report.totalAmount != nil { out.append(note(MileageRates.reportNote)) }
+            out += [space(18), sectionTitle("Trip details")]
         } else {
             out += [note("\(report.trips.count) trips  ·  \(miles(report.totalMiles)) total", size: 11, color: ink), space(10)]
         }
@@ -143,8 +143,9 @@ final class PDFReport {
 
     private func tiles() -> Block {
         var items = [("TOTAL DISTANCE", miles(report.totalMiles)), ("TRIPS", "\(report.trips.count)")]
-        if report.includes.contains(.business) { items.append(("BUSINESS DEDUCTION", money(report.deduction(.business)))) }
-        if report.includes.contains(.volunteer) { items.append(("CHARITABLE DEDUCTION", money(report.deduction(.volunteer)))) }
+        for c in MileageRates.categories {
+            if let amount = report.amounts[c] { items.append(("\(c.label.uppercased()) AMOUNT", money(amount))) }
+        }
         let gap: CGFloat = 10
         let w = (width - gap * CGFloat(items.count - 1)) / CGFloat(items.count)
         return Block(height: 58) { [self] top in
@@ -153,18 +154,18 @@ final class PDFReport {
                 (i == 0 ? accent.mixed(with: .white, 0.9) : stripe).setFill()
                 UIBezierPath(roundedRect: CGRect(x: left, y: top, width: w, height: 58), cornerRadius: 8).fill()
                 text(item.0, left + 10, top + 18, 7, muted, bold: true, spacing: 0.5)
-                text(item.1, left + 10, top + 42, 16, i == 0 ? accent.mixed(with: .black, 0.25) : ink, bold: true)
+                text(item.1, left + 10, top + 42, items.count > 4 ? 12.5 : 16, i == 0 ? accent.mixed(with: .black, 0.25) : ink, bold: true)
             }
         }
     }
 
     private func categoryTable() -> Block {
-        let cols: [CGFloat] = [170, 60, 80, 112, 110]
+        let cols: [CGFloat] = report.showsAmounts ? [170, 60, 80, 112, 110] : [352, 80, 100]
         let ends = cols.indices.map { margin + cols[...$0].reduce(0, +) - 4 }
         let rowHeight: CGFloat = 22
         return Block(height: rowHeight * CGFloat(report.categories.count + 2) + 4) { [self] top in
             text("CATEGORY", margin + 4, top + 14, 7.5, muted, bold: true, spacing: 0.4)
-            for (i, h) in ["TRIPS", "MILES", "RATE", "DEDUCTION"].enumerated() {
+            for (i, h) in ["TRIPS", "MILES", "RATE", "AMOUNT"].prefix(cols.count - 1).enumerated() {
                 text(h, ends[i + 1], top + 14, 7.5, muted, bold: true, spacing: 0.4, alignRight: true)
             }
             var y = top + rowHeight
@@ -174,8 +175,10 @@ final class PDFReport {
                 text(c.category.label, margin + 18, y + 15, 10, ink)
                 text("\(c.trips)", ends[1], y + 15, 10, ink, alignRight: true)
                 text(miles(c.miles), ends[2], y + 15, 10, ink, alignRight: true)
-                text(c.rateLabel, ends[3], y + 15, 9, muted, alignRight: true)
-                text(c.deduction.map(money) ?? "—", ends[4], y + 15, 10, ink, alignRight: true)
+                if report.showsAmounts {
+                    text(c.rateLabel, ends[3], y + 15, 9, muted, alignRight: true)
+                    text(c.amount.map(money) ?? "—", ends[4], y + 15, 10, ink, alignRight: true)
+                }
                 y += rowHeight
                 rule(y, softLine, 0.6)
             }
@@ -183,21 +186,22 @@ final class PDFReport {
             text("Total", margin + 18, y + 15, 10, ink, bold: true)
             text("\(report.trips.count)", ends[1], y + 15, 10, ink, bold: true, alignRight: true)
             text(miles(report.totalMiles), ends[2], y + 15, 10, ink, bold: true, alignRight: true)
-            text(money(report.totalDeduction), ends[4], y + 15, 10, ink, bold: true, alignRight: true)
+            if report.showsAmounts { text(report.totalAmount.map(money) ?? "—", ends[4], y + 15, 10, ink, bold: true, alignRight: true) }
         }
     }
 
-    // Full: Date | Time | Route | Category | Miles | Deduction. Trips only: Date | Time | From | To | Category | Miles.
-    private var cols: [CGFloat] { detail == .full ? [70, 104, 200, 74, 40, 44] : [70, 104, 124, 124, 70, 40] }
+    // Full: Date | Time | Route | Category | Miles | Amount. Trips only: Date | Time | From | To | Category | Miles.
+    private var amounts: Bool { detail == .full && report.showsAmounts }
+    private var cols: [CGFloat] { amounts ? [70, 104, 196, 74, 40, 48] : detail == .full ? [70, 104, 244, 74, 40] : [70, 104, 124, 124, 70, 40] }
     private var heads: [String] {
-        detail == .full ? ["DATE", "TIME", "FROM → TO", "CATEGORY", "MILES", "DEDUCT."] : ["DATE", "TIME", "FROM", "TO", "CATEGORY", "MILES"]
+        detail == .full ? ["DATE", "TIME", "FROM → TO", "CATEGORY", "MILES"] + (amounts ? ["AMOUNT"] : []) : ["DATE", "TIME", "FROM", "TO", "CATEGORY", "MILES"]
     }
     private func left(_ i: Int) -> CGFloat { margin + cols[..<i].reduce(0, +) }
 
     private func tripHeader() -> Block {
         Block(height: 24, keepWithNext: true, kind: .tableHeader) { [self] top in
             for (i, h) in heads.enumerated() {
-                let alignRight = i >= heads.count - (detail == .full ? 2 : 1)
+                let alignRight = i >= heads.count - (amounts ? 2 : 1)
                 text(h, alignRight ? left(i) + cols[i] - 4 : left(i) + 4, top + 15, 7.5, muted, bold: true, spacing: 0.4, alignRight: alignRight)
             }
             rule(top + 23, line, 1)
@@ -235,7 +239,7 @@ final class PDFReport {
             dot(left(category) + 7, base - 3.5, 3, t.category)
             text(t.category.label, left(category) + 14, base, 9, ink)
             text(String(format: "%.1f", t.miles), left(category + 2) - 4, base, 9.5, ink, alignRight: true)
-            if detail == .full { text(t.rate == nil ? "—" : money(t.deduction), right - 4, base, 9, ink, alignRight: true) }
+            if amounts { text(t.amount.map(money) ?? "—", right - 4, base, 9, ink, alignRight: true) }
         }
     }
 
@@ -245,7 +249,7 @@ final class PDFReport {
             text("Total  ·  \(report.trips.count) trips", margin + 4, top + 18, 10, ink, bold: true)
             let total = String(format: "%.1f", report.totalMiles)
             text(total, detail == .full ? left(5) - 4 : right - 4, top + 18, 10, ink, bold: true, alignRight: true)
-            if detail == .full { text(money(report.totalDeduction), right - 4, top + 18, 9.5, ink, bold: true, alignRight: true) }
+            if amounts { text(report.totalAmount.map(money) ?? "—", right - 4, top + 18, 9.5, ink, bold: true, alignRight: true) }
         }
     }
 

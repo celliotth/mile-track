@@ -107,11 +107,58 @@ final class LedgerTests: XCTestCase {
         XCTAssertFalse(PassengerChoice.at(date(2026, 12, 3, 14), calendar: chicago).contains(.untilNoon))
     }
 
-    func testStopTimeoutAndIrsRates() {
+    func testStopTimeout() {
         XCTAssertEqual([0, 4685, .nan, 3.5, 5.4].map(StopTimeout.clean), [3, 15, 5, 3.5, 5.5])
         XCTAssertEqual([5, 5.5].map(StopTimeout.label), ["5 min", "5.5 min"])
-        XCTAssertEqual(IrsRates.businessRate(on: date(2026, 6, 30), calendar: chicago), 0.725)
-        XCTAssertEqual(IrsRates.businessRate(on: date(2026, 7, 1), calendar: chicago), 0.76)
+    }
+
+    // MARK: The user's own rates
+
+    func testRatesStartEmptyAndChangeFromADate() {
+        let zone = chicago.timeZone
+        var r = MileageRates()
+        XCTAssertTrue(r.isEmpty)
+        XCTAssertNil(r.perMile(.business, date(2026, 7, 1).millis, zone))
+        r.add(.business, 0.5)
+        r.add(.business, 0.6, from: "2026-07-01")
+        r.add(.volunteer, 0.3, from: "2026-07-01")
+        r.add(.unclassified, 0.4)
+        r.add(.personal, 0)
+        r.add(.personal, 300)
+        XCTAssertEqual(r.used, [.business, .volunteer])
+        XCTAssertEqual(r.perMile(.business, date(2026, 6, 30, 23, 59).millis, zone), 0.5)
+        XCTAssertEqual(r.perMile(.business, date(2026, 7, 1).millis, zone), 0.6)
+        XCTAssertNil(r.perMile(.volunteer, date(2026, 6, 30).millis, zone))
+        XCTAssertEqual(r.encoded, "BUSINESS=0.5;BUSINESS=0.6@2026-07-01;VOLUNTEER=0.3@2026-07-01")
+        XCTAssertEqual(MileageRates(encoded: r.encoded), r)
+        XCTAssertEqual(MileageRates(encoded: "BUSINESS=x;NOPE=1;PERSONAL=0.2@2026-02-31;=;VOLUNTEER=0.3"), MileageRates([.volunteer: 0.3]))
+        r.add(.business, 0.7, from: "2026-07-01")
+        XCTAssertEqual(r[.business].map(\.perMile), [0.5, 0.7])
+        r.remove(.business, r[.business][0])
+        r.remove(.business, r[.business][0])
+        XCTAssertEqual(r.used, [.volunteer])
+        r.add(.volunteer, 0.1)
+        XCTAssertEqual(r[.volunteer], [MileageRate(perMile: 0.1)], "a rate for all trips replaces the others")
+        XCTAssertEqual([0.5, 0.505, 1].map(MileageRates.format), ["$0.50", "$0.505", "$1.00"])
+    }
+
+    func testRatesInBackups() throws {
+        func settings(_ json: String) throws -> UserSettings { try JSONDecoder().decode(UserSettings.self, from: Data(json.utf8)) }
+        XCTAssertTrue(try settings("{}").mileageRates.isEmpty)
+        XCTAssertTrue(try settings("{\"useIrsRates\":true,\"mileageRate\":0.6}").mileageRates.isEmpty, "built-in rates don't carry over")
+        XCTAssertEqual(try settings("{\"useIrsRates\":false,\"mileageRate\":0.6}").mileageRates, MileageRates([.business: 0.6]))
+        let android = try settings("{\"mileageRates\":\"PERSONAL=0.2;BUSINESS=0.5@2026-07-01\",\"amountsOnReports\":false}")
+        XCTAssertEqual(android.mileageRates.encoded, "BUSINESS=0.5@2026-07-01;PERSONAL=0.2")
+        XCTAssertFalse(android.amountsOnReports)
+
+        let ledger = Ledger()
+        ledger.data.settings.mileageRates = MileageRates([.business: 0.5])
+        let text = String(decoding: try ledger.backup(appVersion: "1.0").encoded(), as: UTF8.self)
+        XCTAssertTrue(text.contains("\"mileageRates\":\"BUSINESS=0.5\""))
+        XCTAssertFalse(text.lowercased().contains("irs"))
+        let old = Ledger().backup(appVersion: "1.0")
+        _ = ledger.restore(old, replace: true)
+        XCTAssertEqual(ledger.data.settings.mileageRates, MileageRates([.business: 0.5]), "a backup without rates keeps the ones here")
     }
 
     // MARK: Backup
@@ -185,24 +232,27 @@ final class LedgerTests: XCTestCase {
     // MARK: Reports
 
     private let december = ReportingPeriod(.month, containing: date(2026, 12, 10), calendar: chicago)
-    private let rates = MileageRates(useIrs: false, custom: 0.70, calendar: chicago)
+    private let rates = MileageRates([.business: 0.70, .volunteer: 0.25])
 
-    private func report(_ filter: ReportFilter = ReportFilter()) -> MileageReport {
+    private func report(_ filter: ReportFilter = ReportFilter(), rates: MileageRates? = nil) -> MileageReport {
         let drives = [trip(date(2026, 12, 2, 6), 10, .volunteer, notes: "Troop meeting"), trip(date(2026, 12, 1, 8), 20, .business, org: "Acme"),
                       trip(date(2026, 12, 3, 2), 5, .personal), trip(date(2027, 1, 1), 99, .business)]
-        return MileageReport(december, drives: drives, places: [Place(name: "Home", latitude: 35, longitude: -95)], rates: rates, filter: filter, now: date(2027, 1, 1))
+        return MileageReport(december, drives: drives, places: [Place(name: "Home", latitude: 35, longitude: -95)], rates: rates ?? self.rates, filter: filter, now: date(2027, 1, 1))
     }
 
     func testReportTotalsCsvAndNames() {
         let r = report()
         XCTAssertEqual(r.totalMiles, 35, accuracy: 0.001)
-        XCTAssertEqual(r.deduction(.business), 14, accuracy: 0.001)
-        XCTAssertEqual(r.deduction(.volunteer), 1.4, accuracy: 0.001)
+        XCTAssertEqual(r.amounts[.business] ?? 0, 14, accuracy: 0.001)
+        XCTAssertEqual(r.amounts[.volunteer] ?? 0, 2.5, accuracy: 0.001)
+        XCTAssertNil(r.amounts[.personal])
+        XCTAssertEqual(r.totalAmount ?? 0, 16.5, accuracy: 0.001)
         XCTAssertEqual(r.rangeLabel, "Dec 1, 2026 – Dec 31, 2026")
         XCTAssertEqual(r.trips[0].from, "Home")
         let full = Csv.report(r, .full)
-        XCTAssertTrue(full.contains("Business,1,20.0,$0.700 / mi,14.00"))
-        XCTAssertTrue(full.contains("Volunteer,1,10.0,$0.14 / mi,1.40"))
+        XCTAssertTrue(full.contains("Business,1,20.0,$0.70 / mi,14.00"))
+        XCTAssertTrue(full.contains("Volunteer,1,10.0,$0.25 / mi,2.50"))
+        XCTAssertTrue(full.contains("Personal,1,5.0,No rate set,\n"))
         let list = Csv.report(r, .tripsOnly).split(separator: "\n")
         XCTAssertEqual(list.first, "Date,Start Time,End Time,From,To,Category,Miles")
         XCTAssertEqual(list.count, 5)
@@ -213,14 +263,42 @@ final class LedgerTests: XCTestCase {
         XCTAssertEqual(acme.filterLabel, "Business trips · acme")
     }
 
+    func testMilesOnlyReportHasNoMoney() {
+        let r = report(rates: MileageRates())
+        XCTAssertFalse(r.showsAmounts)
+        XCTAssertNil(r.totalAmount)
+        let csv = Csv.report(r, .full)
+        XCTAssertTrue(csv.contains("Category,Trips,Miles\nBusiness,1,20.0\n"))
+        XCTAssertFalse(csv.contains("$") || csv.contains("Rate") || csv.contains("Amount"))
+        let plain = Csv.trips([(trip(date(2026, 12, 1, 8), 20, .business), "")], rates: MileageRates(), calendar: chicago)
+        XCTAssertTrue(plain.contains("Business miles,20.00"))
+        XCTAssertFalse(plain.contains("amount"))
+    }
+
+    func testReportWithARateThatChanged() {
+        var changing = MileageRates()
+        changing.add(.business, 0.5, from: "2026-12-02")
+        let drives = [trip(date(2026, 12, 1, 8), 20, .business), trip(date(2026, 12, 2, 8), 10, .business)]
+        let r = MileageReport(december, drives: drives, places: [], rates: changing)
+        XCTAssertEqual(r.categories.first?.rateLabel, "Rate by date")
+        XCTAssertEqual(r.totalAmount ?? 0, 5, accuracy: 0.001)
+        XCTAssertNil(r.trips[0].amount)
+    }
+
     func testPdfHasPages() {
-        XCTAssertTrue(PDFReport(report(), .full, accent: .orange).data().starts(with: Data("%PDF".utf8)))
+        for rates in [nil, MileageRates(), MileageRates([.business: 1, .personal: 1, .volunteer: 1])] {
+            for detail in ReportDetail.allCases {
+                XCTAssertTrue(PDFReport(report(rates: rates), detail, accent: .orange).data().starts(with: Data("%PDF".utf8)))
+            }
+        }
     }
 
     func testDashboardAndPeriods() {
         let drives = [trip(date(2026, 12, 1, 8), 20, .business), trip(date(2026, 12, 1, 12), 10, .volunteer), trip(date(2026, 11, 5), 15, .business)]
         let d = Dashboard(december, drives: drives, places: [], rates: rates)
         XCTAssertEqual(d.totals.total, 30)
+        XCTAssertEqual(d.totals.amounts[.business] ?? 0, 14, accuracy: 0.001)
+        XCTAssertNil(d.totals.amounts[.personal])
         XCTAssertEqual(d.deltaPercent ?? 0, 100, accuracy: 0.001)
         XCTAssertEqual(d.bars.count, 31)
         XCTAssertEqual(d.bars[0].total, 30)
@@ -237,6 +315,7 @@ final class LedgerTests: XCTestCase {
         XCTAssertEqual(csv.components(separatedBy: "This phone").count, 2)
         XCTAssertEqual(csv.components(separatedBy: "Other phone").count, 2)
         XCTAssertTrue(csv.contains("Business miles,20.00"))
+        XCTAssertTrue(csv.contains("Business amount (@ $0.70/mi),14.00"))
     }
 
     func testOdometerYear() {
