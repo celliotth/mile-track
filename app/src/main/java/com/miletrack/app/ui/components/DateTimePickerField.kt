@@ -19,6 +19,8 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.platform.LocalContext
 import android.text.format.DateFormat
 import com.miletrack.app.domain.time.SystemTimeZone
@@ -47,20 +49,21 @@ fun DateTimePickerField(
     }
     // The text field consumes taps itself (even read-only), so a clickable on the parent never
     // fires. A transparent overlay on top of the field catches the tap instead.
-    Box(modifier = modifier.fillMaxWidth()) {
+    LabeledField(label, modifier) { Box(modifier = Modifier.fillMaxWidth()) {
         OutlinedTextField(
             value = display,
             onValueChange = {},
             readOnly = true,
-            label = { Text(label) },
+            shape = FIELD_SHAPE,
             modifier = Modifier.fillMaxWidth(),
         )
         Box(
             modifier = Modifier
                 .matchParentSize()
-                .clickable { showDatePicker = true },
+                .clickable(onClickLabel = "Change") { showDatePicker = true }
+                .semantics { contentDescription = "$label, $display" },
         )
-    }
+    } }
 
     if (showDatePicker) {
         val initialMillis = dateTime.atZone(zoneId).toInstant().toEpochMilli()

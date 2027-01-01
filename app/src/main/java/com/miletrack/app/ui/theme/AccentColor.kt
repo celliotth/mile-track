@@ -20,7 +20,7 @@ enum class AccentColor(
 ) {
     ORANGE(
         "Orange", Color(0xFFE85D04), Color(0xFFFFE3CF), Color(0xFF5A2300),
-        Color(0xFFFF7A1A), Color(0xFF2B1000), Color(0xFF4A2410), Color(0xFFFFD9BF), Color(0xFFFFB020),
+        Color(0xFFF28A45), Color(0xFF2B1000), Color(0xFF4A2410), Color(0xFFFFD9BF), Color(0xFFFFB020),
     ),
     BLUE(
         "Blue", Color(0xFF1E63D6), Color(0xFFDCE7FF), Color(0xFF0A2A66),

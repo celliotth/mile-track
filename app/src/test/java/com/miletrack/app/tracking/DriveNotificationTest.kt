@@ -22,7 +22,7 @@ class DriveNotificationTest {
     /** Android gives three buttons a third of the row each and cuts off longer names. */
     @Test
     fun buttonsAreShortEnoughForOneRow() {
-        assertEquals(listOf("Emergency", "End drive", "Passenger"), buttons(passenger = false))
-        assertEquals(listOf("Emergency", "End drive", "Driver"), buttons(passenger = true))
+        assertEquals(listOf("🆘 Emergency", "End drive", "Passenger"), buttons(passenger = false))
+        assertEquals(listOf("🆘 Emergency", "End drive", "Driver"), buttons(passenger = true))
     }
 }
