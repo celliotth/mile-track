@@ -30,6 +30,7 @@ import java.time.LocalDate
 import java.time.LocalDateTime
 import java.time.LocalTime
 import java.time.ZoneId
+import java.time.ZoneOffset
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -66,7 +67,9 @@ fun DateTimePickerField(
     } }
 
     if (showDatePicker) {
-        val initialMillis = dateTime.atZone(zoneId).toInstant().toEpochMilli()
+        // The picker counts days in UTC, whatever the phone's time zone. Reading its answer in the
+        // phone's zone would give the day before anywhere west of UTC, such as the US.
+        val initialMillis = dateTime.toLocalDate().atStartOfDay(ZoneOffset.UTC).toInstant().toEpochMilli()
         val dateState = rememberDatePickerState(initialSelectedDateMillis = initialMillis)
         DatePickerDialog(
             onDismissRequest = { showDatePicker = false },
@@ -74,7 +77,7 @@ fun DateTimePickerField(
                 TextButton(
                     onClick = {
                         val millis = dateState.selectedDateMillis ?: initialMillis
-                        pendingDate = Instant.ofEpochMilli(millis).atZone(zoneId).toLocalDate()
+                        pendingDate = Instant.ofEpochMilli(millis).atZone(ZoneOffset.UTC).toLocalDate()
                         showDatePicker = false
                         showTimePicker = true
                     },
