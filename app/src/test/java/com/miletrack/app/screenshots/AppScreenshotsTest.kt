@@ -16,6 +16,7 @@ import androidx.compose.ui.test.captureToImage
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.onAllNodesWithContentDescription
+import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
@@ -120,7 +121,7 @@ class AppScreenshotsTest {
         }
         compose.onNodeWithTag("nav_drives").performClick()
         settle()
-        compose.onNodeWithText("Rules").performClick()
+        fromTripsMenu("Rules")
         settle()
         save("rules_narrow_bigtext")
         broken += brokenWords().map { "rules: $it" }
@@ -179,7 +180,7 @@ class AppScreenshotsTest {
         val before = runBlocking { dao.getBetween(0, Long.MAX_VALUE) }.maxByOrNull { it.startTimeMillis }!!
         compose.onAllNodesWithTag("trip_card")[0].performClick()
         settle()
-        compose.onNodeWithText("Start · Home").performSemanticsAction(androidx.compose.ui.semantics.SemanticsActions.SetText) {
+        compose.onNodeWithContentDescription("From · Home").performSemanticsAction(androidx.compose.ui.semantics.SemanticsActions.SetText) {
             it(androidx.compose.ui.text.AnnotatedString("Food"))
         }
         settle()
@@ -193,7 +194,7 @@ class AppScreenshotsTest {
         compose.onNodeWithTag("miles_suggestion").assertDoesNotExist()
         compose.onNodeWithText("Recorded: 20.8").assertExists()
         save("trip_miles_used_dark")
-        compose.onNodeWithText("Save").performSemanticsAction(androidx.compose.ui.semantics.SemanticsActions.OnClick)
+        compose.onNodeWithText("Save trip").performSemanticsAction(androidx.compose.ui.semantics.SemanticsActions.OnClick)
         settle()
         val after = runBlocking { dao.getById(before.id) }!!
         check(after.edited) { "Trip should be marked edited" }
@@ -312,7 +313,7 @@ class AppScreenshotsTest {
         val dao = app.database.driveDao()
         val before = runBlocking { dao.getBetween(0, Long.MAX_VALUE) }
         val newestThree = before.sortedByDescending { it.startTimeMillis }.take(3)
-        compose.onNodeWithText("Merge").performClick()
+        fromTripsMenu("Merge trips")
         settle()
         repeat(3) { compose.onAllNodesWithTag("trip_card")[it].performClick(); settle() }
         save("drives_merge_three_dark")
@@ -377,6 +378,13 @@ class AppScreenshotsTest {
         compose.onNodeWithText("Add 1 place").performClick()
         repeat(50) { if (places().size < before.size) { settle(); Thread.sleep(50) } }
         check(places().map { it.name }.sorted() == before.map { it.name }.sorted()) { "Place not brought back" }
+    }
+
+    /** Picks an action from the three-dot menu on Trips. */
+    private fun fromTripsMenu(action: String) {
+        compose.onNodeWithContentDescription("More trip actions").performClick()
+        settle()
+        compose.onNodeWithText(action).performClick()
     }
 
     private fun waitForText(text: String) {

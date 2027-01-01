@@ -55,7 +55,9 @@ import androidx.core.content.ContextCompat
 import com.miletrack.app.data.local.PlaceEntity
 import com.miletrack.app.domain.geocode.GeocodeKind
 import com.miletrack.app.domain.geocode.GeocodeResult
+import com.miletrack.app.ui.components.FIELD_SHAPE
 import com.miletrack.app.ui.components.GeocodeSuggestionList
+import com.miletrack.app.ui.components.LabeledField
 import com.miletrack.app.domain.places.PlaceLocationSource
 import com.miletrack.app.domain.model.DriveCategory
 import com.miletrack.app.domain.places.PlaceRadiusFormatter
@@ -239,59 +241,25 @@ fun AddPlaceSheet(
                 .padding(horizontal = 20.dp, vertical = 8.dp),
         ) {
             Text(if (editingPlace != null) "Edit place" else "New place", style = MaterialTheme.typography.headlineSmall)
-            OutlinedTextField(
-                value = name,
-                onValueChange = { name = it },
-                label = { Text("Label (Home, Office, …)") },
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(top = 12.dp),
-            )
-            OutlinedTextField(
-                value = organization,
-                onValueChange = { organization = it },
-                label = { Text("Organization / client (optional)") },
-                supportingText = { Text("Trips to or from here get this automatically, e.g. Troop 123") },
-                singleLine = true,
-                modifier = Modifier.fillMaxWidth(),
-            )
-            Text("Trips here are usually", style = MaterialTheme.typography.titleSmall, modifier = Modifier.padding(top = 12.dp))
-            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                listOf(
-                    DriveCategory.UNCLASSIFIED,
-                    DriveCategory.BUSINESS,
-                    DriveCategory.PERSONAL,
-                    DriveCategory.VOLUNTEER,
-                ).forEach { choice ->
-                    FilterChip(
-                        selected = category == choice,
-                        enabled = isPro,
-                        onClick = { category = choice },
-                        label = { Text(if (choice == DriveCategory.UNCLASSIFIED) "Not set" else choice.label) },
-                    )
-                }
-            }
-            if (!isPro) {
-                com.miletrack.app.ui.settings.ProUpsellCard(
-                    "Mark a place as Business, Personal or Volunteer, and its trips come marked for you to confirm.",
-                    Modifier.padding(vertical = 8.dp),
+            LabeledField("Name", Modifier.padding(top = 16.dp)) {
+                OutlinedTextField(
+                    value = name,
+                    onValueChange = { name = it },
+                    placeholder = { Text("Home, Office, …") },
+                    singleLine = true,
+                    shape = FIELD_SHAPE,
+                    modifier = it.fillMaxWidth(),
                 )
-            } else Text(
-                "Trips that start or end here are marked for you. You still confirm each one under Review on the Trips page.",
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = Modifier.padding(bottom = 8.dp),
-            )
-            OutlinedTextField(
+            }
+            LabeledField("Address", Modifier.padding(top = 20.dp)) { OutlinedTextField(
                 value = selection.query,
                 onValueChange = { text ->
                     selection = PlaceSearchSelectionReducer.onQueryEdited(selection, text)
                     searchAttempted = false
                 },
-                label = { Text("Search an address or business") },
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(top = 8.dp),
+                placeholder = { Text("Search an address or business") },
+                shape = FIELD_SHAPE,
+                modifier = it.fillMaxWidth(),
                 singleLine = false,
                 maxLines = 3,
                 trailingIcon = {
@@ -307,21 +275,18 @@ fun AddPlaceSheet(
                         if (!selection.searchLocked) runSearch(selection.query)
                     },
                 ),
-                supportingText = {
-                    when {
-                        selection.searchLocked && selection.formattedAddress.isNotBlank() ->
-                            Text("Selected: ${selection.formattedAddress}")
-                        searching -> Text("Searching…")
-                        PlaceSearchSelectionReducer.shouldShowNoResults(
-                            selection,
-                            searchAttempted,
-                            suggestions.isEmpty(),
-                            selection.query.length,
-                        ) -> Text("No results — try a shorter place name or check network for OpenStreetMap fallback")
-                        else -> Text("Address, business, or place name")
-                    }
+                // Says something only when there is something to say; a picked address has its check mark.
+                supportingText = when {
+                    searching -> { { Text("Searching…") } }
+                    PlaceSearchSelectionReducer.shouldShowNoResults(
+                        selection,
+                        searchAttempted,
+                        suggestions.isEmpty(),
+                        selection.query.length,
+                    ) -> { { Text("Nothing found. Try a shorter name, or check your internet connection.") } }
+                    else -> null
                 },
-            )
+            ) }
 
             if (searching) {
                 CircularProgressIndicator(modifier = Modifier.padding(vertical = 8.dp))
@@ -402,12 +367,50 @@ fun AddPlaceSheet(
                 },
             )
             Text(
-                "Long-press map to move pin · circle shows arrival radius",
-                style = MaterialTheme.typography.labelSmall,
+                "Long-press the map to move the pin.",
+                style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
 
-            Text("Arrival radius", style = MaterialTheme.typography.titleSmall, modifier = Modifier.padding(top = 12.dp))
+            LabeledField("Organization or client", Modifier.padding(top = 20.dp)) {
+                OutlinedTextField(
+                    value = organization,
+                    onValueChange = { organization = it },
+                    placeholder = { Text("Optional") },
+                    supportingText = { Text("Added to every trip to or from here") },
+                    singleLine = true,
+                    shape = FIELD_SHAPE,
+                    modifier = it.fillMaxWidth(),
+                )
+            }
+            Text("Trips here are usually", style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(top = 20.dp))
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                listOf(
+                    DriveCategory.UNCLASSIFIED,
+                    DriveCategory.BUSINESS,
+                    DriveCategory.PERSONAL,
+                    DriveCategory.VOLUNTEER,
+                ).forEach { choice ->
+                    FilterChip(
+                        selected = category == choice,
+                        enabled = isPro,
+                        onClick = { category = choice },
+                        label = { Text(if (choice == DriveCategory.UNCLASSIFIED) "Not set" else choice.label) },
+                    )
+                }
+            }
+            if (!isPro) {
+                com.miletrack.app.ui.settings.ProUpsellCard(
+                    "Mark a place as Business, Personal or Volunteer, and its trips come marked for you to confirm.",
+                    Modifier.padding(vertical = 8.dp),
+                )
+            } else Text(
+                "You still confirm each trip under Review.",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.padding(bottom = 8.dp),
+            )
+            Text("How close counts as here", style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(top = 20.dp))
             FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 PlaceRadiusPreset.entries.forEach { preset ->
                     FilterChip(
@@ -439,8 +442,9 @@ fun AddPlaceSheet(
             androidx.compose.foundation.layout.Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = androidx.compose.ui.Alignment.CenterVertically,
             ) {
-                Text("Show coordinates", style = MaterialTheme.typography.bodyMedium)
+                Text("Show coordinates", style = MaterialTheme.typography.bodyLarge)
                 Switch(checked = showAdvanced, onCheckedChange = { showAdvanced = it })
             }
             if (showAdvanced && hasCommittedPoint && lat != null && lng != null) {
@@ -486,8 +490,9 @@ fun AddPlaceSheet(
                 enabled = hasCommittedPoint && name.isNotBlank(),
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(vertical = 16.dp),
-            ) { Text("Save place") }
+                    .padding(vertical = 16.dp)
+                    .height(56.dp),
+            ) { Text("Save place", style = MaterialTheme.typography.titleMedium) }
             Spacer(modifier = Modifier.height(48.dp))
         }
     }
