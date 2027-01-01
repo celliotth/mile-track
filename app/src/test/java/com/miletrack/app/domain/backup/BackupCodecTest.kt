@@ -49,7 +49,7 @@ class BackupCodecTest {
             ),
             settings = UserSettings(
                 themeMode = ThemeMode.DARK,
-                mileageRate = 0.7,
+                mileageRates = rates,
                 stopTimeoutMinutes = 3.5,
                 markEditedTrips = false,
             ),
@@ -59,7 +59,7 @@ class BackupCodecTest {
         assertEquals(backup.places, decoded.places)
         assertEquals(backup.rules, decoded.rules)
         assertEquals(backup.settings.themeMode, decoded.settings.themeMode)
-        assertEquals(backup.settings.mileageRate, decoded.settings.mileageRate, 0.001)
+        assertEquals(rates, decoded.settings.mileageRates)
         assertEquals(3.5, decoded.settings.stopTimeoutMinutes, 0.0)
         assertEquals(false, decoded.settings.markEditedTrips)
     }
@@ -84,9 +84,9 @@ class BackupCodecTest {
             exportedAtMillis = 1,
             appVersion = "test",
             drives = listOf(drive),
-            places = listOf(PlaceEntity(2, "Scout hall", "1 Main", 40.0, -75.0, 150.0, organization = "Troop 123")),
+            places = listOf(PlaceEntity(2, "Scout hall", "1 Main", 40.0, -75.0, 150.0, organization = "Troop 123", category = DriveCategory.VOLUNTEER)),
             rules = emptyList(),
-            settings = UserSettings(useIrsRates = false, joinStopsMinutes = 7, carBluetoothAddresses = setOf("AA:BB")),
+            settings = UserSettings(joinStopsMinutes = 7, carBluetoothAddresses = setOf("AA:BB")),
             routePoints = listOf(
                 com.miletrack.app.data.local.DrivePointEntity(driveId = 7, timestampMillis = 1000, latitude = 1.0, longitude = 2.0),
                 com.miletrack.app.data.local.DrivePointEntity(driveId = 7, timestampMillis = 1500, latitude = 2.0, longitude = 3.0),
@@ -97,12 +97,37 @@ class BackupCodecTest {
         )
         val decoded = BackupCodec.decode(BackupCodec.encode(backup))
         assertEquals(listOf(drive), decoded.drives)
-        assertEquals("Troop 123", decoded.places.single().organization)
+        assertEquals(backup.places, decoded.places)
         assertEquals(backup.routePoints, decoded.routePoints)
         assertEquals(backup.odometerReadings, decoded.odometerReadings)
-        assertEquals(false, decoded.settings.useIrsRates)
         assertEquals(7, decoded.settings.joinStopsMinutes)
         // Car Bluetooth pairing is per-phone and must not travel in backups.
         assertEquals(emptySet<String>(), decoded.settings.carBluetoothAddresses)
     }
+
+    /** Older backups held one custom business rate and a switch for built-in rates. */
+    @Test
+    fun olderBackupsKeepOnlyTheUsersOwnRate() {
+        fun ratesFrom(builtIn: Boolean): com.miletrack.app.domain.model.MileageRates {
+            val json = org.json.JSONObject(
+                BackupCodec.encode(
+                    MileTrackBackupFile(
+                        exportedAtMillis = 1, appVersion = "test", drives = emptyList(),
+                        places = emptyList(), rules = emptyList(), settings = UserSettings(),
+                    ),
+                ),
+            )
+            json.getJSONObject("settings").apply {
+                remove("mileageRates")
+                put("mileageRate", 0.5)
+                put("useIrsRates", builtIn)
+            }
+            return BackupCodec.decode(json.toString()).settings.mileageRates
+        }
+        assertEquals(true, ratesFrom(builtIn = true).isEmpty)
+        assertEquals(com.miletrack.app.domain.model.MileageRates.of(DriveCategory.BUSINESS to 0.5), ratesFrom(builtIn = false))
+    }
+
+    private val rates = com.miletrack.app.domain.model.MileageRates.of(DriveCategory.BUSINESS to 0.5, DriveCategory.VOLUNTEER to 0.2)
+        .with(DriveCategory.BUSINESS, 0.6, java.time.LocalDate.of(2026, 7, 1))
 }

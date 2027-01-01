@@ -14,7 +14,7 @@ import org.junit.Test
  * with satellite fixes every 5 s and combined Wi-Fi/cell fixes every 10 s, both with realistic error.
  */
 class PhoneReplayTest {
-    private enum class Wifi { NORMAL, TRAVELS_WITH_CAR, ROUGH }
+    private enum class Wifi { NORMAL, TRAVELS_WITH_CAR, ROUGH, SILENT }
 
     private class Phone(seed: Long, stopMinutes: Double = 5.0) {
         val engine = DriveDetectionEngine(stopTimeoutMillis = (stopMinutes * 60_000).toLong())
@@ -31,7 +31,7 @@ class PhoneReplayTest {
         val t get() = second * 1_000L
 
         /** Travels at [mps] with slight bends; [gps] false is a tunnel, garage or blocked phone. */
-        fun go(seconds: Int, mps: Double, gps: Boolean = true, wifi: Wifi = Wifi.NORMAL, gpsError: Double = 6.0, shaking: Boolean = false) {
+        fun go(seconds: Int, mps: Double, gps: Boolean = true, wifi: Wifi = Wifi.NORMAL, gpsError: Double = 6.0, shaking: Boolean = false, walking: Boolean = false) {
             val wifiSpot = north to east
             repeat(seconds) {
                 second++
@@ -52,9 +52,19 @@ class PhoneReplayTest {
                         // The car's own Wi-Fi: always "here", confidently.
                         Wifi.TRAVELS_WITH_CAR -> deliver(wifiSpot.first + noise(5.0), wifiSpot.second + noise(5.0), 0f, 20f, false, false)
                         Wifi.ROUGH -> deliver(north + noise(400.0), east + noise(400.0), 0f, 900f, false, false)
+                        Wifi.SILENT -> Unit
                     }
                 }
-                if (shaking && second % 5 == 0) engine.onRideShake(t)
+                if (second % 5 == 0) {
+                    engine.onMotion(
+                        when {
+                            walking -> RideShake.Motion.WALKING
+                            shaking -> RideShake.Motion.RIDING
+                            else -> RideShake.Motion.NEITHER
+                        },
+                        t,
+                    )
+                }
                 if (second % 60 == 0) engine.checkTimeout(t)?.let(drives::add)
             }
         }
@@ -201,21 +211,81 @@ class PhoneReplayTest {
         assertEquals("seed $seed", 900_000.0, phone.drives.single().endTimeMillis.toDouble(), 45_000.0)
     }
 
+    /** Chase, Dec 28 2026: keep going on the motion sensor until GPS kicks back in. */
     @Test
-    fun aPhoneInTheHandCannotHoldAParkedDriveOpenForever() = eachSeed { seed ->
+    fun anHourAndAHalfWithoutGpsIsOneDriveWithTheRightMiles() = eachSeed { seed ->
+        val phone = Phone(seed)
+        phone.go(600, 25.0)
+        phone.go(5_400, 25.0, gps = false, wifi = Wifi.TRAVELS_WITH_CAR, shaking = true)
+        phone.go(600, 25.0)
+        phone.go(400, 0.0)
+        assertEquals("seed $seed", 1, phone.drives.size)
+        val miles = phone.driven / 1609.344
+        // The gap is counted as a straight line, so bends in it are lost.
+        val got = phone.drives.single().distanceMiles
+        assertTrue("seed $seed: $got of $miles", got <= miles * 1.02 && got >= miles * 0.6)
+    }
+
+    @Test
+    fun gpsLostAtARedLightDoesNotEndTheDrive() = eachSeed { seed ->
+        val phone = Phone(seed)
+        phone.go(600, 25.0)
+        phone.go(40, 0.0)
+        phone.go(1_200, 25.0, gps = false, wifi = Wifi.TRAVELS_WITH_CAR, shaking = true)
+        phone.go(600, 25.0)
+        phone.go(400, 0.0)
+        assertEquals("seed $seed", 1, phone.drives.size)
+    }
+
+    @Test
+    fun aDriveThatEndsWithoutGpsEndsWhenTheRidingDid() = eachSeed { seed ->
+        val phone = Phone(seed)
+        phone.go(600, 25.0)
+        phone.go(1_800, 25.0, gps = false, wifi = Wifi.TRAVELS_WITH_CAR, shaking = true)
+        phone.go(700, 0.0, gps = false, wifi = Wifi.TRAVELS_WITH_CAR)
+        assertEquals("seed $seed", 1, phone.drives.size)
+        assertEquals("seed $seed", 2_400_000.0, phone.drives.single().endTimeMillis.toDouble(), 45_000.0)
+    }
+
+    /** Parked in a garage, walked in, and using the phone all evening. */
+    @Test
+    fun walkingAwayEndsTheDriveEvenIfThePhoneIsUsedAfterwards() = eachSeed { seed ->
         val phone = Phone(seed)
         phone.go(900, 13.0)
-        phone.go(2_000, 0.0, gps = false, shaking = true)
+        phone.go(60, 0.0, gps = false)
+        phone.go(60, 0.0, gps = false, walking = true)
+        phone.go(400, 0.0, gps = false, shaking = true)
         assertEquals("seed $seed", 1, phone.drives.size)
         assertEquals("seed $seed", 900_000.0, phone.drives.single().endTimeMillis.toDouble(), 45_000.0)
     }
 
     @Test
-    fun shakingDoesNotArgueWithSatelliteGps() = eachSeed { seed ->
+    fun theMotionSensorCannotHoldADriveOpenAllDay() = eachSeed { seed ->
         val phone = Phone(seed)
         phone.go(900, 13.0)
-        phone.go(60, 0.0, shaking = true)
-        phone.go(300, 0.0, gps = false, shaking = true)
+        phone.go(3 * 3_600, 0.0, gps = false, shaking = true)
+        assertEquals("seed $seed", 1, phone.drives.size)
+    }
+
+    @Test
+    fun workingGpsDecidesWhateverTheMotionSensorSays() = eachSeed { seed ->
+        val phone = Phone(seed)
+        phone.go(900, 13.0)
+        phone.go(400, 0.0, shaking = true)
+        assertEquals("seed $seed", 1, phone.drives.size)
+        assertEquals("seed $seed", 900_000.0, phone.drives.single().endTimeMillis.toDouble(), 15_000.0)
+    }
+
+    /** GPS is back, but the car happens to be waiting: that isn't the end of the trip. */
+    @Test
+    fun gpsComingBackAtARedLightDoesNotEndTheDrive() = eachSeed { seed ->
+        val phone = Phone(seed)
+        phone.go(600, 25.0)
+        phone.go(40, 0.0) // GPS and Wi-Fi both go quiet while waiting at a light
+        phone.go(1_200, 25.0, gps = false, wifi = Wifi.SILENT, shaking = true)
+        phone.go(60, 0.0)
+        phone.go(600, 25.0)
+        phone.go(400, 0.0)
         assertEquals("seed $seed", 1, phone.drives.size)
     }
 

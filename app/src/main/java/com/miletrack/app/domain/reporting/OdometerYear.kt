@@ -1,6 +1,6 @@
 package com.miletrack.app.domain.reporting
 
-/** Year-start and year-end odometer values for a tax year, from whatever readings were logged. */
+/** Year-start and year-end odometer values for a year, from whatever readings were logged. */
 data class OdometerYear(val start: Double?, val end: Double?) {
     val milesDriven: Double? get() = if (start != null && end != null && end >= start) end - start else null
 

@@ -110,6 +110,8 @@ class MainActivity : ComponentActivity() {
             val json = checkNotNull(resolver.openInputStream(uri)) { "Can't open the backup file" }.use {
                 it.readBytes().toString(Charsets.UTF_8)
             }
+            // Replace erases what is here, so keep a copy that Safety copies can bring back.
+            if (mode == RestoreMode.REPLACE) app.safetyCopies.takeNow()
             app.backupManager.restore(json, mode, onProgress)
         }
     }

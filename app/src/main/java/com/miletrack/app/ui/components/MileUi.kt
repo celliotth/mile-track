@@ -33,6 +33,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
@@ -180,12 +181,20 @@ fun GlassCard(
     } else {
         Brush.verticalGradient(listOf(Color.Transparent, Color.Transparent))
     }
+    // Two soft shadows, one tight and one wide, instead of a single heavy one.
+    val lift = if (dark) {
+        Modifier
+    } else {
+        val tint = Color(0xFF1B2A4A)
+        Modifier
+            .shadow(8.dp, shape, ambientColor = tint.copy(alpha = 0.10f), spotColor = tint.copy(alpha = 0.10f))
+            .shadow(1.dp, shape, ambientColor = tint.copy(alpha = 0.18f), spotColor = tint.copy(alpha = 0.18f))
+    }
     Surface(
-        modifier = modifier.fillMaxWidth(),
+        modifier = modifier.fillMaxWidth().then(lift),
         shape = shape,
         color = if (highlighted) scheme.primaryContainer else scheme.surface,
         border = border,
-        shadowElevation = if (dark) 0.dp else 1.dp,
     ) {
         val clickMod = if (onClick != null) Modifier.clickable(role = Role.Button, onClick = onClick) else Modifier
         Column(
@@ -211,7 +220,7 @@ fun StatusPill(text: String, color: Color, modifier: Modifier = Modifier, filled
         modifier = modifier
             .clip(RoundedCornerShape(50))
             .background(bg)
-            .padding(horizontal = 10.dp, vertical = 4.dp),
+            .padding(horizontal = 12.dp, vertical = 4.dp),
     ) {
         Text(text, color = fg, fontSize = 12.sp, fontWeight = FontWeight.SemiBold, maxLines = 1)
     }
@@ -226,13 +235,12 @@ private fun lerpToWhite(c: Color, t: Float) = Color(
 
 private fun darken(c: Color, t: Float) = Color(red = c.red * (1 - t), green = c.green * (1 - t), blue = c.blue * (1 - t), alpha = 1f)
 
-/** Small uppercase label above a group of content. */
+/** Small label above a group of content. */
 @Composable
 fun SectionLabel(text: String, modifier: Modifier = Modifier) {
     Text(
-        text.uppercase(),
+        text,
         style = MaterialTheme.typography.labelMedium,
-        letterSpacing = 1.sp,
         color = MaterialTheme.colorScheme.onSurfaceVariant,
         modifier = modifier,
     )
@@ -269,7 +277,7 @@ data class FloatingNavItem(
 fun FloatingNavBar(items: List<FloatingNavItem>, modifier: Modifier = Modifier) {
     val dark = LocalIsDarkTheme.current
     val scheme = MaterialTheme.colorScheme
-    val barColor = if (dark) Color(0xFF1C1F24) else Color.White
+    val barColor = if (dark) Color(0xFF1A1F27) else Color.White
     val idle = if (dark) Color(0xFF8B9099) else Color(0xFF9A9CA3)
     val accent = scheme.primary
     val beam = if (dark) Color(0xFFD9D9D9) else Color(0xFFFFB37A)

@@ -33,6 +33,7 @@ import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
@@ -108,6 +109,8 @@ import com.miletrack.app.ui.time.AndroidMileTrackTimeFormat
 @Composable
 fun SummaryDashboardScreen(
     onOpenUnclassifiedDrives: () -> Unit = {},
+    onAddTrip: () -> Unit = {},
+    onOpenSettings: () -> Unit = {},
 ) {
     val container = LocalAppContainer.current
     val context = LocalContext.current
@@ -124,7 +127,7 @@ fun SummaryDashboardScreen(
         PeriodRangeCalculator.period(kind, anchor, zone, locale)
     }
 
-    LaunchedEffect(period, locale) {
+    LaunchedEffect(period, locale, settings.mileageRates) {
         dashboard = container.repository.dashboardForPeriod(period, locale)
     }
 
@@ -184,7 +187,7 @@ fun SummaryDashboardScreen(
     Scaffold(
         contentWindowInsets = WindowInsets(0, 0, 0, 0),
         containerColor = MaterialTheme.colorScheme.background,
-        topBar = { MileHeader(title = "Summary", subtitle = "Your mileage at a glance") },
+        topBar = { MileHeader(title = "Summary") },
     ) { padding ->
         val data = dashboard
         LazyColumn(
@@ -215,15 +218,19 @@ fun SummaryDashboardScreen(
             } else if (data.totals.driveCount == 0) {
                 item {
                     GlassCard {
-                        Text("No drives in ${period.label}", style = MaterialTheme.typography.titleMedium)
+                        Text("No trips in ${period.label}", style = MaterialTheme.typography.titleMedium)
                         Text(
                             "Trips you take will show up here with charts and totals.",
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
+                        Button(
+                            onClick = onAddTrip,
+                            modifier = Modifier.fillMaxWidth().padding(top = 16.dp).height(56.dp),
+                        ) { Text("Add a trip", style = MaterialTheme.typography.titleMedium) }
                     }
                 }
             } else {
-                item { HeroCard(data, units) }
+                item { HeroCard(data, units, onOpenSettings) }
                 item { TrendCard(data, units, period) }
                 item { BreakdownCard(data, units) }
                 item {
@@ -246,10 +253,9 @@ fun SummaryDashboardScreen(
             if (isPro) item {
                 Button(
                     onClick = { showExport = true },
-                    modifier = Modifier.fillMaxWidth().height(52.dp),
-                    shape = RoundedCornerShape(18.dp),
+                    modifier = Modifier.fillMaxWidth().height(60.dp),
                 ) {
-                    Text("Export report")
+                    Text("Export report", style = MaterialTheme.typography.titleLarge)
                 }
             }
         }
@@ -268,6 +274,9 @@ fun SummaryDashboardScreen(
             onOrganization = { exportOrg = it },
             onFormat = { exportFormat = it },
             onDetail = { exportDetail = it },
+            amounts = settings.amountsOnReports,
+            hasRates = !settings.mileageRates.isEmpty,
+            onAmounts = { on -> scope.launch { container.settingsRepository.update { it.copy(amountsOnReports = on) } } },
             onSave = {
                 scope.launch {
                     exportBusy = true
@@ -381,7 +390,7 @@ private fun PeriodTabs(selected: SummaryPeriodKind, onSelect: (SummaryPeriodKind
 
 /** Big total with a trend pill, like a balance card. */
 @Composable
-private fun HeroCard(data: DashboardData, units: Units) {
+private fun HeroCard(data: DashboardData, units: Units, onAddRates: () -> Unit) {
     val t = data.totals
     val delta = data.comparison?.totalMilesDeltaPercent
     GlassCard {
@@ -408,24 +417,45 @@ private fun HeroCard(data: DashboardData, units: Units) {
                 )
             }
         }
+        Column(Modifier.padding(top = 12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            FigureRow("Trips", "${t.driveCount}")
+            t.amounts.forEach { (category, amount) -> FigureRow("${category.label} amount", "$%.2f".format(amount)) }
+        }
+        if (!data.hasRates) {
+            Text(
+                "Add your own mileage rates to see dollar amounts.",
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.padding(top = 12.dp),
+            )
+            OutlinedButton(onClick = onAddRates, modifier = Modifier.padding(top = 8.dp)) { Text("Add rates in Settings") }
+        }
+    }
+}
+
+/** A label with its number lined up on the right, so a column of them is easy to compare. */
+@Composable
+private fun FigureRow(label: String, value: String) {
+    Row(Modifier.fillMaxWidth()) {
         Text(
-            "${t.driveCount} trips  ·  $%.2f business deduction".format(t.deductionEstimate) +
-                if (t.volunteerDeductionEstimate > 0) "  ·  $%.2f charitable".format(t.volunteerDeductionEstimate) else "",
+            label,
             style = MaterialTheme.typography.bodyMedium,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.weight(1f).alignByBaseline(),
         )
+        Text(value, style = MaterialTheme.typography.bodyLarge, modifier = Modifier.alignByBaseline())
     }
 }
 
 /** What one bar means for each period, so the chart explains itself. */
-private fun chartWording(period: ReportingPeriod): Triple<String, String, String> {
+private fun chartWording(period: ReportingPeriod): Pair<String, String> {
     val monthName = period.anchor.month.getDisplayName(java.time.format.TextStyle.FULL, Locale.getDefault())
     return when (period.kind) {
-        SummaryPeriodKind.DAY -> Triple("Miles by hour", "Each bar is one hour of the day.", "Time of day")
-        SummaryPeriodKind.WEEK -> Triple("Miles per day", "Each bar is one day of this week.", "Day of the week")
-        SummaryPeriodKind.MONTH -> Triple("Miles per day", "Each bar is one day in $monthName.", "Day of $monthName")
-        SummaryPeriodKind.QUARTER -> Triple("Miles per month", "Each bar is one month of this quarter.", "Month")
-        SummaryPeriodKind.YEAR -> Triple("Miles per month", "Each bar is one month of ${period.anchor.year}.", "Month")
+        SummaryPeriodKind.DAY -> "Miles by hour" to "Each bar is one hour of the day."
+        SummaryPeriodKind.WEEK -> "Miles per day" to "Each bar is one day of this week."
+        SummaryPeriodKind.MONTH -> "Miles per day" to "Each bar is one day in $monthName."
+        SummaryPeriodKind.QUARTER -> "Miles per month" to "Each bar is one month of this quarter."
+        SummaryPeriodKind.YEAR -> "Miles per month" to "Each bar is one month of ${period.anchor.year}."
     }
 }
 
@@ -443,7 +473,7 @@ private fun labelIndices(kind: SummaryPeriodKind, count: Int): Set<Int> = when {
 @Composable
 private fun TrendCard(data: DashboardData, units: Units, period: ReportingPeriod) {
     val bars = data.bars
-    val (title, caption, xTitle) = chartWording(period)
+    val (title, caption) = chartWording(period)
     GlassCard {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Text(title, style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f))
@@ -457,7 +487,7 @@ private fun TrendCard(data: DashboardData, units: Units, period: ReportingPeriod
             }
         }
         Text(
-            "$caption Colors show the category.",
+            caption,
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
             modifier = Modifier.padding(top = 2.dp),
@@ -548,13 +578,6 @@ private fun TrendCard(data: DashboardData, units: Units, period: ReportingPeriod
                 }
             }
         }
-        Text(
-            xTitle,
-            style = MaterialTheme.typography.labelMedium,
-            color = labelColor,
-            textAlign = TextAlign.Center,
-            modifier = Modifier.fillMaxWidth().padding(top = 2.dp),
-        )
         val present = CategoryDisplayOrder.filter { c -> bars.any { it.milesFor(c) > 0 } }
         com.miletrack.app.ui.components.ChipRow(
             horizontalArrangement = Arrangement.spacedBy(14.dp, Alignment.CenterHorizontally),
@@ -595,7 +618,7 @@ private fun DashboardData.milesByCategory(): Map<DriveCategory, Double> = mapOf(
     DriveCategory.UNCLASSIFIED to totals.unclassifiedMiles,
 )
 
-/** One stacked bar for the split, then a colored progress bar per category. */
+/** One stacked bar for the split, then each category with its miles and share. */
 @Composable
 private fun BreakdownCard(data: DashboardData, units: Units) {
     val byCat = data.milesByCategory()
@@ -627,62 +650,27 @@ private fun BreakdownCard(data: DashboardData, units: Units) {
                 }
             }
         }
-        // A one-color bar can look broken, so say what it means.
-        Text(
-            if (used.size == 1) {
-                "All ${units.fmt(byCat[used.first()] ?: 0.0)} were ${used.first().label}"
-            } else {
-                used.joinToString("  ·  ") { c -> "${c.label} %.0f%%".format((byCat[c] ?: 0.0) / total * 100) }
-            },
-            style = MaterialTheme.typography.bodySmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-            modifier = Modifier.padding(top = 6.dp),
-        )
         Column(Modifier.padding(top = 16.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
             used.forEach { c ->
                 val miles = byCat[c] ?: 0.0
-                val share = (miles / total).toFloat()
                 val note = when (c) {
-                    DriveCategory.BUSINESS -> "$%.2f deduction".format(data.totals.deductionEstimate)
-                    DriveCategory.VOLUNTEER -> "$%.2f charitable".format(data.totals.volunteerDeductionEstimate)
-                    DriveCategory.PERSONAL -> "Not deductible"
                     DriveCategory.UNCLASSIFIED -> "Needs a category"
+                    else -> data.totals.amounts[c]?.let { "$%.2f at your rate".format(it) } ?: "No rate set"
                 }
-                Column {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        ColorDot(c.color())
-                        Spacer(Modifier.width(8.dp))
-                        Text(c.label, style = MaterialTheme.typography.titleSmall, modifier = Modifier.weight(1f))
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    ColorDot(c.color())
+                    Column(Modifier.weight(1f).padding(horizontal = 12.dp)) {
+                        Text(c.label, style = MaterialTheme.typography.bodyLarge)
+                        Text(note, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
+                    Column(horizontalAlignment = Alignment.End) {
+                        Text(units.fmt(miles), style = MaterialTheme.typography.bodyLarge)
                         Text(
-                            "%.0f%%".format(share * 100),
-                            style = MaterialTheme.typography.labelLarge,
+                            "%.0f%%".format(miles / total * 100),
+                            style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            modifier = Modifier.padding(end = 10.dp),
-                        )
-                        Text(units.fmt(miles), style = MaterialTheme.typography.titleSmall)
-                    }
-                    Box(
-                        Modifier
-                            .fillMaxWidth()
-                            .padding(top = 6.dp)
-                            .height(8.dp)
-                            .clip(RoundedCornerShape(4.dp))
-                            .background(track),
-                    ) {
-                        Box(
-                            Modifier
-                                .fillMaxWidth(share.coerceIn(0f, 1f))
-                                .fillMaxHeight()
-                                .clip(RoundedCornerShape(4.dp))
-                                .background(Brush.horizontalGradient(listOf(c.color().copy(alpha = 0.7f), c.color()))),
                         )
                     }
-                    Text(
-                        note,
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier.padding(top = 2.dp),
-                    )
                 }
             }
         }
@@ -707,27 +695,28 @@ private fun ColorDot(color: Color, size: androidx.compose.ui.unit.Dp = 10.dp) {
     )
 }
 
-/** Four small tiles: trips, average, longest, and trips waiting for a category. */
+/** A wide tile when trips wait for a category, then two small ones. */
 @Composable
 private fun StatTiles(data: DashboardData, units: Units, onUnclassified: () -> Unit) {
     val i = data.insights
     val unclassified = data.totals.unclassifiedMiles
+    val quiet = MaterialTheme.colorScheme.onSurfaceVariant
     Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        Row(horizontalArrangement = Arrangement.spacedBy(12.dp), modifier = Modifier.height(IntrinsicSize.Min)) {
-            StatTile(Icons.Default.DirectionsCar, "Trips", "${data.totals.driveCount}", i.busiestDayLabel?.let { "Busiest: $it" } ?: "this period", MaterialTheme.colorScheme.primary, Modifier.weight(1f).fillMaxHeight())
-            StatTile(Icons.Default.Route, "Average trip", i.averageDriveMiles?.let { units.fmt(it) } ?: "—", "per trip", Color(0xFF1EA7E0), Modifier.weight(1f).fillMaxHeight())
+        if (unclassified > 0) {
+            GlassCard(onClick = onUnclassified) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    IconBadge(Icons.Default.Flag, MaterialTheme.colorScheme.primary, size = 40.dp)
+                    Column(Modifier.weight(1f).padding(horizontal = 12.dp)) {
+                        Text(units.fmt(unclassified) + " to review", style = MaterialTheme.typography.titleMedium)
+                        Text("Pick a category so these miles count", style = MaterialTheme.typography.bodySmall, color = quiet)
+                    }
+                    Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, contentDescription = null, tint = quiet)
+                }
+            }
         }
         Row(horizontalArrangement = Arrangement.spacedBy(12.dp), modifier = Modifier.height(IntrinsicSize.Min)) {
-            StatTile(Icons.Default.EmojiEvents, "Longest", i.longestDriveMiles?.let { units.fmt(it) } ?: "—", "single trip", Color(0xFFFFB020), Modifier.weight(1f).fillMaxHeight())
-            StatTile(
-                Icons.Default.Flag,
-                "To review",
-                units.fmt(unclassified),
-                if (unclassified > 0) "Tap to classify" else "All caught up",
-                if (unclassified > 0) Color(0xFFE5484D) else Color(0xFF2FB36B),
-                Modifier.weight(1f).fillMaxHeight(),
-                onClick = if (unclassified > 0) onUnclassified else null,
-            )
+            StatTile(Icons.Default.Route, "Average trip", i.averageDriveMiles?.let { units.fmt(it) } ?: "—", Modifier.weight(1f).fillMaxHeight())
+            StatTile(Icons.Default.EmojiEvents, "Longest trip", i.longestDriveMiles?.let { units.fmt(it) } ?: "—", Modifier.weight(1f).fillMaxHeight())
         }
     }
 }
@@ -737,21 +726,19 @@ private fun StatTile(
     icon: androidx.compose.ui.graphics.vector.ImageVector,
     title: String,
     value: String,
-    caption: String,
-    tint: Color,
     modifier: Modifier = Modifier,
-    onClick: (() -> Unit)? = null,
 ) {
-    GlassCard(modifier = modifier, onClick = onClick, contentPadding = 14.dp) {
-        IconBadge(icon, tint, size = 34.dp)
-        Text(
-            title,
-            style = MaterialTheme.typography.labelMedium,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-            modifier = Modifier.padding(top = 10.dp),
-        )
-        Text(value, style = MaterialTheme.typography.titleLarge, maxLines = 1)
-        Text(caption, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1)
+    GlassCard(modifier = modifier) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Icon(icon, contentDescription = null, tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(16.dp))
+            Text(
+                title,
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.padding(start = 6.dp),
+            )
+        }
+        Text(value, style = MaterialTheme.typography.titleLarge, maxLines = 1, modifier = Modifier.padding(top = 6.dp))
     }
 }
 

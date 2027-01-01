@@ -1,7 +1,7 @@
 name: UI screenshots
 
 # Renders the main screens (light and dark) with sample data and attaches the PNGs to a draft
-# release named ui-screenshots-<branch>, so UI changes can be reviewed without a phone.
+# release named ui-screenshots-<branch>-<commit>, so UI changes can be reviewed without a phone.
 on:
   push:
     branches-ignore: [main]
@@ -32,10 +32,11 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           ls app/build/screenshots/*.png >/dev/null 2>&1 || exit 0
-          tag="ui-screenshots-$(echo "$GITHUB_REF_NAME" | tr '/' '-')"
+          # One draft release per commit: GitHub allows at most 1000 files in a release.
+          tag="ui-screenshots-$(echo "$GITHUB_REF_NAME" | tr '/' '-')-${GITHUB_SHA::7}"
           cd app/build/screenshots
           for f in *.png; do mv "$f" "${GITHUB_SHA::7}_$f"; done
           gh release view "$tag" >/dev/null 2>&1 || \
-            gh release create "$tag" --draft --target "$GITHUB_SHA" --title "UI screenshots ($GITHUB_REF_NAME)" \
+            gh release create "$tag" --draft --target "$GITHUB_SHA" --title "UI screenshots ($GITHUB_REF_NAME ${GITHUB_SHA::7})" \
               --notes "Rendered by the UI screenshots workflow. Not an installable build."
           gh release upload "$tag" *.png --clobber

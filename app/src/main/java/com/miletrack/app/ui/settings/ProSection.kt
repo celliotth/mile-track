@@ -19,6 +19,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
+import com.miletrack.app.BuildConfig
 import com.miletrack.app.billing.ProStatus
 import com.miletrack.app.billing.ProStore
 import com.miletrack.app.ui.LocalAppContainer
@@ -53,7 +54,7 @@ fun ProSection() {
                 style = MaterialTheme.typography.bodyMedium,
             )
             Text(
-                "Pro adds automatic sorting rules, the work-hours rule, rule suggestions and full reports.",
+                "Pro adds automatic sorting rules, places that pre-mark your trips, the work-hours rule, rule suggestions and full reports.",
                 style = MaterialTheme.typography.bodyMedium,
                 modifier = Modifier.padding(top = 6.dp),
             )
@@ -79,13 +80,7 @@ fun ProSection() {
                 }
                 status.checked -> {
                     Text(
-                        if (ProStore.webCodesEnabled) {
-                            "Google Play isn't on this phone. You can buy Pro at crcdigital.me/localmiles " +
-                                "and enter your code here."
-                        } else {
-                            "Google Play isn't on this phone. Buying Pro without Google Play is coming soon " +
-                                "at crcdigital.me/localmiles."
-                        },
+                        noStoreMessage(),
                         style = MaterialTheme.typography.bodyMedium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         modifier = Modifier.padding(top = 12.dp),
@@ -126,6 +121,19 @@ fun ProSection() {
             onSubmit = { code -> if (store.redeemAccessCode(code)) showCodeDialog = false },
         )
     }
+}
+
+/**
+ * Shown when Google Play can't sell Pro right now. The Play build never points to another way to
+ * pay: Google's Payments policy doesn't allow it.
+ */
+private fun noStoreMessage(): String = when {
+    !BuildConfig.SIDELOAD -> "Google Play purchases aren't available right now. Check your connection and that " +
+        "you're signed in to Google Play, then try again."
+    ProStore.webCodesEnabled -> "Google Play isn't on this phone. You can buy Pro at crcdigital.me/localmiles " +
+        "and enter your code in Settings under LocalMiles Pro."
+    else -> "Google Play isn't on this phone. Buying Pro without Google Play is coming soon " +
+        "at crcdigital.me/localmiles."
 }
 
 @Composable
@@ -208,7 +216,7 @@ fun ProUpsellCard(message: String, modifier: Modifier = Modifier) {
                 ) { Text(status.price?.let { "Unlock Pro · $it" } ?: "Unlock Pro") }
             } else if (status.checked) {
                 Text(
-                    "Google Play isn't on this phone. Buying Pro without Google Play is coming soon at crcdigital.me/localmiles.",
+                    noStoreMessage(),
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onPrimaryContainer,
                     modifier = Modifier.padding(top = 8.dp),

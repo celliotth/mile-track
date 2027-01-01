@@ -14,6 +14,7 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
@@ -104,8 +105,7 @@ fun RulesScreen(onBack: () -> Unit) {
         topBar = {
             com.miletrack.app.ui.components.MileHeader(
                 title = "Rules",
-                subtitle = "Classify trips automatically by place",
-                leading = { TextButton(onClick = onBack, contentPadding = androidx.compose.foundation.layout.PaddingValues(0.dp)) { Text("‹ Back") } },
+                leading = { com.miletrack.app.ui.components.BackCrumb("Trips", onBack) },
             )
         },
         floatingActionButton = {
@@ -132,27 +132,16 @@ fun RulesScreen(onBack: () -> Unit) {
             }
             item {
                 Text(
-                    "A rule sets the category of new trips that start or end at one of your saved places. " +
-                        "For example: trips that end at the office are Business.",
+                    "Rules sort new trips for you by where they start or end.",
                     style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
             }
 
             item {
-                Text("Active rules", style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(top = 12.dp))
-            }
-            if (activeRules.size > 1) {
-                item {
-                    com.miletrack.app.ui.components.ChipRow {
-                        Text("Sort:", style = MaterialTheme.typography.labelLarge, modifier = Modifier.padding(top = 14.dp))
-                        RuleSort.entries.forEach { option ->
-                            FilterChip(
-                                selected = sort == option,
-                                onClick = { sort = option },
-                                label = { Text(option.label) },
-                            )
-                        }
-                    }
+                Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth().padding(top = 16.dp)) {
+                    Text("Active rules", style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f))
+                    if (activeRules.size > 1) SortMenu(sort) { sort = it }
                 }
             }
             if (activeRules.isEmpty()) {
@@ -180,12 +169,12 @@ fun RulesScreen(onBack: () -> Unit) {
 
             if (newSuggestions.isNotEmpty() || savedSuggestions.isNotEmpty()) {
                 item {
-                    Text("Suggested rules", style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(top = 12.dp))
+                    Text("Suggested rules", style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(top = 24.dp, bottom = 4.dp))
                 }
                 items(newSuggestions, key = { "s-${it.place.id}-${it.anchor}-${it.category}" }) { s ->
                     SuggestionCard(
-                        text = ruleText(s.anchor, s.place.name) + " " +
-                            "(you did this on ${s.matchingDriveCount} trips)",
+                        text = ruleText(s.anchor, s.place.name),
+                        reason = "You did this on ${s.matchingDriveCount} trips",
                         category = s.category,
                         onAccept = { scope.launch { container.repository.acceptSuggestion(s) } },
                         onDismiss = null,
@@ -231,22 +220,37 @@ private fun RuleCard(
     onToggle: (Boolean) -> Unit,
     onDelete: () -> Unit,
 ) {
-    com.miletrack.app.ui.components.GlassCard(contentPadding = 14.dp) {
-        Column {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Column(modifier = Modifier.weight(1f)) {
-                    Text(
-                        ruleText(rule.anchor, place?.name ?: "a deleted place"),
-                        style = MaterialTheme.typography.bodyLarge,
-                    )
-                    CategoryChip(rule.category, modifier = Modifier.padding(vertical = 4.dp))
-                    place?.displayAddress()?.takeIf { it != place.name }?.let {
-                        Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    }
-                }
-                Switch(checked = rule.enabled, onCheckedChange = onToggle)
+    com.miletrack.app.ui.components.GlassCard(contentPadding = 0.dp) {
+        Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(start = 16.dp, end = 4.dp, top = 14.dp, bottom = 14.dp)) {
+            Column(modifier = Modifier.weight(1f).padding(end = 12.dp)) {
+                Text(ruleText(rule.anchor, place?.name ?: "a deleted place"), style = MaterialTheme.typography.bodyLarge)
+                CategoryChip(rule.category, modifier = Modifier.padding(top = 8.dp))
             }
-            TextButton(onClick = onDelete) { Text("Delete") }
+            Switch(checked = rule.enabled, onCheckedChange = onToggle)
+            com.miletrack.app.ui.components.OverflowMenu(
+                "Rule actions",
+                listOf(
+                    com.miletrack.app.ui.components.MenuAction(
+                        "Delete rule", androidx.compose.material.icons.Icons.Default.Delete, destructive = true, onClick = onDelete,
+                    ),
+                ),
+            )
+        }
+    }
+}
+
+@Composable
+private fun SortMenu(sort: RuleSort, onSort: (RuleSort) -> Unit) {
+    var open by remember { mutableStateOf(false) }
+    androidx.compose.foundation.layout.Box {
+        TextButton(onClick = { open = true }) { Text("Sort by ${sort.label.lowercase()} ▾") }
+        androidx.compose.material3.DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
+            RuleSort.entries.forEach { option ->
+                androidx.compose.material3.DropdownMenuItem(
+                    text = { Text(option.label) },
+                    onClick = { open = false; onSort(option) },
+                )
+            }
         }
     }
 }
@@ -254,16 +258,22 @@ private fun RuleCard(
 @Composable
 private fun SuggestionCard(
     text: String,
+    reason: String? = null,
     category: DriveCategory,
     onAccept: () -> Unit,
     onDismiss: (() -> Unit)?,
 ) {
     com.miletrack.app.ui.components.GlassCard(contentPadding = 14.dp) {
         Column {
-            Text(text, style = MaterialTheme.typography.bodyLarge)
-            CategoryChip(category, modifier = Modifier.padding(vertical = 4.dp))
-            Row {
-                Button(onClick = onAccept) { Text("Turn on") }
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(text, style = MaterialTheme.typography.bodyLarge, modifier = Modifier.weight(1f).padding(end = 12.dp))
+                CategoryChip(category)
+            }
+            if (reason != null) {
+                Text(reason, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(top = 2.dp))
+            }
+            Row(Modifier.padding(top = 10.dp)) {
+                Button(onClick = onAccept) { Text("Turn on rule") }
                 if (onDismiss != null) {
                     androidx.compose.foundation.layout.Spacer(Modifier.width(8.dp))
                     TextButton(onClick = onDismiss) { Text("Dismiss") }

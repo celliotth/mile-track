@@ -19,6 +19,11 @@ import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.Delete
+import androidx.compose.material.icons.filled.Directions
+import androidx.compose.material.icons.filled.Edit
+import androidx.compose.foundation.layout.height
+import com.miletrack.app.ui.components.MenuAction
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.MyLocation
 import androidx.compose.material.icons.filled.MoreVert
@@ -232,15 +237,19 @@ fun PlacesScreen() {
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(horizontal = 16.dp, vertical = 12.dp),
+                    .padding(start = 16.dp, end = 16.dp, bottom = 12.dp),
             ) {
                 com.miletrack.app.ui.places.PlacesListHeader(places)
                 if (places.isEmpty()) {
                     Text(
-                        "No saved places yet. Search, long-press the map, or tap + to add Home, Office, or client sites. Got a places file from a coworker? Tap Import.",
+                        "Save the places you drive to most, like home or a client, and trips show their names. You can also search above or long-press the map.",
                         style = MaterialTheme.typography.bodyMedium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
+                    androidx.compose.material3.Button(
+                        onClick = { clearSaveCandidate(); showAdd = true },
+                        modifier = Modifier.fillMaxWidth().padding(top = 16.dp).height(56.dp),
+                    ) { Text("Add a place", style = MaterialTheme.typography.titleMedium) }
                 } else {
                     LazyColumn(
                         contentPadding = PaddingValues(bottom = 24.dp),
@@ -249,7 +258,6 @@ fun PlacesScreen() {
                         items(places, key = { it.id }) { place ->
                             PlaceRow(
                                 place = place,
-                                useMetric = settings.useMetric,
                                 onTap = {
                                     clearSaveCandidate()
                                     jumpTo(place.latitude, place.longitude, 16.0)
@@ -479,7 +487,7 @@ fun PlacesScreen() {
                         deletingPlace = null
                         scope.launch { container.repository.deletePlace(place) }
                     },
-                ) { Text("Delete") }
+                ) { Text("Delete place", color = MaterialTheme.colorScheme.error) }
             },
             dismissButton = {
                 androidx.compose.material3.TextButton(onClick = { deletingPlace = null }) { Text("Cancel") }
@@ -491,13 +499,11 @@ fun PlacesScreen() {
 @Composable
 private fun PlaceRow(
     place: PlaceEntity,
-    useMetric: Boolean,
     onTap: () -> Unit,
     onDirections: () -> Unit,
     onEdit: () -> Unit,
     onDelete: () -> Unit,
 ) {
-    var menuOpen by remember { mutableStateOf(false) }
     com.miletrack.app.ui.components.GlassCard(contentPadding = 0.dp) {
         Row(
             modifier = Modifier
@@ -508,45 +514,36 @@ private fun PlaceRow(
         ) {
             com.miletrack.app.ui.components.IconBadge(Icons.Default.Place, MaterialTheme.colorScheme.primary, size = 40.dp)
             Column(modifier = Modifier.weight(1f).padding(start = 12.dp)) {
-                Text(place.name, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
-                Text(place.displayAddress(), style = MaterialTheme.typography.bodyMedium)
-                if (place.organization.isNotBlank()) {
-                    Text(place.organization, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text(
+                        place.name,
+                        style = MaterialTheme.typography.titleMedium,
+                        maxLines = 1,
+                        overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f, fill = false),
+                    )
+                    if (place.category != com.miletrack.app.domain.model.DriveCategory.UNCLASSIFIED) {
+                        com.miletrack.app.ui.components.CategoryChip(place.category, Modifier.padding(start = 8.dp))
+                    }
                 }
+                // The size of the area is on the edit page; the list keeps to what tells places apart.
                 Text(
-                    "Radius: ${PlaceRadiusFormatter.sliderLabel(place.radiusMeters, useMetric)}",
-                    style = MaterialTheme.typography.bodySmall,
+                    listOfNotNull(place.organization.takeIf { it.isNotBlank() && it != place.name }, place.displayAddress()).joinToString(" · "),
+                    style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 2,
+                    overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
+                    modifier = Modifier.padding(top = 2.dp),
                 )
             }
-            Box {
-                IconButton(onClick = { menuOpen = true }) {
-                    Icon(Icons.Default.MoreVert, contentDescription = "Place actions")
-                }
-                DropdownMenu(expanded = menuOpen, onDismissRequest = { menuOpen = false }) {
-                    DropdownMenuItem(
-                        text = { Text("Edit") },
-                        onClick = {
-                            menuOpen = false
-                            onEdit()
-                        },
-                    )
-                    DropdownMenuItem(
-                        text = { Text("Delete") },
-                        onClick = {
-                            menuOpen = false
-                            onDelete()
-                        },
-                    )
-                    DropdownMenuItem(
-                        text = { Text("Directions") },
-                        onClick = {
-                            menuOpen = false
-                            onDirections()
-                        },
-                    )
-                }
-            }
+            com.miletrack.app.ui.components.OverflowMenu(
+                "Place actions",
+                listOf(
+                    MenuAction("Directions", Icons.Default.Directions, onClick = onDirections),
+                    MenuAction("Edit", Icons.Default.Edit, onClick = onEdit),
+                    MenuAction("Delete", Icons.Default.Delete, destructive = true, onClick = onDelete),
+                ),
+            )
         }
     }
 }

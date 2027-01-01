@@ -19,7 +19,6 @@ import androidx.compose.material3.Surface
 import androidx.compose.runtime.saveable.rememberSaveable
 import com.miletrack.app.ui.components.ExpandingSettingRow
 import com.miletrack.app.ui.components.MinutesRow
-import com.miletrack.app.ui.components.RateField
 import com.miletrack.app.ui.components.SettingInfoRow
 import com.miletrack.app.ui.components.SettingsGroup
 import androidx.compose.foundation.layout.Column
@@ -205,24 +204,11 @@ fun SettingsScreen() {
                         key = "mileage",
                         icon = Icons.Default.Paid,
                         title = "Mileage and work",
-                        summary = (if (settings.useIrsRates) "IRS rate" else "Custom rate") + if (settings.useMetric) ", kilometers" else ", miles",
+                        summary = com.miletrack.app.ui.settings.ratesSummary(settings.mileageRates) + if (settings.useMetric) ", kilometers" else ", miles",
                         openKey = openGroup,
                         onOpenChange = { openGroup = it },
                     ) {
-                        com.miletrack.app.ui.settings.IrsRateRow(settings) { transform -> persist(transform) }
-                        ExpandingSettingRow(
-                            "Custom rate",
-                            summary = if (settings.useIrsRates) "Used when the IRS rate is off" else "$%.3f a mile".format(settings.mileageRate),
-                            subtitle = "For the business deduction estimate",
-                        ) {
-                            RateField(
-                                label = "Custom business rate ($/mi)",
-                                rate = settings.mileageRate,
-                                onPicked = { picked -> persist { s -> s.copy(mileageRate = picked) } },
-                                enabled = !settings.useIrsRates,
-                                modifier = Modifier.fillMaxWidth(),
-                            )
-                        }
+                        com.miletrack.app.ui.settings.MileageRatesSection(settings) { transform -> persist(transform) }
                         SettingSwitchRow(
                             title = "Use kilometers",
                             subtitle = "Off shows miles",
@@ -406,6 +392,12 @@ fun SettingsScreen() {
                             checked = settings.markEditedTrips,
                             onCheckedChange = { on -> persist { s -> s.copy(markEditedTrips = on) } },
                         )
+                        SettingSwitchRow(
+                            title = "Show amounts on reports",
+                            subtitle = "Uses your rates. Off shows total miles only",
+                            checked = settings.amountsOnReports,
+                            onCheckedChange = { on -> persist { s -> s.copy(amountsOnReports = on) } },
+                        )
                         ExpandingSettingRow("Save or share a report", summary = "Last 30 days, last month or last year") {
                             Button(
                                 onClick = {
@@ -492,6 +484,7 @@ fun SettingsScreen() {
                     ) {
                         com.miletrack.app.ui.settings.ProSection()
                         com.miletrack.app.ui.settings.SupportSection()
+                        com.miletrack.app.ui.settings.PrivacyPolicyRow()
                         ExpandingSettingRow("Trip detection log", summary = "For when a drive isn't recorded") {
                             Text(
                                 "Time zone: $timeZoneLabel",
@@ -534,7 +527,7 @@ fun SettingsScreen() {
                 AlertDialog(
                     onDismissRequest = { showRestoreDialog = false },
                     title = { Text("Restore backup") },
-                    text = { Text("Replace erases local data before import. Merge keeps existing rows and adds backup content.") },
+                    text = { Text("Both bring back trips, saved places and rules. Merge adds what is missing and keeps what is on this phone. Replace erases what is on this phone first.") },
                     confirmButton = {
                         TextButton(onClick = {
                             showRestoreDialog = false

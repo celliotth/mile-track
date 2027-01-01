@@ -6,6 +6,12 @@ enum class DriveCategory(val label: String) {
     PERSONAL("Personal"),
     BUSINESS("Business"),
 
-    /** Driving while volunteering for a charitable organization (IRS charitable mileage). */
+    /** Driving while volunteering for a charitable organization. */
     VOLUNTEER("Volunteer"),
+    ;
+
+    companion object {
+        /** Reads a saved name; one that is missing or from a newer version counts as not set. */
+        fun parse(name: String?): DriveCategory = entries.firstOrNull { it.name == name } ?: UNCLASSIFIED
+    }
 }

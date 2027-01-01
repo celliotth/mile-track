@@ -13,6 +13,9 @@ import androidx.datastore.preferences.preferencesDataStore
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
+import com.miletrack.app.domain.model.DriveCategory
+import com.miletrack.app.domain.model.LiveCategory
+import com.miletrack.app.domain.model.MileageRates
 import com.miletrack.app.domain.model.StopTimeout
 import com.miletrack.app.ui.theme.ThemeMode
 import java.time.LocalTime
@@ -24,7 +27,8 @@ data class UserSettings(
     val useMetric: Boolean = false,
     /** Always a value [com.miletrack.app.domain.model.StopTimeout] allows. */
     val stopTimeoutMinutes: Double = StopTimeout.DEFAULT_MINUTES,
-    val mileageRate: Double = 0.67,
+    /** Dollars a mile per category, typed in by the user. Empty until they add one. */
+    val mileageRates: MileageRates = MileageRates(),
     val workHoursEnabled: Boolean = false,
     val workHoursStart: LocalTime = LocalTime.of(9, 0),
     val workHoursEnd: LocalTime = LocalTime.of(17, 0),
@@ -36,8 +40,6 @@ data class UserSettings(
     val passenger: com.miletrack.app.domain.passenger.PassengerState = com.miletrack.app.domain.passenger.PassengerState.OFF,
     /** The app's main color, picked in Settings › Appearance. */
     val accentColor: com.miletrack.app.ui.theme.AccentColor = com.miletrack.app.ui.theme.AccentColor.ORANGE,
-    /** Use the IRS business rate in effect on each trip's date instead of [mileageRate]. */
-    val useIrsRates: Boolean = true,
     /** Bluetooth MAC addresses of the user's car(s); connecting starts a trip, disconnecting ends it. */
     val carBluetoothAddresses: Set<String> = emptySet(),
     /** Join a new trip onto the previous one if the stop between them was shorter than this. 0 = off. */
@@ -49,6 +51,8 @@ data class UserSettings(
     val weeklyReminderEnabled: Boolean = true,
     /** Put a * on reports next to trips whose address, times or miles were changed by hand. */
     val markEditedTrips: Boolean = true,
+    /** Put the rates and dollar amounts on reports; off gives total miles only. */
+    val amountsOnReports: Boolean = true,
     /** Colors the user picked per category (ARGB). Missing categories use the default color. */
     val categoryColors: Map<com.miletrack.app.domain.model.DriveCategory, Long> = emptyMap(),
 )
@@ -62,7 +66,8 @@ class UserSettingsRepository(private val context: Context) {
             stopTimeoutMinutes = StopTimeout.clean(
                 prefs[Keys.STOP_TIMEOUT] ?: prefs[Keys.OLD_STOP_TIMEOUT_MIN]?.toDouble() ?: StopTimeout.DEFAULT_MINUTES,
             ),
-            mileageRate = prefs[Keys.MILEAGE_RATE] ?: 0.67,
+            mileageRates = prefs[Keys.MILEAGE_RATES]?.let(MileageRates::parse)
+                ?: MileageRates.fromOlderVersion(prefs[Keys.OLD_BUILT_IN_RATES] ?: true, prefs[Keys.OLD_MILEAGE_RATE]),
             workHoursEnabled = prefs[Keys.WORK_HOURS_ENABLED] ?: false,
             workHoursStart = parseTime(prefs[Keys.WORK_HOURS_START], LocalTime.of(9, 0)),
             workHoursEnd = parseTime(prefs[Keys.WORK_HOURS_END], LocalTime.of(17, 0)),
@@ -76,15 +81,34 @@ class UserSettingsRepository(private val context: Context) {
                 oneRide = prefs[Keys.PASSENGER_ONE_RIDE] ?: false,
             ),
             accentColor = com.miletrack.app.ui.theme.AccentColor.parse(prefs[Keys.ACCENT_COLOR]),
-            useIrsRates = prefs[Keys.USE_IRS_RATES] ?: true,
             carBluetoothAddresses = prefs[Keys.CAR_BT_ADDRESSES] ?: emptySet(),
             joinStopsMinutes = prefs[Keys.JOIN_STOPS_MIN] ?: 10,
             joinRoadTrips = prefs[Keys.JOIN_ROAD_TRIPS] ?: true,
             dismissedMergeSuggestions = prefs[Keys.DISMISSED_MERGES] ?: emptySet(),
             weeklyReminderEnabled = prefs[Keys.WEEKLY_REMINDER] ?: true,
             markEditedTrips = prefs[Keys.MARK_EDITED_TRIPS] ?: true,
+            amountsOnReports = prefs[Keys.AMOUNTS_ON_REPORTS] ?: true,
             categoryColors = parseColors(prefs[Keys.CATEGORY_COLORS]),
         )
+    }
+
+    /** Category picked for the drive in progress; null when none. Not a setting, so not in [UserSettings] or backups. */
+    val liveCategory: Flow<LiveCategory?> = context.dataStore.data.map { prefs ->
+        val start = prefs[Keys.LIVE_CATEGORY_START] ?: return@map null
+        LiveCategory(start, DriveCategory.parse(prefs[Keys.LIVE_CATEGORY]))
+    }
+
+    /** Remembers [category] for the drive that began at [driveStartMillis]; null forgets it. */
+    suspend fun setLiveCategory(driveStartMillis: Long, category: DriveCategory?) {
+        context.dataStore.edit { prefs ->
+            if (category == null) {
+                prefs.remove(Keys.LIVE_CATEGORY_START)
+                prefs.remove(Keys.LIVE_CATEGORY)
+            } else {
+                prefs[Keys.LIVE_CATEGORY_START] = driveStartMillis
+                prefs[Keys.LIVE_CATEGORY] = category.name
+            }
+        }
     }
 
     suspend fun update(block: (UserSettings) -> UserSettings) {
@@ -93,7 +117,9 @@ class UserSettingsRepository(private val context: Context) {
         context.dataStore.edit { prefs ->
             prefs[Keys.USE_METRIC] = next.useMetric
             prefs[Keys.STOP_TIMEOUT] = StopTimeout.clean(next.stopTimeoutMinutes)
-            prefs[Keys.MILEAGE_RATE] = next.mileageRate
+            prefs[Keys.MILEAGE_RATES] = next.mileageRates.encode()
+            prefs.remove(Keys.OLD_MILEAGE_RATE)
+            prefs.remove(Keys.OLD_BUILT_IN_RATES)
             prefs[Keys.WORK_HOURS_ENABLED] = next.workHoursEnabled
             prefs[Keys.WORK_HOURS_START] = next.workHoursStart.format(timeFmt)
             prefs[Keys.WORK_HOURS_END] = next.workHoursEnd.format(timeFmt)
@@ -104,13 +130,13 @@ class UserSettingsRepository(private val context: Context) {
             prefs[Keys.PASSENGER_UNTIL] = next.passenger.untilMillis
             prefs[Keys.PASSENGER_ONE_RIDE] = next.passenger.oneRide
             prefs[Keys.ACCENT_COLOR] = next.accentColor.name
-            prefs[Keys.USE_IRS_RATES] = next.useIrsRates
             prefs[Keys.CAR_BT_ADDRESSES] = next.carBluetoothAddresses
             prefs[Keys.JOIN_STOPS_MIN] = next.joinStopsMinutes
             prefs[Keys.JOIN_ROAD_TRIPS] = next.joinRoadTrips
             prefs[Keys.DISMISSED_MERGES] = next.dismissedMergeSuggestions
             prefs[Keys.WEEKLY_REMINDER] = next.weeklyReminderEnabled
             prefs[Keys.MARK_EDITED_TRIPS] = next.markEditedTrips
+            prefs[Keys.AMOUNTS_ON_REPORTS] = next.amountsOnReports
             prefs[Keys.CATEGORY_COLORS] = next.categoryColors.entries
                 .joinToString(";") { (c, argb) -> "${c.name}=${java.lang.Long.toHexString(argb)}" }
         }
@@ -137,7 +163,10 @@ class UserSettingsRepository(private val context: Context) {
         val STOP_TIMEOUT = doublePreferencesKey("stop_timeout_minutes")
         /** Whole minutes, written by versions before the slider; only read when the new one is missing. */
         val OLD_STOP_TIMEOUT_MIN = intPreferencesKey("stop_timeout_min")
-        val MILEAGE_RATE = doublePreferencesKey("mileage_rate")
+        val MILEAGE_RATES = stringPreferencesKey("mileage_rates")
+        /** Written by versions with built-in rates; only read when [MILEAGE_RATES] is missing. */
+        val OLD_MILEAGE_RATE = doublePreferencesKey("mileage_rate")
+        val OLD_BUILT_IN_RATES = booleanPreferencesKey("use_irs_rates")
         val WORK_HOURS_ENABLED = booleanPreferencesKey("work_hours_enabled")
         val WORK_HOURS_START = stringPreferencesKey("work_hours_start")
         val WORK_HOURS_END = stringPreferencesKey("work_hours_end")
@@ -147,14 +176,16 @@ class UserSettingsRepository(private val context: Context) {
         val PASSENGER_FROM = androidx.datastore.preferences.core.longPreferencesKey("passenger_from")
         val PASSENGER_UNTIL = androidx.datastore.preferences.core.longPreferencesKey("passenger_until")
         val PASSENGER_ONE_RIDE = androidx.datastore.preferences.core.booleanPreferencesKey("passenger_one_ride")
+        val LIVE_CATEGORY_START = androidx.datastore.preferences.core.longPreferencesKey("live_category_start")
+        val LIVE_CATEGORY = stringPreferencesKey("live_category")
         val ACCENT_COLOR = stringPreferencesKey("accent_color")
-        val USE_IRS_RATES = booleanPreferencesKey("use_irs_rates")
         val CAR_BT_ADDRESSES = stringSetPreferencesKey("car_bt_addresses")
         val JOIN_STOPS_MIN = intPreferencesKey("join_stops_min")
         val JOIN_ROAD_TRIPS = booleanPreferencesKey("join_road_trips")
         val DISMISSED_MERGES = stringSetPreferencesKey("dismissed_merge_suggestions")
         val WEEKLY_REMINDER = booleanPreferencesKey("weekly_reminder")
         val MARK_EDITED_TRIPS = booleanPreferencesKey("mark_edited_trips")
+        val AMOUNTS_ON_REPORTS = booleanPreferencesKey("amounts_on_reports")
         val CATEGORY_COLORS = stringPreferencesKey("category_colors")
     }
 }

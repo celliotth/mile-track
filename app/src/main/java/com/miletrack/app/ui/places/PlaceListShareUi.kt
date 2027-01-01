@@ -27,6 +27,7 @@ import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -38,18 +39,21 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.core.content.FileProvider
+import com.miletrack.app.data.backup.BackupPlaces
+import com.miletrack.app.data.backup.BackupPlacesFinder
 import com.miletrack.app.data.local.PlaceEntity
-import com.miletrack.app.domain.places.PlaceImportMerger
 import com.miletrack.app.domain.places.PlaceListShare
 import com.miletrack.app.ui.LocalAppContainer
+import com.miletrack.app.ui.components.countOf
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.io.File
 
 /**
  * "N saved places" heading with Share list and Import list, so one person can set up a
- * company's locations and everyone else loads the same file.
+ * company's locations and everyone else loads the same file. Import also takes places from backups.
  */
 @Composable
 fun PlacesListHeader(places: List<PlaceEntity>) {
@@ -78,22 +82,19 @@ fun PlacesListHeader(places: List<PlaceEntity>) {
         }
     }
 
+    var choosing by remember { mutableStateOf(false) }
+    var offered by remember { mutableStateOf<List<PlaceEntity>?>(null) }
+
     val importLauncher = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         if (uri == null) return@rememberLauncherForActivityResult
         scope.launch {
-            val message = runCatching {
-                val json = withContext(Dispatchers.IO) {
-                    context.contentResolver.openInputStream(uri)?.use { it.readBytes().decodeToString() }
-                } ?: error("Couldn't read that file.")
-                val incoming = PlaceListShare.decode(json)
-                val result = PlaceImportMerger.merge(places, incoming)
-                result.toAdd.forEach { container.repository.savePlace(it) }
-                buildString {
-                    append("Added ${result.toAdd.size} place${if (result.toAdd.size == 1) "" else "s"}")
-                    if (result.skipped > 0) append(", skipped ${result.skipped} you already have")
-                }
-            }.getOrElse { it.message ?: "Couldn't import that file." }
-            Toast.makeText(context, message, Toast.LENGTH_LONG).show()
+            runCatching {
+                withContext(Dispatchers.IO) {
+                    val json = context.contentResolver.openInputStream(uri)?.use { it.readBytes().decodeToString() }
+                    PlaceListShare.decode(json ?: error("Couldn't read that file."))
+                }.ifEmpty { error("That file has no saved places in it.") }
+            }.onSuccess { offered = it }
+                .onFailure { Toast.makeText(context, it.message ?: "Couldn't import that file.", Toast.LENGTH_LONG).show() }
         }
     }
 
@@ -105,9 +106,42 @@ fun PlacesListHeader(places: List<PlaceEntity>) {
             modifier = Modifier.weight(1f),
         )
         if (places.isNotEmpty()) TextButton(onClick = { org = null; showShare = true }) { Text("Share") }
-        TextButton(onClick = { importLauncher.launch(arrayOf("application/json", "application/octet-stream", "text/plain", "*/*")) }) {
-            Text("Import")
+        TextButton(onClick = { choosing = true }) { Text("Import") }
+    }
+
+    if (choosing) {
+        var backups by remember { mutableStateOf(emptyList<BackupPlaces>()) }
+        var searching by remember { mutableStateOf(true) }
+        var folderUnreadable by remember { mutableStateOf(false) }
+        LaunchedEffect(Unit) {
+            val folder = container.backupSettingsRepository.settings.first().backupFolderUri
+            folderUnreadable = !BackupPlacesFinder(container.safetyCopies, container.safTreeStorage).find(folder) { backups = it }
+            searching = false
         }
+        ChooseBackupDialog(
+            backups, searching, folderUnreadable,
+            onPick = { choosing = false; offered = it.places },
+            onChooseFile = {
+                choosing = false
+                importLauncher.launch(arrayOf("application/json", "application/octet-stream", "text/plain", "*/*"))
+            },
+            onDismiss = { choosing = false },
+        )
+    }
+
+    offered?.let { found ->
+        PickPlacesDialog(
+            found, places,
+            onAdd = { chosen ->
+                offered = null
+                scope.launch(Dispatchers.Main) {
+                    val message = runCatching { chosen.forEach { container.repository.savePlace(it) } }
+                        .fold({ "Added ${countOf(chosen.size, "place")}" }, { "Couldn't add those places." })
+                    Toast.makeText(context, message, Toast.LENGTH_LONG).show()
+                }
+            },
+            onDismiss = { offered = null },
+        )
     }
 
     if (showShare) {

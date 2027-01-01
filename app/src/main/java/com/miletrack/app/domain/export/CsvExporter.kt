@@ -2,7 +2,7 @@ package com.miletrack.app.domain.export
 
 import com.miletrack.app.domain.miles.TripEdits
 import com.miletrack.app.domain.model.DriveCategory
-import com.miletrack.app.domain.model.MileageRateResolver
+import com.miletrack.app.domain.model.AmountTally
 import com.miletrack.app.domain.model.MileageRates
 import java.time.Instant
 import java.time.ZoneId
@@ -27,22 +27,16 @@ data class CsvExportResult(
     val csv: String,
     val totalPersonalMiles: Double,
     val totalBusinessMiles: Double,
-    val businessDeductionEstimate: Double,
     val totalVolunteerMiles: Double = 0.0,
-    val volunteerDeductionEstimate: Double = 0.0,
+    /** Dollars per category, only for categories with a rate. */
+    val amounts: Map<DriveCategory, Double> = emptyMap(),
 )
 
 class CsvExporter(
     private val zoneId: ZoneId = ZoneId.systemDefault(),
-    private val rates: MileageRateResolver = MileageRateResolver.fixed(0.67),
+    private val rates: MileageRates = MileageRates(),
     private val use24HourTime: Boolean = true,
 ) {
-    constructor(
-        zoneId: ZoneId = ZoneId.systemDefault(),
-        mileageRatePerMile: Double,
-        use24HourTime: Boolean = true,
-    ) : this(zoneId, MileageRateResolver.fixed(mileageRatePerMile), use24HourTime)
-
     private val dateFmt = DateTimeFormatter.ofPattern("yyyy-MM-dd")
     private val timeFmt = DateTimeFormatter.ofPattern(
         if (use24HourTime) "HH:mm" else "h:mm a",
@@ -52,8 +46,8 @@ class CsvExporter(
         var personal = 0.0
         var business = 0.0
         var volunteer = 0.0
-        var businessDeduction = 0.0
-        val businessRatesUsed = sortedSetOf<Double>()
+        val amounts = AmountTally()
+        val ratesUsed = mutableMapOf<DriveCategory, MutableSet<Double>>()
         val includePhone = rows.any { it.source.isNotBlank() }
         // A column of its own, so the miles stay plain numbers a spreadsheet can add up.
         val includeEdited = rows.any { it.edited }
@@ -66,14 +60,12 @@ class CsvExporter(
             val start = Instant.ofEpochMilli(row.startTimeMillis).atZone(zoneId)
             val end = Instant.ofEpochMilli(row.endTimeMillis).atZone(zoneId)
             val catLabel = row.category.label
+            val rate = rates.perMile(row.category, row.startTimeMillis, zoneId)
+            amounts.add(row.category, row.distanceMiles, rate)
+            if (rate != null) ratesUsed.getOrPut(row.category) { mutableSetOf() } += rate
             when (row.category) {
                 DriveCategory.PERSONAL -> personal += row.distanceMiles
-                DriveCategory.BUSINESS -> {
-                    business += row.distanceMiles
-                    val rate = rates.businessRate(row.startTimeMillis)
-                    businessRatesUsed += rate
-                    businessDeduction += row.distanceMiles * rate
-                }
+                DriveCategory.BUSINESS -> business += row.distanceMiles
                 DriveCategory.VOLUNTEER -> volunteer += row.distanceMiles
                 DriveCategory.UNCLASSIFIED -> {}
             }
@@ -98,25 +90,14 @@ class CsvExporter(
         sb.appendLine("Personal miles,${"%.2f".format(personal)}")
         sb.appendLine("Business miles,${"%.2f".format(business)}")
         sb.appendLine("Volunteer miles,${"%.2f".format(volunteer)}")
-        val rateLabel = when (businessRatesUsed.size) {
-            0 -> "@ $${"%.3f".format(rates.businessRate(System.currentTimeMillis()))}/mi"
-            1 -> "@ $${"%.3f".format(businessRatesUsed.first())}/mi"
-            else -> "IRS rate on each trip's date"
+        val dollars = amounts.toMap()
+        dollars.forEach { (category, amount) ->
+            val used = ratesUsed.getValue(category)
+            val rateLabel = if (used.size == 1) "@ ${MileageRates.format(used.first())}/mi" else "rate on each trip's date"
+            sb.appendLine("${category.label} amount ($rateLabel),${"%.2f".format(amount)}")
         }
-        sb.appendLine("Business deduction estimate ($rateLabel),${"%.2f".format(businessDeduction)}")
-        val volunteerDeduction = volunteer * MileageRates.CHARITABLE_PER_MILE
-        sb.appendLine(
-            "Volunteer (charitable) deduction estimate (@ $${"%.2f".format(MileageRates.CHARITABLE_PER_MILE)}/mi)," +
-                "%.2f".format(volunteerDeduction),
-        )
-        return CsvExportResult(
-            sb.toString(),
-            personal,
-            business,
-            businessDeduction,
-            volunteer,
-            volunteerDeduction,
-        )
+        if (dollars.isNotEmpty()) sb.appendLine(escape(MileageRates.REPORT_NOTE))
+        return CsvExportResult(sb.toString(), personal, business, volunteer, dollars)
     }
 
     private fun escape(value: String): String {

@@ -19,6 +19,8 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.platform.LocalContext
 import android.text.format.DateFormat
 import com.miletrack.app.domain.time.SystemTimeZone
@@ -28,6 +30,7 @@ import java.time.LocalDate
 import java.time.LocalDateTime
 import java.time.LocalTime
 import java.time.ZoneId
+import java.time.ZoneOffset
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -47,23 +50,26 @@ fun DateTimePickerField(
     }
     // The text field consumes taps itself (even read-only), so a clickable on the parent never
     // fires. A transparent overlay on top of the field catches the tap instead.
-    Box(modifier = modifier.fillMaxWidth()) {
+    LabeledField(label, modifier) { Box(modifier = Modifier.fillMaxWidth()) {
         OutlinedTextField(
             value = display,
             onValueChange = {},
             readOnly = true,
-            label = { Text(label) },
+            shape = FIELD_SHAPE,
             modifier = Modifier.fillMaxWidth(),
         )
         Box(
             modifier = Modifier
                 .matchParentSize()
-                .clickable { showDatePicker = true },
+                .clickable(onClickLabel = "Change") { showDatePicker = true }
+                .semantics { contentDescription = "$label, $display" },
         )
-    }
+    } }
 
     if (showDatePicker) {
-        val initialMillis = dateTime.atZone(zoneId).toInstant().toEpochMilli()
+        // The picker counts days in UTC, whatever the phone's time zone. Reading its answer in the
+        // phone's zone would give the day before anywhere west of UTC, such as the US.
+        val initialMillis = dateTime.toLocalDate().atStartOfDay(ZoneOffset.UTC).toInstant().toEpochMilli()
         val dateState = rememberDatePickerState(initialSelectedDateMillis = initialMillis)
         DatePickerDialog(
             onDismissRequest = { showDatePicker = false },
@@ -71,7 +77,7 @@ fun DateTimePickerField(
                 TextButton(
                     onClick = {
                         val millis = dateState.selectedDateMillis ?: initialMillis
-                        pendingDate = Instant.ofEpochMilli(millis).atZone(zoneId).toLocalDate()
+                        pendingDate = Instant.ofEpochMilli(millis).atZone(ZoneOffset.UTC).toLocalDate()
                         showDatePicker = false
                         showTimePicker = true
                     },

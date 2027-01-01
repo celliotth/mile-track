@@ -7,7 +7,7 @@ import androidx.room.PrimaryKey
 import androidx.room.Query
 import kotlinx.coroutines.flow.Flow
 
-/** A dated odometer reading; tax preparers often ask for year-start and year-end values. */
+/** A dated odometer reading; the yearly report shows year-start and year-end values. */
 @Entity(tableName = "odometer_readings")
 data class OdometerReadingEntity(
     @PrimaryKey(autoGenerate = true) val id: Long = 0,

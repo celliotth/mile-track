@@ -80,7 +80,7 @@ fun TripAddressField(
     }
 
     Column(modifier) {
-        OutlinedTextField(
+        LabeledField(label) { OutlinedTextField(
             value,
             {
                 job?.cancel()
@@ -88,11 +88,11 @@ fun TripAddressField(
                 found = null
                 onTextChange(it)
             },
-            label = { Text(label) },
+            shape = FIELD_SHAPE,
             keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
             keyboardActions = KeyboardActions(onSearch = { search() }),
-            modifier = Modifier.fillMaxWidth(),
-        )
+            modifier = it.fillMaxWidth(),
+        ) }
         if (typing && value.isNotBlank()) {
             val hits = matchingPlaces(value, places).map { it.toResult(near) } + found.orEmpty()
             if (hits.isNotEmpty()) {

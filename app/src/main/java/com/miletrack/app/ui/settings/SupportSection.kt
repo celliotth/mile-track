@@ -14,6 +14,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -29,7 +30,9 @@ import com.miletrack.app.domain.support.SupportDiagnostics
 import com.miletrack.app.domain.support.SupportEmail
 import com.miletrack.app.domain.support.SupportTopic
 import com.miletrack.app.ui.LocalAppContainer
+import com.miletrack.app.ui.PRIVACY_POLICY_URL
 import com.miletrack.app.ui.components.ExpandingSettingRow
+import com.miletrack.app.ui.openWebPage
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import java.util.Locale
@@ -90,11 +93,23 @@ fun SupportSection() {
     }
 }
 
+/** Settings → Help and about: the privacy policy, one tap away. */
+@Composable
+fun PrivacyPolicyRow() {
+    val context = LocalContext.current
+    ExpandingSettingRow(
+        "Privacy policy",
+        summary = "What LocalMiles stores and what leaves your phone",
+    ) {
+        TextButton(onClick = { openWebPage(context, PRIVACY_POLICY_URL) }) { Text("Read the privacy policy") }
+    }
+}
+
 private fun settingsLines(s: UserSettings, b: BackupSettings, trips: Int, unclassified: Int) = listOf(
     "Background tracking: ${if (s.trackingEnabled) "On" else "Off"}",
     "Trip ends after stop of: ${com.miletrack.app.domain.model.StopTimeout.label(s.stopTimeoutMinutes)} · Join stops under: ${s.joinStopsMinutes} min",
     "Car Bluetooth devices picked: ${s.carBluetoothAddresses.size}",
-    "Units: ${if (s.useMetric) "km" else "miles"} · Rate: ${if (s.useIrsRates) "IRS" else "custom"}",
+    "Units: ${if (s.useMetric) "km" else "miles"} · Rates set: ${s.mileageRates.categories.joinToString { it.label }.ifEmpty { "none" }}",
     "Work hours rule: ${if (s.workHoursEnabled) "On" else "Off"} · Weekly reminder: ${if (s.weeklyReminderEnabled) "On" else "Off"}",
     "Theme: ${s.themeMode.name.lowercase()}",
     "Backup folder: ${if (b.backupFolderUri != null) "set" else "not set"} · Nightly backup: ${if (b.nightlyBackupEnabled) "On" else "Off"}",

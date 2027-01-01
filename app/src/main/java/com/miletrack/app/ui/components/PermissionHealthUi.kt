@@ -58,19 +58,13 @@ fun PermissionHealthBanner(
                     tint = MaterialTheme.colorScheme.onErrorContainer,
                 )
                 Text(
-                    "${report.failingCount} issue(s) blocking reliable tracking",
+                    if (report.failingCount == 1) "1 thing to fix so drives are recorded" else "${report.failingCount} things to fix so drives are recorded",
                     modifier = Modifier.padding(start = 8.dp),
                     style = MaterialTheme.typography.titleSmall,
                     fontWeight = FontWeight.SemiBold,
                     color = MaterialTheme.colorScheme.onErrorContainer,
                 )
             }
-            Text(
-                "Review permissions below or open the full checklist in Settings.",
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onErrorContainer,
-                modifier = Modifier.padding(top = 4.dp, bottom = 8.dp),
-            )
             report.rows.filter { !it.ok }.take(3).forEach { row ->
                 PermissionHealthRowCompact(row, onFix)
             }
@@ -88,7 +82,7 @@ fun PermissionHealthBanner(
                     containerColor = MaterialTheme.colorScheme.onErrorContainer,
                     contentColor = MaterialTheme.colorScheme.errorContainer,
                 ),
-            ) { Text("Open Settings checklist") }
+            ) { Text("See the full list") }
         }
     }
 }

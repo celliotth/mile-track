@@ -6,6 +6,7 @@ import com.miletrack.app.data.local.OdometerReadingEntity
 import com.miletrack.app.data.local.PlaceEntity
 import com.miletrack.app.data.local.RuleEntity
 import com.miletrack.app.data.settings.UserSettings
+import com.miletrack.app.domain.model.MileageRates
 import org.json.JSONArray
 import org.json.JSONObject
 
@@ -179,6 +180,7 @@ object BackupCodec {
         put("longitude", p.longitude)
         put("radiusMeters", p.radiusMeters)
         put("organization", p.organization)
+        put("category", p.category.name)
     }
 
     private fun jsonToPlace(o: JSONObject) = PlaceEntity(
@@ -189,6 +191,7 @@ object BackupCodec {
         longitude = o.getDouble("longitude"),
         radiusMeters = o.optDouble("radiusMeters", 200.0),
         organization = o.optString("organization", ""),
+        category = com.miletrack.app.domain.model.DriveCategory.parse(o.optString("category")),
     )
 
     private fun ruleToJson(r: RuleEntity) = JSONObject().apply {
@@ -214,18 +217,18 @@ object BackupCodec {
     private fun settingsToJson(s: UserSettings) = JSONObject().apply {
         put("useMetric", s.useMetric)
         put("stopTimeoutMinutes", s.stopTimeoutMinutes)
-        put("mileageRate", s.mileageRate)
+        put("mileageRates", s.mileageRates.encode())
         put("workHoursEnabled", s.workHoursEnabled)
         put("workHoursStart", s.workHoursStart.toString())
         put("workHoursEnd", s.workHoursEnd.toString())
         put("trackingEnabled", s.trackingEnabled)
         put("themeMode", s.themeMode.name)
         put("accentColor", s.accentColor.name)
-        put("useIrsRates", s.useIrsRates)
         put("joinStopsMinutes", s.joinStopsMinutes)
         put("joinRoadTrips", s.joinRoadTrips)
         put("weeklyReminderEnabled", s.weeklyReminderEnabled)
         put("markEditedTrips", s.markEditedTrips)
+        put("amountsOnReports", s.amountsOnReports)
         // Car Bluetooth addresses are per-phone hardware, so they are deliberately not backed up.
     }
 
@@ -234,7 +237,12 @@ object BackupCodec {
         stopTimeoutMinutes = com.miletrack.app.domain.model.StopTimeout.clean(
             o.optDouble("stopTimeoutMinutes", com.miletrack.app.domain.model.StopTimeout.DEFAULT_MINUTES),
         ),
-        mileageRate = o.optDouble("mileageRate", 0.67),
+        mileageRates = if (o.has("mileageRates")) {
+            MileageRates.parse(o.getString("mileageRates"))
+        } else {
+            // Backups from versions with built-in rates.
+            MileageRates.fromOlderVersion(o.optBoolean("useIrsRates", true), o.optDouble("mileageRate").takeUnless { it.isNaN() })
+        },
         workHoursEnabled = o.optBoolean("workHoursEnabled", false),
         workHoursStart = java.time.LocalTime.parse(o.optString("workHoursStart", "09:00")),
         workHoursEnd = java.time.LocalTime.parse(o.optString("workHoursEnd", "17:00")),
@@ -243,10 +251,10 @@ object BackupCodec {
             o.optString("themeMode", com.miletrack.app.ui.theme.ThemeMode.SYSTEM.name),
         ),
         accentColor = com.miletrack.app.ui.theme.AccentColor.parse(o.optString("accentColor", "ORANGE")),
-        useIrsRates = o.optBoolean("useIrsRates", true),
         joinStopsMinutes = o.optInt("joinStopsMinutes", 10),
         joinRoadTrips = o.optBoolean("joinRoadTrips", true),
         weeklyReminderEnabled = o.optBoolean("weeklyReminderEnabled", true),
         markEditedTrips = o.optBoolean("markEditedTrips", true),
+        amountsOnReports = o.optBoolean("amountsOnReports", true),
     )
 }

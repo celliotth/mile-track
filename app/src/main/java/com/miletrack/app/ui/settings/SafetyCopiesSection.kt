@@ -22,6 +22,7 @@ import androidx.compose.ui.unit.dp
 import com.miletrack.app.data.backup.SafetyCopies
 import com.miletrack.app.ui.LocalAppContainer
 import com.miletrack.app.ui.components.ExpandingSettingRow
+import com.miletrack.app.ui.components.countOf
 import com.miletrack.app.ui.time.AndroidMileTrackTimeFormat
 import kotlinx.coroutines.launch
 
@@ -35,15 +36,20 @@ fun SafetyCopiesSection() {
     var refresh by remember { mutableIntStateOf(0) }
     var copies by remember { mutableStateOf(emptyList<SafetyCopies.Copy>()) }
     var confirm by remember { mutableStateOf<SafetyCopies.Copy?>(null) }
-    LaunchedEffect(refresh) { copies = safety.list() }
+    LaunchedEffect(refresh) {
+        val found = safety.list()
+        copies = found
+        // Older copies don't have their place count in the name, so those files have to be read.
+        copies = found.map { safety.withPlaceCount(it) }
+    }
 
     ExpandingSettingRow(
         "Safety copies on this phone",
         summary = copies.firstOrNull()?.let {
-            "Last copy ${AndroidMileTrackTimeFormat.formatTripTimestamp(context, it.takenAtMillis)} · ${it.tripCount} trips"
+            "Last copy ${AndroidMileTrackTimeFormat.formatTripTimestamp(context, it.takenAtMillis)} · ${holds(it)}"
         } ?: "No copies yet",
-        subtitle = "LocalMiles keeps automatic copies of your trips on this phone. If trips go missing, " +
-            "restore them here. Only missing trips are added back; nothing you have now changes.",
+        subtitle = "LocalMiles keeps automatic copies of your trips, saved places and rules on this phone. " +
+            "If any go missing, restore them here. Only what is missing is added back; nothing you have now changes.",
     ) {
         if (copies.isEmpty()) {
             Text("No copies yet. One is made when the app starts and before a trip is deleted.", style = MaterialTheme.typography.bodySmall)
@@ -52,7 +58,7 @@ fun SafetyCopiesSection() {
             Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(vertical = 2.dp)) {
                 Column(Modifier.weight(1f)) {
                     Text(AndroidMileTrackTimeFormat.formatTripTimestamp(context, copy.takenAtMillis), style = MaterialTheme.typography.bodyMedium)
-                    Text("${copy.tripCount} trips", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Text(holds(copy), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
                 TextButton(onClick = { confirm = copy }) { Text("Restore") }
             }
@@ -63,11 +69,11 @@ fun SafetyCopiesSection() {
     confirm?.let { copy ->
         AlertDialog(
             onDismissRequest = { confirm = null },
-            title = { Text("Bring back missing trips?") },
+            title = { Text("Bring back what's missing?") },
             text = {
                 Text(
-                    "Adds back any trips from this copy (${copy.tripCount} trips) that aren't on your phone now. " +
-                        "Trips you have now stay as they are.",
+                    "Adds back any trips, saved places and rules from this copy (${holds(copy)}) that aren't on your phone now. " +
+                        "What you have now stays as it is, including your rules.",
                 )
             },
             confirmButton = {
@@ -80,3 +86,6 @@ fun SafetyCopiesSection() {
         )
     }
 }
+
+private fun holds(copy: SafetyCopies.Copy) =
+    listOfNotNull(countOf(copy.tripCount, "trip"), copy.placeCount?.let { countOf(it, "place") }).joinToString(" · ")

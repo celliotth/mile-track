@@ -72,6 +72,9 @@ fun ExportReportDialog(
     onOrganization: (String?) -> Unit,
     onFormat: (ReportFormat) -> Unit,
     onDetail: (ReportDetail) -> Unit,
+    amounts: Boolean,
+    hasRates: Boolean,
+    onAmounts: (Boolean) -> Unit,
     onSave: () -> Unit,
     onShare: () -> Unit,
     onDismiss: () -> Unit,
@@ -116,6 +119,26 @@ fun ExportReportDialog(
                             title = d.label,
                             body = d.description,
                             onClick = { onDetail(d) },
+                        )
+                    }
+                }
+                // The trip list never has amounts, so there is nothing to choose.
+                if (detail == ReportDetail.FULL) {
+                    Spacer(Modifier.height(18.dp))
+                    SectionLabel("Miles or amounts")
+                    Spacer(Modifier.height(8.dp))
+                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        ChoiceCard(
+                            selected = !amounts,
+                            title = "Total miles only",
+                            body = "No rates or dollar amounts.",
+                            onClick = { onAmounts(false) },
+                        )
+                        ChoiceCard(
+                            selected = amounts,
+                            title = "Miles with your rate",
+                            body = if (hasRates) "Adds your rate and the dollar amount." else "Add your rates in Settings first, or only miles will show.",
+                            onClick = { onAmounts(true) },
                         )
                     }
                 }

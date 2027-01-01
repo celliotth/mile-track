@@ -11,14 +11,14 @@ On-device Android mileage tracker (MileIQ-style) for sideloading on two phones. 
 - Room storage: coordinates, times, filtered distance, geocoded addresses (with coordinate fallback)
 - **Named places** + **classification rules** (premium-flagged; enabled in this sideload build)
 - Rule suggestions after repeated classifications; optional **work-hours** rule
-- **CSV export** (IRS-style columns + personal/business totals + deduction estimate)
-- Manual add/edit/delete drives, monthly summary, settings (units, stop timeout, mileage rate)
+- **CSV export** (trip columns + totals by category + amounts at your own rates)
+- Manual add/edit/delete drives, monthly summary, settings (units, stop timeout, your own mileage rates)
 - Boot restart of tracking when enabled
 
 ## I need help (emergency contacts)
 
 During a drive, a big red **I need help** button sits on the drive card in the app, and an
-**🆘 I need help** button is first in the "Drive in progress" notification.
+**🆘 Emergency** button is first in the "Drive in progress" notification.
 
 1. Pressing it opens a full-screen alert with a loud alarm and one huge **FALSE ALARM – I'm OK**
    button showing the countdown (5–60 s, default 10 s).
@@ -83,7 +83,7 @@ export ANDROID_HOME=~/android-sdk   # or your SDK path
 | **Drives** | Trip list, classify, swipe to delete, tap to edit |
 | **Summary** | Current month totals + export month CSV |
 | **Places** | Save Home/Office/client coordinates for rules |
-| **Settings** | Timeouts, IRS rate, work hours, export last 30 days, permission help |
+| **Settings** | Timeouts, your own rate per category, work hours, export last 30 days, permission help |
 
 **Rules:** Drives → rule icon → accept suggestions or enable place-based rules.
 

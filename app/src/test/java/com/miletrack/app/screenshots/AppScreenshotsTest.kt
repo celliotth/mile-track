@@ -11,13 +11,17 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.asAndroidBitmap
 import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.captureToImage
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onRoot
+import androidx.compose.ui.test.onAllNodesWithContentDescription
+import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.click
 import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.performTouchInput
@@ -27,6 +31,7 @@ import com.miletrack.app.data.local.DrivePointEntity
 import com.miletrack.app.data.local.PlaceEntity
 import com.miletrack.app.data.local.RuleEntity
 import com.miletrack.app.domain.model.DriveCategory
+import com.miletrack.app.domain.model.MileageRates
 import com.miletrack.app.domain.model.RuleAnchor
 import com.miletrack.app.ui.AppContainer
 import com.miletrack.app.ui.BackupUiActions
@@ -37,6 +42,7 @@ import com.miletrack.app.ui.LocalHealthActions
 import com.miletrack.app.ui.navigation.MileTrackNavHost
 import com.miletrack.app.ui.theme.MileTrackTheme
 import com.miletrack.app.ui.theme.ThemeMode
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import org.junit.Assume.assumeTrue
 import org.junit.Before
@@ -70,7 +76,48 @@ class AppScreenshotsTest {
         runBlocking {
             kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { app.database.clearAllTables() }
             SampleData.insert(app)
+            app.settingsRepository.update { it.copy(mileageRates = SAMPLE_RATES, useMetric = false, amountsOnReports = true) }
         }
+    }
+
+    /** Before the user adds a rate the app shows no dollar amounts, and typing one in brings them up. */
+    @Test
+    fun addingARate() {
+        fun rates() = runBlocking { app.settingsRepository.settings.first() }.mileageRates
+        runBlocking { app.settingsRepository.update { it.copy(mileageRates = MileageRates()) } }
+        renderAll(ThemeMode.LIGHT, "no_rates", listOf("summary"))
+        check(compose.onAllNodes(androidx.compose.ui.test.hasText("$", substring = true)).fetchSemanticsNodes().isEmpty()) {
+            "Dollar amounts without a rate"
+        }
+        compose.onNodeWithText("Add rates in Settings").performClick()
+        settle()
+        compose.onNodeWithTag("settings_group_mileage")
+            .performSemanticsAction(androidx.compose.ui.semantics.SemanticsActions.OnClick)
+        settle()
+        compose.onNodeWithText("Business rate").performClick()
+        settle()
+        save("rates_empty_light")
+        compose.onNodeWithText("Add business rate").performClick()
+        settle()
+        typeRate("0.50")
+        settle()
+        saveDialog("rate_dialog_light")
+        tapInDialog("Save rate")
+        settle()
+        check(rates() == MileageRates.of(DriveCategory.BUSINESS to 0.5)) { "Not saved: ${rates()}" }
+        // Changing it starts today unless the user says otherwise, so older trips keep their amounts.
+        compose.onNodeWithText("Change business rate").performClick()
+        settle()
+        typeRate("0.60")
+        settle()
+        saveDialog("rate_change_dialog_light")
+        tapInDialog("Save rate")
+        settle()
+        check(rates().ratesFor(DriveCategory.BUSINESS).map { it.perMile } == listOf(0.5, 0.6)) { "Not dated: ${rates()}" }
+        save("rates_changed_light")
+        compose.onNodeWithTag("nav_summary").performClick()
+        settle()
+        compose.onNodeWithText("Business amount").assertExists()
     }
 
     @Test
@@ -116,7 +163,7 @@ class AppScreenshotsTest {
         }
         compose.onNodeWithTag("nav_drives").performClick()
         settle()
-        compose.onNodeWithText("Rules").performClick()
+        fromTripsMenu("Rules")
         settle()
         save("rules_narrow_bigtext")
         broken += brokenWords().map { "rules: $it" }
@@ -175,7 +222,7 @@ class AppScreenshotsTest {
         val before = runBlocking { dao.getBetween(0, Long.MAX_VALUE) }.maxByOrNull { it.startTimeMillis }!!
         compose.onAllNodesWithTag("trip_card")[0].performClick()
         settle()
-        compose.onNodeWithText("Start · Home").performSemanticsAction(androidx.compose.ui.semantics.SemanticsActions.SetText) {
+        compose.onNodeWithContentDescription("From · Home").performSemanticsAction(androidx.compose.ui.semantics.SemanticsActions.SetText) {
             it(androidx.compose.ui.text.AnnotatedString("Food"))
         }
         settle()
@@ -189,7 +236,7 @@ class AppScreenshotsTest {
         compose.onNodeWithTag("miles_suggestion").assertDoesNotExist()
         compose.onNodeWithText("Recorded: 20.8").assertExists()
         save("trip_miles_used_dark")
-        compose.onNodeWithText("Save").performSemanticsAction(androidx.compose.ui.semantics.SemanticsActions.OnClick)
+        compose.onNodeWithText("Save trip").performSemanticsAction(androidx.compose.ui.semantics.SemanticsActions.OnClick)
         settle()
         val after = runBlocking { dao.getById(before.id) }!!
         check(after.edited) { "Trip should be marked edited" }
@@ -228,6 +275,79 @@ class AppScreenshotsTest {
         compose.onNodeWithTag("review_button").assertDoesNotExist()
     }
 
+    /** Marking a place pre-marks its trips on Review; they count as sorted only once confirmed. */
+    @Test
+    fun markedPlacePreMarksTripsToReview() {
+        fun place(name: String) = runBlocking { app.database.placeDao().getAll() }.single { it.name == name }
+        fun toReview() = runBlocking { app.repository.unclassifiedCount() }
+        renderAll(ThemeMode.DARK, "marked", listOf("places"))
+        // The first place in the list; the others are below the fold.
+        compose.onAllNodesWithContentDescription("Place actions")[0].performClick()
+        settle()
+        compose.onNodeWithText("Edit").performClick()
+        settle()
+        compose.onNodeWithText("Volunteer").performScrollTo().performClick()
+        settle()
+        saveDialog("place_marked_dark")
+        compose.onNodeWithText("Save place").performScrollTo().performClick()
+        repeat(50) { if (place("Food Bank").category != DriveCategory.VOLUNTEER) { settle(); Thread.sleep(50) } }
+        check(place("Food Bank").category == DriveCategory.VOLUNTEER) { "The mark wasn't saved" }
+        runBlocking { app.repository.updatePlace(place("Main St Office").copy(category = DriveCategory.BUSINESS)) }
+        runBlocking { app.repository.updatePlace(place("Home").copy(category = DriveCategory.PERSONAL)) }
+        settle()
+        save("places_marked_dark")
+
+        compose.onNodeWithTag("nav_drives").performClick()
+        settle()
+        check(toReview() == 1) { "Marking a place must not confirm a trip" }
+        compose.onNodeWithText("Review 1").performClick()
+        settle()
+        compose.onNodeWithText("Business?").assertExists()
+        compose.onNodeWithText("Main St Office is marked Business, Home is Personal").assertExists()
+        save("drives_premarked_dark")
+        compose.onNodeWithText("Confirm Business").performClick()
+        settle()
+        check(toReview() == 0) { "Confirm should sort the trip" }
+    }
+
+    /** The drive in progress can be sorted from its card; tapping the picked category again clears it. */
+    @Test
+    fun categorizesTheDriveInProgress() {
+        val start = System.currentTimeMillis() - 9 * 60_000L
+        fun picked() = com.miletrack.app.domain.model.LiveCategory.forDrive(
+            runBlocking { app.settingsRepository.liveCategory.first() }, start,
+        )
+        com.miletrack.app.tracking.ActiveDriveMonitor.updateDistance(1.1, start)
+        try {
+            renderAll(ThemeMode.DARK, "live", listOf("drives"))
+            compose.onNodeWithTag("live_volunteer").performClick()
+            settle()
+            save("drives_live_picked_dark")
+            fun box(tag: String) = compose.onNodeWithTag(tag).fetchSemanticsNode().boundsInRoot
+            check(box("live_help").top == box("live_end").top) { "Help and End drive should share a line" }
+            compose.onNodeWithTag("live_volunteer").assertIsSelected()
+            check(picked() == DriveCategory.VOLUNTEER) { "Not remembered: ${picked()}" }
+            compose.onNodeWithTag("live_volunteer").performClick()
+            settle()
+            check(picked() == null) { "Not cleared: ${picked()}" }
+        } finally {
+            com.miletrack.app.tracking.ActiveDriveMonitor.clear()
+        }
+    }
+
+    /** Small phone, large text: the drive card's buttons may stack but must stay whole. */
+    @Test
+    @Config(qualifiers = "w320dp-h1100dp-xhdpi")
+    fun driveInProgressNarrowPhoneLargeText() {
+        org.robolectric.RuntimeEnvironment.setFontScale(1.3f)
+        com.miletrack.app.tracking.ActiveDriveMonitor.updateDistance(1.1, System.currentTimeMillis() - 9 * 60_000L)
+        try {
+            renderAll(ThemeMode.DARK, "live_narrow_bigtext", listOf("drives"))
+        } finally {
+            com.miletrack.app.tracking.ActiveDriveMonitor.clear()
+        }
+    }
+
     /** Merge takes any number of trips: three picked trips become one with all their miles. */
     @Test
     fun mergesThreeTripsAtOnce() {
@@ -235,7 +355,7 @@ class AppScreenshotsTest {
         val dao = app.database.driveDao()
         val before = runBlocking { dao.getBetween(0, Long.MAX_VALUE) }
         val newestThree = before.sortedByDescending { it.startTimeMillis }.take(3)
-        compose.onNodeWithText("Merge").performClick()
+        fromTripsMenu("Merge trips")
         settle()
         repeat(3) { compose.onAllNodesWithTag("trip_card")[it].performClick(); settle() }
         save("drives_merge_three_dark")
@@ -269,19 +389,92 @@ class AppScreenshotsTest {
             state.value = next
             settle()
             compose.onNodeWithText(text).assertExists()
-            val view = org.robolectric.shadows.ShadowDialog.getLatestDialog().window!!.decorView
-            val bitmap = Bitmap.createBitmap(view.width, view.height, Bitmap.Config.ARGB_8888)
-            view.draw(android.graphics.Canvas(bitmap))
-            File(outDir, "$name.png").outputStream().use { bitmap.compress(Bitmap.CompressFormat.PNG, 100, it) }
+            saveDialog(name)
         }
         shot("restore_1_reading_dark", com.miletrack.app.data.backup.RestoreState.Reading, "Reading your backup…")
         compose.onNodeWithText("Done").assertDoesNotExist()
         shot("restore_2_adding_dark", com.miletrack.app.data.backup.RestoreState.Adding(41, 64), "41 of 64 trips")
         compose.onNodeWithText("Done").assertDoesNotExist()
-        shot("restore_3_finished_dark", com.miletrack.app.data.backup.RestoreState.Finished(64), "Done")
+        shot("restore_3_finished_dark", com.miletrack.app.data.backup.RestoreState.Finished(64, 8), "Done")
         shot("restore_4_failed_dark", com.miletrack.app.data.backup.RestoreState.Failed, "Close")
         mode.value = ThemeMode.LIGHT
         shot("restore_2_adding_light", com.miletrack.app.data.backup.RestoreState.Adding(41, 64), "41 of 64 trips")
+    }
+
+    /** Import on the Places tab: a real safety copy is offered, and one place is brought back. */
+    @Test
+    fun importsPlacesFromABackup() {
+        fun places() = runBlocking { app.database.placeDao().getAll() }
+        val before = places()
+        File(app.filesDir, "safety-copies").deleteRecursively()
+        runBlocking { app.safetyCopies.takeNow() }
+        val lost = before.first()
+        runBlocking { app.repository.deletePlace(lost) }
+        renderAll(ThemeMode.DARK, "import", listOf("places"))
+        compose.onNodeWithText("Import").performClick()
+        waitForText("Backups with the same places are listed once.")
+        saveDialog("import_1_backups_dark")
+        compose.onNodeWithText("${before.size} places", substring = true).performClick()
+        waitForText("Add 1 place")
+        saveDialog("import_2_places_dark")
+        compose.onNodeWithText("Add 1 place").performClick()
+        repeat(50) { if (places().size < before.size) { settle(); Thread.sleep(50) } }
+        check(places().map { it.name }.sorted() == before.map { it.name }.sorted()) { "Place not brought back" }
+    }
+
+    /** Picks an action from the three-dot menu on Trips. */
+    private fun fromTripsMenu(action: String) {
+        compose.onNodeWithContentDescription("More trip actions").performClick()
+        settle()
+        compose.onNodeWithText(action).performClick()
+    }
+
+    /**
+     * Robolectric doesn't always lay a tall dialog out again after it changes, and Compose waits
+     * for that before it looks anything up, so do it here.
+     */
+    private fun layOutDialog() {
+        val view = org.robolectric.shadows.ShadowDialog.getLatestDialog().window!!.decorView
+        fun forceAll(v: android.view.View) {
+            v.forceLayout()
+            (v as? android.view.ViewGroup)?.let { g -> (0 until g.childCount).forEach { forceAll(g.getChildAt(it)) } }
+        }
+        forceAll(view)
+        val exactly = android.view.View.MeasureSpec.EXACTLY
+        view.measure(
+            android.view.View.MeasureSpec.makeMeasureSpec(view.width, exactly),
+            android.view.View.MeasureSpec.makeMeasureSpec(view.height, exactly),
+        )
+        view.layout(view.left, view.top, view.right, view.bottom)
+    }
+
+    private fun tapInDialog(text: String) {
+        layOutDialog()
+        compose.onNodeWithText(text).performSemanticsAction(androidx.compose.ui.semantics.SemanticsActions.OnClick)
+    }
+
+    private fun typeRate(text: String) {
+        layOutDialog()
+        compose.onNodeWithContentDescription("Dollars per mile")
+            .performSemanticsAction(androidx.compose.ui.semantics.SemanticsActions.SetText) {
+                it(androidx.compose.ui.text.AnnotatedString(text))
+            }
+    }
+
+    private fun waitForText(text: String) {
+        repeat(100) {
+            settle()
+            if (compose.onAllNodes(androidx.compose.ui.test.hasText(text)).fetchSemanticsNodes().isNotEmpty()) return
+            Thread.sleep(50)
+        }
+        compose.onNodeWithText(text).assertExists()
+    }
+
+    private fun saveDialog(name: String) {
+        val view = org.robolectric.shadows.ShadowDialog.getLatestDialog().window!!.decorView
+        val bitmap = Bitmap.createBitmap(view.width, view.height, Bitmap.Config.ARGB_8888)
+        view.draw(android.graphics.Canvas(bitmap))
+        File(outDir, "$name.png").outputStream().use { bitmap.compress(Bitmap.CompressFormat.PNG, 100, it) }
     }
 
     /** Text on screen where a line ends in the middle of a word ("Volun|teer"). */
@@ -317,6 +510,10 @@ class AppScreenshotsTest {
         compose.onNodeWithText("Export report").performClick()
         settle()
         save("export_dialog_dark")
+        tapInDialog("Total miles only")
+        settle()
+        saveDialog("export_dialog_miles_only_dark")
+        check(!runBlocking { app.settingsRepository.settings.first() }.amountsOnReports) { "Choice not remembered" }
     }
 
     /** The PDF report pages, drawn exactly as they go into the PDF (at 2x). */
@@ -346,17 +543,22 @@ class AppScreenshotsTest {
             },
             markEdited = true,
             places = places,
-            rates = com.miletrack.app.domain.model.MileageRateResolver.irs(zone),
+            rates = SAMPLE_RATES,
             zone = zone,
         )
-        com.miletrack.app.domain.export.ReportDetail.entries.forEach { detail ->
-            val renderer = com.miletrack.app.data.export.PdfReportRenderer(report, detail)
+        val milesOnly = com.miletrack.app.domain.export.MileageReportBuilder.build(
+            periodLabel = report.periodLabel, fromMillis = from, toMillisExclusive = to, drives = drives,
+            places = places, rates = MileageRates(), zone = zone,
+        )
+        com.miletrack.app.domain.export.ReportDetail.entries.map { report to it }
+            .plus(milesOnly to com.miletrack.app.domain.export.ReportDetail.FULL).forEach { (shown, detail) ->
+            val renderer = com.miletrack.app.data.export.PdfReportRenderer(shown, detail)
             (0 until minOf(renderer.pageCount, 2)).forEach { page ->
                 val bmp = Bitmap.createBitmap(1224, 1584, Bitmap.Config.ARGB_8888)
                 val canvas = android.graphics.Canvas(bmp)
                 canvas.scale(2f, 2f)
                 renderer.drawPage(canvas, page)
-                File(outDir, "pdf_${detail.name.lowercase()}_p${page + 1}.png").outputStream().use {
+                File(outDir, "pdf_${detail.name.lowercase()}${if (shown === milesOnly) "_miles_only" else ""}_p${page + 1}.png").outputStream().use {
                     bmp.compress(Bitmap.CompressFormat.PNG, 100, it)
                 }
             }
@@ -423,6 +625,9 @@ class AppScreenshotsTest {
         if (failures.isNotEmpty()) throw AssertionError(failures.joinToString("\n"))
     }
 }
+
+/** Made-up rates, so pictures never look like advice on what to charge. */
+private val SAMPLE_RATES = MileageRates.of(DriveCategory.BUSINESS to 0.50, DriveCategory.VOLUNTEER to 0.20)
 
 /** Made-up places and trips (no real addresses), also used for the Play Store screenshots. */
 private object SampleData {

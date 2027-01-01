@@ -60,7 +60,7 @@ fun MileTrackNavHost() {
             if (route in topLevel) {
                 com.miletrack.app.ui.components.FloatingNavBar(
                     items = listOf(
-                        Triple(Routes.DRIVES, "Drives", com.miletrack.app.ui.components.RoadIcon),
+                        Triple(Routes.DRIVES, "Trips", com.miletrack.app.ui.components.RoadIcon),
                         Triple(Routes.SUMMARY, "Summary", Icons.Default.BarChart),
                         Triple(Routes.PLACES, "Places", Icons.Default.Place),
                         Triple(Routes.SETTINGS, "Settings", Icons.Default.Settings),
@@ -69,7 +69,7 @@ fun MileTrackNavHost() {
                             label = label,
                             icon = icon,
                             selected = route == dest,
-                            testTag = "nav_${label.lowercase()}",
+                            testTag = "nav_$dest",
                             onClick = {
                                 if (route != dest) {
                                     navController.navigate(dest) {
@@ -102,6 +102,14 @@ fun MileTrackNavHost() {
             composable(Routes.SUMMARY) {
                 SummaryDashboardScreen(
                     onOpenUnclassifiedDrives = { navController.navigate(Routes.DRIVES) },
+                    onAddTrip = { navController.navigate(Routes.NEW_DRIVE) },
+                    onOpenSettings = {
+                        navController.navigate(Routes.SETTINGS) {
+                            popUpTo(Routes.DRIVES) { saveState = true }
+                            launchSingleTop = true
+                            restoreState = true
+                        }
+                    },
                 )
             }
             composable(Routes.PLACES) { PlacesScreen() }

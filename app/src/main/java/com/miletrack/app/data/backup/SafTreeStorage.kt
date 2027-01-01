@@ -4,9 +4,13 @@ import android.content.Context
 import android.content.Intent
 import android.net.Uri
 import androidx.documentfile.provider.DocumentFile
+import com.miletrack.app.domain.backup.APP_ROOT_FOLDER
+import com.miletrack.app.domain.backup.BACKUP_FILE_PREFIX
 import com.miletrack.app.domain.backup.BackupFolderLayout
 import com.miletrack.app.domain.backup.BackupPrunePolicy
 import com.miletrack.app.domain.backup.DAILY_BACKUPS_SUBFOLDER
+import com.miletrack.app.domain.backup.LEGACY_APP_ROOT_FOLDER
+import com.miletrack.app.domain.backup.LEGACY_BACKUP_FILE_PREFIX
 import com.miletrack.app.domain.backup.MileTrackStoragePaths
 
 class SafTreeStorage(private val context: Context) {
@@ -56,6 +60,18 @@ class SafTreeStorage(private val context: Context) {
     fun listFileNames(treeUriString: String, pathSegments: List<String>): List<String> {
         val dir = ensurePath(treeUriString, pathSegments) ?: return emptyList()
         return dir.listFiles().mapNotNull { it.name }
+    }
+
+    /** Backup files in the chosen folder, newest first. Only looks: makes no folders. Null if the folder can't be read. */
+    fun listDailyBackups(treeUriString: String): List<Pair<String, Uri>>? {
+        val tree = DocumentFile.fromTreeUri(context, Uri.parse(treeUriString))?.takeIf { it.canRead() } ?: return null
+        // Both roots: a phone set up again after the rename can have its older backups under MileTrack.
+        return tree.listFiles()
+            .filter { it.isDirectory && (it.name == APP_ROOT_FOLDER || it.name == LEGACY_APP_ROOT_FOLDER) }
+            .flatMap { root -> root.findFile(DAILY_BACKUPS_SUBFOLDER)?.listFiles().orEmpty().toList() }
+            .mapNotNull { file -> file.name?.let { it to file.uri } }
+            .filter { (name, _) -> name.startsWith(BACKUP_FILE_PREFIX) || name.startsWith(LEGACY_BACKUP_FILE_PREFIX) }
+            .sortedByDescending { (name, _) -> name.substringAfter("-backup-") }
     }
 
     fun readTextFile(treeUriString: String, pathSegments: List<String>, fileName: String): String? {

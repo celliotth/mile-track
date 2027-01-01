@@ -16,7 +16,7 @@ import androidx.sqlite.db.SupportSQLiteDatabase
         DrivePointEntity::class,
         OdometerReadingEntity::class,
     ],
-    version = 5,
+    version = 6,
     exportSchema = false,
 )
 @TypeConverters(Converters::class)
@@ -38,7 +38,7 @@ abstract class MileTrackDatabase : RoomDatabase() {
 
         internal fun open(context: Context, name: String): MileTrackDatabase =
             Room.databaseBuilder(context.applicationContext, MileTrackDatabase::class.java, name)
-                .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5)
+                .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6)
                 .fallbackToDestructiveMigration()
                 .build()
 
@@ -88,6 +88,13 @@ abstract class MileTrackDatabase : RoomDatabase() {
             override fun migrate(db: SupportSQLiteDatabase) {
                 db.execSQL("ALTER TABLE drives ADD COLUMN edited INTEGER NOT NULL DEFAULT 0")
                 db.execSQL("ALTER TABLE drives ADD COLUMN recordedMiles REAL")
+            }
+        }
+
+        /** Places can say what trips there usually are. Keeps all existing data; none start marked. */
+        private val MIGRATION_5_6 = object : Migration(5, 6) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE places ADD COLUMN category TEXT NOT NULL DEFAULT 'UNCLASSIFIED'")
             }
         }
     }
