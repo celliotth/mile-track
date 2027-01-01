@@ -13,7 +13,7 @@ import com.miletrack.app.domain.detection.PlaceCircle
 import com.miletrack.app.domain.detection.RoadTripPolicy
 import com.miletrack.app.domain.detection.TripLeg
 import com.miletrack.app.domain.geocode.GeoDistance
-import com.miletrack.app.domain.model.MileageRateResolver
+import com.miletrack.app.domain.model.AmountTally
 import com.miletrack.app.data.local.PlaceDao
 import com.miletrack.app.data.local.PlaceEntity
 import com.miletrack.app.data.local.RuleDao
@@ -70,11 +70,12 @@ class DriveRepository(
     val rules: Flow<List<RuleEntity>> = ruleDao.observeAll()
     val odometerReadings: Flow<List<OdometerReadingEntity>> = odometerDao.observeAll()
 
-    /** Business $/mile for each trip date, per the user's "use IRS rates" setting. */
-    suspend fun rateResolver(): MileageRateResolver {
-        val settings = settingsRepository.settings.first()
-        return MileageRateResolver.from(settings.useIrsRates, settings.mileageRate)
-    }
+    /** The user's own dollars-a-mile rates. */
+    suspend fun mileageRates(): MileageRates = settingsRepository.settings.first().mileageRates
+
+    /** Rates for a report: none when the user wants total miles only. */
+    suspend fun reportRates(): MileageRates =
+        settingsRepository.settings.first().let { if (it.amountsOnReports) it.mileageRates else MileageRates() }
 
     /**
      * Saves a finished drive. [picked] is the category the user chose while driving: it beats rules,
@@ -362,7 +363,7 @@ class DriveRepository(
             .filter { (it.startTimeMillis to Math.round(it.distanceMiles * 100)) !in seen }
         val mark = marksEditedTrips()
         val rows = mine.map { it.toCsvRow("This phone", mark) } + theirs.map { it.toCsvRow("Other phone", mark) }
-        return CsvExporter(zone, rateResolver(), use24HourTime).export(rows).csv
+        return CsvExporter(zone, reportRates(), use24HourTime).export(rows).csv
     }
 
     /** The recorded GPS trail for a drive, oldest first. Empty for manual or pre-v19 drives. */
@@ -528,7 +529,7 @@ class DriveRepository(
     suspend fun exportCsv(fromMillis: Long, toMillis: Long, use24HourTime: Boolean = true): String {
         val mark = marksEditedTrips()
         val rows = driveDao.getBetween(fromMillis, toMillis).map { it.toCsvRow(markEdited = mark) }
-        return CsvExporter(ZoneId.systemDefault(), rateResolver(), use24HourTime).export(rows).csv
+        return CsvExporter(ZoneId.systemDefault(), reportRates(), use24HourTime).export(rows).csv
     }
 
     /** Whether reports put a * on trips changed by hand (Settings, Backup and reports). */
@@ -582,7 +583,7 @@ class DriveRepository(
         val drives = driveDao.getBetween(period.fromMillis, period.toMillis)
         val previous = PeriodRangeCalculator.previousPeriod(period, locale)
         val prevDrives = driveDao.getBetween(previous.fromMillis, previous.toMillis)
-        return DashboardAggregator.aggregate(period, drives, prevDrives, rateResolver(), locale, placeLabels())
+        return DashboardAggregator.aggregate(period, drives, prevDrives, mileageRates(), locale, placeLabels())
     }
 
     suspend fun monthSummary(month: YearMonth): MonthSummary {
@@ -594,15 +595,13 @@ class DriveRepository(
         var business = 0.0
         var unclassified = 0.0
         var volunteer = 0.0
-        var businessDeduction = 0.0
-        val rates = rateResolver()
+        val amounts = AmountTally()
+        val rates = mileageRates()
         for (d in drives) {
+            amounts.add(d.category, d.distanceMiles, rates.perMile(d.category, d.startTimeMillis, zone))
             when (d.category) {
                 DriveCategory.PERSONAL -> personal += d.distanceMiles
-                DriveCategory.BUSINESS -> {
-                    business += d.distanceMiles
-                    businessDeduction += d.distanceMiles * rates.businessRate(d.startTimeMillis)
-                }
+                DriveCategory.BUSINESS -> business += d.distanceMiles
                 DriveCategory.VOLUNTEER -> volunteer += d.distanceMiles
                 DriveCategory.UNCLASSIFIED -> unclassified += d.distanceMiles
             }
@@ -613,9 +612,8 @@ class DriveRepository(
             personalMiles = personal,
             businessMiles = business,
             unclassifiedMiles = unclassified,
-            deductionEstimate = businessDeduction,
             volunteerMiles = volunteer,
-            volunteerDeductionEstimate = volunteer * MileageRates.CHARITABLE_PER_MILE,
+            amounts = amounts.toMap(),
         )
     }
 
@@ -802,9 +800,9 @@ data class MonthSummary(
     val personalMiles: Double,
     val businessMiles: Double,
     val unclassifiedMiles: Double,
-    val deductionEstimate: Double,
     val volunteerMiles: Double = 0.0,
-    val volunteerDeductionEstimate: Double = 0.0,
+    /** Dollars per category, only for categories with a rate. */
+    val amounts: Map<DriveCategory, Double> = emptyMap(),
 )
 
 /** Result of saving an automatically detected trip. */

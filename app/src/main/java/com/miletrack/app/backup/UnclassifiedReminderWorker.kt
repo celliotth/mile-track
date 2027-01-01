@@ -22,7 +22,7 @@ import java.time.LocalDateTime
 import java.time.temporal.TemporalAdjusters
 import java.util.concurrent.TimeUnit
 
-/** Weekly "You have N unclassified trips" nudge, so trips don't pile up before tax time. */
+/** Weekly "You have N unclassified trips" nudge, so trips don't pile up before a report is due. */
 class UnclassifiedReminderWorker(
     appContext: Context,
     params: WorkerParameters,

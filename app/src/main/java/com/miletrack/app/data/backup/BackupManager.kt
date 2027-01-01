@@ -190,6 +190,8 @@ class BackupManager(
         userSettings.update { current ->
             backup.settings.copy(
                 carBluetoothAddresses = current.carBluetoothAddresses,
+                // Backups from before users set their own rates have none; don't wipe the ones here.
+                mileageRates = if (backup.settings.mileageRates.isEmpty) current.mileageRates else backup.settings.mileageRates,
                 // Colors picked on this phone stay as they are.
                 categoryColors = current.categoryColors,
                 accentColor = current.accentColor,

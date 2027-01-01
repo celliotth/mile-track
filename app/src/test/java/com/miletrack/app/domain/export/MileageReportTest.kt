@@ -2,7 +2,7 @@ package com.miletrack.app.domain.export
 
 import com.miletrack.app.data.local.DriveEntity
 import com.miletrack.app.domain.model.DriveCategory
-import com.miletrack.app.domain.model.MileageRateResolver
+import com.miletrack.app.domain.model.MileageRates
 import com.miletrack.app.domain.places.PlaceLabelCandidate
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -31,7 +31,7 @@ class MileageReportTest {
         purposeNotes = notes,
     )
 
-    private fun report(rates: MileageRateResolver = MileageRateResolver.fixed(0.70)) = MileageReportBuilder.build(
+    private fun report(rates: MileageRates = OWN) = MileageReportBuilder.build(
         periodLabel = "December 2026",
         fromMillis = dec1,
         toMillisExclusive = jan1,
@@ -47,11 +47,13 @@ class MileageReportTest {
     )
 
     @Test
-    fun totalsAndDeductions() {
+    fun totalsAndAmounts() {
         val r = report()
         assertEquals(35.0, r.totalMiles, 0.001)
-        assertEquals(14.0, r.businessDeduction, 0.001)
-        assertEquals(1.4, r.charitableDeduction, 0.001)
+        assertEquals(10.0, r.amounts.getValue(DriveCategory.BUSINESS), 0.001)
+        assertEquals(2.0, r.amounts.getValue(DriveCategory.VOLUNTEER), 0.001)
+        assertFalse(DriveCategory.PERSONAL in r.amounts) // no rate set
+        assertEquals(12.0, r.totalAmount!!, 0.001)
         assertEquals("Dec 1, 2026 – Dec 31, 2026", r.rangeLabel)
         assertEquals(DriveCategory.BUSINESS, r.trips.first().category) // sorted by time
         assertEquals("Home", r.trips.first().from)
@@ -71,8 +73,9 @@ class MileageReportTest {
     @Test
     fun fullCsvHasCategoryTotalsAndNotes() {
         val csv = MileageReportCsv.write(report(), ReportDetail.FULL)
-        assertTrue(csv.contains("Business,1,20.0,$0.700 / mi,14.00"))
-        assertTrue(csv.contains("Volunteer,1,10.0,$0.14 / mi,1.40"))
+        assertTrue(csv.contains("Business,1,20.0,$0.50 / mi,10.00"))
+        assertTrue(csv.contains("Volunteer,1,10.0,$0.20 / mi,2.00"))
+        assertTrue(csv.contains("Personal,1,5.0,No rate set,"))
         assertTrue(csv.contains("Troop meeting"))
     }
 
@@ -93,7 +96,7 @@ class MileageReportTest {
                 drive(30, 10.0, DriveCategory.VOLUNTEER),
             ),
             places = listOf(home),
-            rates = MileageRateResolver.fixed(0.70),
+            rates = OWN,
             zone = zone,
             filter = ReportFilter(setOf(DriveCategory.BUSINESS), organization = "acme"),
         )
@@ -113,7 +116,7 @@ class MileageReportTest {
             drive(50, 5.0, DriveCategory.PERSONAL),
         ),
         places = listOf(home),
-        rates = MileageRateResolver.fixed(0.70),
+        rates = OWN,
         zone = zone,
         markEdited = markEdited,
     )
@@ -125,7 +128,7 @@ class MileageReportTest {
         assertTrue(lines[1].endsWith(",20.0,*"))
         assertTrue(lines[2].endsWith(",5.0,"))
         assertTrue(lines.last().startsWith("\"* Edited"))
-        assertTrue(MileageReportCsv.write(withOneEdited(true), ReportDetail.FULL).contains("0.700,14.00,*"))
+        assertTrue(MileageReportCsv.write(withOneEdited(true), ReportDetail.FULL).contains("0.500,10.00,*"))
     }
 
     @Test
@@ -136,20 +139,41 @@ class MileageReportTest {
         }
     }
 
-    /** Google Play rejected 1.9.97 for IRS rates without a .gov source and a "not a government app" note. */
     @Test
-    fun reportsWithRatesNameTheirIrsSource() {
-        val note = MileageReportCsv.write(report(MileageRateResolver.irs(zone)), ReportDetail.FULL).trim().lines().last()
-        assertTrue(note.contains("Source of standard mileage rates: https://www.irs.gov/tax-professionals/standard-mileage-rates"))
-        assertTrue(note.contains("not a government app"))
+    fun personalMilesCanHaveARateToo() {
+        val r = report(OWN.with(DriveCategory.PERSONAL, 0.10))
+        assertEquals(0.5, r.amounts.getValue(DriveCategory.PERSONAL), 0.001)
+        assertEquals(12.5, r.totalAmount!!, 0.001)
     }
 
     @Test
-    fun reportsWithTheUsersOwnRateDoNotCreditItToTheIrs() {
-        val note = MileageReportCsv.write(report(), ReportDetail.FULL).trim().lines().last()
-        assertTrue(note.contains("not an IRS rate"))
-        assertFalse(note.contains("Source of standard mileage rates"))
-        assertTrue(note.contains("Source of the charitable rate: https://www.irs.gov/tax-professionals/standard-mileage-rates"))
-        assertTrue(note.contains("not a government app"))
+    fun aRateChangeInsideThePeriodIsPricedByDate() {
+        // The business trip is on December 1; the new rate starts the day after.
+        val r = report(OWN.with(DriveCategory.BUSINESS, 0.90, java.time.LocalDate.of(2026, 12, 2)))
+        assertEquals(10.0, r.amounts.getValue(DriveCategory.BUSINESS), 0.001)
+    }
+
+    @Test
+    fun withoutRatesThereAreNoAmountsAndNoNote() {
+        val r = report(MileageRates())
+        assertEquals(null, r.totalAmount)
+        val csv = MileageReportCsv.write(r, ReportDetail.FULL)
+        assertTrue(csv.contains("Category,Trips,Miles\n"))
+        assertTrue(csv.contains("Business,1,20.0\n"))
+        assertTrue(csv.contains("Total,3,35.0\n"))
+        assertTrue(csv.lines().any { it.endsWith("Purpose/Notes,Miles") })
+        assertFalse(csv.contains(MileageRates.REPORT_NOTE))
+    }
+
+    /** Google Play rejected LocalMiles twice over government rates, so reports must not bring any up. */
+    @Test
+    fun reportsCreditTheRatesToTheUserAndNameNoAgency() {
+        val csv = MileageReportCsv.write(report(), ReportDetail.FULL)
+        assertTrue(csv.trim().lines().last().contains("Check your local rules and laws"))
+        listOf("IRS", "irs.gov", "deduct", "tax").forEach { assertFalse(it, csv.contains(it, ignoreCase = true)) }
+    }
+
+    private companion object {
+        val OWN = MileageRates.of(DriveCategory.BUSINESS to 0.50, DriveCategory.VOLUNTEER to 0.20)
     }
 }
